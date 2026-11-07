@@ -95,7 +95,16 @@ class RoomLifecycleSmokePdo
 
         if (str_contains($sql, 'SELECT rp.room_id, rp.is_host FROM room_players rp WHERE rp.user_id = ?')) {
             $userId = (int) $params[0];
-            $rows = array_values(array_filter($this->roomPlayers, static fn($rp) => (int) $rp['user_id'] === $userId));
+            $roomIdFilter = isset($params[1]) ? (int) $params[1] : null;
+            $rows = array_values(array_filter($this->roomPlayers, static function ($rp) use ($userId, $roomIdFilter) {
+                if ((int) $rp['user_id'] !== $userId) {
+                    return false;
+                }
+                if ($roomIdFilter !== null && (int) $rp['room_id'] !== $roomIdFilter) {
+                    return false;
+                }
+                return true;
+            }));
             usort($rows, static fn($a, $b) => ($a['id'] ?? 0) <=> ($b['id'] ?? 0));
             return array_map(static fn($rp) => ['room_id' => $rp['room_id'], 'is_host' => $rp['is_host']], $rows);
         }

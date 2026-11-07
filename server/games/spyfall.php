@@ -184,7 +184,7 @@ function handleGameAction($pdo, $room, $user, $postData)
 
             if ($topVotes >= $requiredVotes) {
                 $state['phase'] = 'results';
-                if ($topTarget === (string) $state['spy_id']) {
+                if ((string) $topTarget === (string) $state['spy_id']) {
                     $state['winner'] = 'locals'; // Spy caught
                 } else {
                     $state['winner'] = 'spy'; // Wrong person caught
@@ -217,8 +217,20 @@ function handleGameAction($pdo, $room, $user, $postData)
         return ['status' => 'ok'];
     }
 
-    // Time check logic can be implemented here or on client side to trigger end_game
-    if ($type === 'end_time' && $state['phase'] === 'playing') {
+    if ($type === 'end_time') {
+        if (($state['phase'] ?? '') !== 'playing') {
+            return ['status' => 'error', 'message' => 'Раунд не в активной фазе'];
+        }
+
+        $endTime = (int) ($state['end_time'] ?? 0);
+        if ($endTime <= 0) {
+            return ['status' => 'error', 'message' => 'Время окончания не установлено'];
+        }
+
+        if (time() < $endTime) {
+            return ['status' => 'error', 'message' => 'Время раунда ещё не истекло'];
+        }
+
         // If time runs out, the spy wins (because locals failed to identify the spy)
         $state['phase'] = 'results';
         $state['winner'] = 'spy';

@@ -218,14 +218,22 @@ function action_kick_player($pdo, $user, $data)
             sendError('Durak roster is frozen while the match is active');
         }
 
-        $targetId = $data['target_id'] ?? 0;
-        if ($targetId == $user['id']) {
+        $targetId = (int) ($data['target_id'] ?? 0);
+        if ($targetId <= 0 || $targetId === (int) $user['id']) {
             $pdo->commit();
-            return; // Cannot kick self here, use leave
+            echo json_encode(['status' => 'ok']);
+            return; // Cannot kick self or invalid target here, use leave
         }
 
-        $stmt = $pdo->prepare("DELETE FROM room_players WHERE room_id = ? AND user_id = ?");
-        $stmt->execute([$room['id'], $targetId]);
+        $targetInRoomStmt = $pdo->prepare("SELECT id FROM room_players WHERE room_id = ? AND user_id = ?");
+        $targetInRoomStmt->execute([$room['id'], $targetId]);
+        if (!$targetInRoomStmt->fetch()) {
+            $pdo->commit();
+            echo json_encode(['status' => 'ok']);
+            return;
+        }
+
+        clearUserRooms($pdo, $targetId, (int) $room['id']);
         $pdo->commit();
 
         logRoomLifecycle('member_kicked', [
@@ -542,6 +550,14 @@ function action_get_state($pdo, $user, $data)
             require_once __DIR__ . '/../games/durak.php';
             if (function_exists('durakBuildPlayerProjection')) {
                 $room['game_state'] = json_encode(durakBuildPlayerProjection($state, $user['id']), JSON_UNESCAPED_UNICODE);
+            }
+        }
+    } elseif ($gameType === 'minesweeper_br' && !empty($room['game_state'])) {
+        $state = json_decode($room['game_state'], true);
+        if (is_array($state)) {
+            require_once __DIR__ . '/../games/minesweeper_br.php';
+            if (function_exists('minesweeperBuildPlayerProjection')) {
+                $room['game_state'] = json_encode(minesweeperBuildPlayerProjection($state, $user['id']), JSON_UNESCAPED_UNICODE);
             }
         }
     }

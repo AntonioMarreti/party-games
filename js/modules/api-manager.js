@@ -4,7 +4,10 @@
  */
 
 const API_URL = (window.APP_BASE_PATH || '/') + 'server/api.php';
-let authToken = localStorage.getItem('pg_token') ? localStorage.getItem('pg_token').trim() : null;
+const initialTokenRaw = localStorage.getItem('pg_token');
+let authToken = (initialTokenRaw && initialTokenRaw.trim() !== 'null' && initialTokenRaw.trim() !== 'undefined' && initialTokenRaw.trim().length > 0)
+    ? initialTokenRaw.trim()
+    : null;
 let serverTimeOffset = 0;
 let consecutiveGetStateTimeouts = 0;
 
@@ -155,8 +158,17 @@ async function apiRequest(data, options = {}) {
 
         // Handle token updates if server returns one
         if (res.token) {
-            authToken = res.token;
-            localStorage.setItem('pg_token', authToken);
+            if (window.APIManager && typeof window.APIManager.setAuthToken === 'function') {
+                window.APIManager.setAuthToken(res.token);
+            } else if (window.AuthManager && typeof window.AuthManager.setAuthToken === 'function') {
+                window.AuthManager.setAuthToken(res.token);
+            } else {
+                const clean = (typeof res.token === 'string' && res.token.trim().length > 0 && res.token !== 'null' && res.token !== 'undefined') ? res.token.trim() : null;
+                authToken = clean;
+                window.authToken = clean;
+                if (clean) localStorage.setItem('pg_token', clean);
+                else localStorage.removeItem('pg_token');
+            }
         }
 
         return res;
@@ -254,7 +266,20 @@ window.APIManager = {
     logClientError,
     getSafeLocationDiagnostics,
     getAuthToken: () => authToken,
-    setAuthToken: (t) => { authToken = t; localStorage.setItem('pg_token', t); },
+    setAuthToken: (t) => {
+        if (window.AuthManager && typeof window.AuthManager.setAuthToken === 'function') {
+            window.AuthManager.setAuthToken(t);
+        } else {
+            const clean = (typeof t === 'string' && t.trim().length > 0 && t !== 'null' && t !== 'undefined') ? t.trim() : null;
+            authToken = clean;
+            window.authToken = clean;
+            if (clean) localStorage.setItem('pg_token', clean);
+            else localStorage.removeItem('pg_token');
+        }
+    },
+    setAuthTokenDirect: (t) => {
+        authToken = (typeof t === 'string' && t.trim().length > 0 && t !== 'null' && t !== 'undefined') ? t.trim() : null;
+    },
     getServerTimeOffset: () => serverTimeOffset,
     API_URL
 };

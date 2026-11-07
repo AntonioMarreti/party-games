@@ -1,7 +1,14 @@
 <?php
 
-function failGameLifecycle($message, $data = [])
+function failGameLifecycle($message, $data = [], $pdo = null)
 {
+    if ($pdo && method_exists($pdo, 'inTransaction') && $pdo->inTransaction()) {
+        try {
+            $pdo->rollBack();
+        } catch (Throwable $e) {
+            // ignore
+        }
+    }
     logRoomLifecycle('game_guard_rejected', $data, $message);
     sendError($message);
 }
@@ -46,210 +53,286 @@ function getPlayerNoun(int $count): string
 
 function action_start_game($pdo, $user, $data)
 {
-    $room = getRoom($user['id']);
-    if (!$room)
-        failGameLifecycle('No room', ['actor_user_id' => (int) $user['id'], 'requested_action' => 'start_game']);
-    if (!$room['is_host'])
-        failGameLifecycle('Not host', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game']);
+    try {
+        $pdo->beginTransaction();
 
-    $gameName = preg_replace('/[^a-z0-9_]/', '', $data['game_name'] ?? '');
-    if ($gameName === '') {
-        failGameLifecycle('Game is required', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game']);
-    }
+        $stmt = $pdo->prepare("
+            SELECT r.*, rp.is_host
+            FROM room_players rp
+            JOIN rooms r ON r.id = rp.room_id
+            WHERE rp.user_id = ?
+            ORDER BY rp.id DESC
+            LIMIT 1
+            FOR UPDATE
+        ");
+        $stmt->execute([$user['id']]);
+        $room = $stmt->fetch();
 
-    if (!isRoomWaitingState($room)) {
-        if (isRoomPlayingState($room) && ($room['game_type'] ?? '') === $gameName) {
-            logRoomLifecycle('game_start_noop', [
-                'room_id' => (int) $room['id'],
-                'room_code' => $room['room_code'] ?? null,
-                'actor_user_id' => (int) $user['id'],
-                'host_user_id' => (int) $room['host_user_id'],
-                'game_type' => $room['game_type'] ?? null,
-                'status' => $room['status'] ?? null,
-            ], 'Game start noop');
-            echo json_encode(['status' => 'ok']);
-            return;
+        if (!$room) {
+            failGameLifecycle('No room', ['actor_user_id' => (int) $user['id'], 'requested_action' => 'start_game'], $pdo);
+        }
+        if (!$room['is_host']) {
+            failGameLifecycle('Not host', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game'], $pdo);
         }
 
-        failGameLifecycle('Game already started', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game', 'status' => $room['status'] ?? null, 'game_type' => $room['game_type'] ?? null]);
-    }
+        $gameName = preg_replace('/[^a-z0-9_]/', '', $data['game_name'] ?? '');
+        if ($gameName === '') {
+            failGameLifecycle('Game is required', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game'], $pdo);
+        }
 
-    $counts = getRoomPlayerCounts($pdo, $room['id']);
-    $minPlayers = getMinPlayersForGame($gameName);
-    if ($counts['total_players'] < $minPlayers) {
-        failGameLifecycle("Для этой игры нужно минимум {$minPlayers} " . getPlayerNoun($minPlayers), [
-            'actor_user_id' => (int) $user['id'],
-            'room_id' => (int) $room['id'],
-            'room_code' => $room['room_code'] ?? null,
-            'requested_action' => 'start_game',
-            'game_type' => $gameName,
-            'min_players' => $minPlayers,
-            'players_total' => $counts['total_players'],
-            'humans_total' => $counts['human_players'],
-        ]);
-    }
-    if ($gameName === 'durak') {
-        $humanPlayers = (int) ($counts['human_players'] ?? 0);
-        $totalPlayers = (int) ($counts['total_players'] ?? 0);
-        if ($humanPlayers < 1 || $totalPlayers < 2 || $totalPlayers > 5) {
-            failGameLifecycle('Для Дурака нужно 2–5 участников и хотя бы один живой игрок', [
+        if (!isRoomWaitingState($room)) {
+            if (isRoomPlayingState($room) && ($room['game_type'] ?? '') === $gameName) {
+                $pdo->commit();
+                logRoomLifecycle('game_start_noop', [
+                    'room_id' => (int) $room['id'],
+                    'room_code' => $room['room_code'] ?? null,
+                    'actor_user_id' => (int) $user['id'],
+                    'host_user_id' => (int) $room['host_user_id'],
+                    'game_type' => $room['game_type'] ?? null,
+                    'status' => $room['status'] ?? null,
+                ], 'Game start noop');
+                echo json_encode(['status' => 'ok']);
+                return;
+            }
+
+            failGameLifecycle('Game already started', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game', 'status' => $room['status'] ?? null, 'game_type' => $room['game_type'] ?? null], $pdo);
+        }
+
+        $counts = getRoomPlayerCounts($pdo, $room['id']);
+        $minPlayers = getMinPlayersForGame($gameName);
+        if ($counts['total_players'] < $minPlayers) {
+            failGameLifecycle("Для этой игры нужно минимум {$minPlayers} " . getPlayerNoun($minPlayers), [
                 'actor_user_id' => (int) $user['id'],
                 'room_id' => (int) $room['id'],
                 'room_code' => $room['room_code'] ?? null,
                 'requested_action' => 'start_game',
                 'game_type' => $gameName,
-                'players_total' => $totalPlayers,
-                'humans_total' => $humanPlayers,
-            ]);
-        }
-    }
-
-    $gameFile = __DIR__ . "/../games/$gameName.php";
-
-    if (file_exists($gameFile)) {
-        require_once $gameFile;
-        if (function_exists('getInitialState')) {
-            if ($gameName === 'durak' && function_exists('durakCreateInitialState')) {
-                try {
-                    $initialState = durakCreateInitialState($pdo, $room, $data);
-                } catch (InvalidArgumentException $error) {
-                    failGameLifecycle($error->getMessage(), [
-                        'actor_user_id' => (int) $user['id'],
-                        'room_id' => (int) $room['id'],
-                        'room_code' => $room['room_code'] ?? null,
-                        'requested_action' => 'start_game',
-                        'game_type' => $gameName,
-                    ]);
-                }
-            } else {
-                $initialState = getInitialState();
-            }
-            if ($gameName === 'partybattle' && function_exists('pb_extractPersistedRecentCards')) {
-                $persistedRecentCards = pb_extractPersistedRecentCards($room['game_state'] ?? null);
-                if (!empty($persistedRecentCards)) {
-                    $initialState['recent_cards'] = $persistedRecentCards;
-                }
-            }
-            $pdo->prepare("UPDATE rooms SET game_type = ?, status = 'playing', game_state = ? WHERE id = ?")
-                ->execute([$gameName, json_encode($initialState), $room['id']]);
-
-            logRoomLifecycle('game_started', [
-                'room_id' => (int) $room['id'],
-                'room_code' => $room['room_code'] ?? null,
-                'actor_user_id' => (int) $user['id'],
-                'host_user_id' => (int) $room['host_user_id'],
-                'game_type' => $gameName,
+                'min_players' => $minPlayers,
                 'players_total' => $counts['total_players'],
                 'humans_total' => $counts['human_players'],
-                'previous_status' => $room['status'] ?? null,
-                'new_status' => 'playing',
-            ], 'Game started');
-
-            echo json_encode(['status' => 'ok']);
-        } else {
-            TelegramLogger::log("Start Game Error: getInitialState not found", ['game' => $gameName]);
-            echo json_encode(['status' => 'error', 'message' => 'Game state error']);
+            ], $pdo);
         }
-    } else {
-        TelegramLogger::log("Start Game Error: File not found", ['file' => $gameFile]);
-        sendError('Game file not found');
+        if ($gameName === 'durak') {
+            $humanPlayers = (int) ($counts['human_players'] ?? 0);
+            $totalPlayers = (int) ($counts['total_players'] ?? 0);
+            if ($humanPlayers < 1 || $totalPlayers < 2 || $totalPlayers > 5) {
+                failGameLifecycle('Для Дурака нужно 2–5 участников и хотя бы один живой игрок', [
+                    'actor_user_id' => (int) $user['id'],
+                    'room_id' => (int) $room['id'],
+                    'room_code' => $room['room_code'] ?? null,
+                    'requested_action' => 'start_game',
+                    'game_type' => $gameName,
+                    'players_total' => $totalPlayers,
+                    'humans_total' => $humanPlayers,
+                ], $pdo);
+            }
+        }
+
+        $gameFile = __DIR__ . "/../games/$gameName.php";
+
+        if (file_exists($gameFile)) {
+            require_once $gameFile;
+            if (function_exists('getInitialState')) {
+                if ($gameName === 'durak' && function_exists('durakCreateInitialState')) {
+                    try {
+                        $initialState = durakCreateInitialState($pdo, $room, $data);
+                    } catch (InvalidArgumentException $error) {
+                        failGameLifecycle($error->getMessage(), [
+                            'actor_user_id' => (int) $user['id'],
+                            'room_id' => (int) $room['id'],
+                            'room_code' => $room['room_code'] ?? null,
+                            'requested_action' => 'start_game',
+                            'game_type' => $gameName,
+                        ], $pdo);
+                    }
+                } else {
+                    $initialState = getInitialState();
+                }
+                if ($gameName === 'partybattle' && function_exists('pb_extractPersistedRecentCards')) {
+                    $persistedRecentCards = pb_extractPersistedRecentCards($room['game_state'] ?? null);
+                    if (!empty($persistedRecentCards)) {
+                        $initialState['recent_cards'] = $persistedRecentCards;
+                    }
+                }
+                $pdo->prepare("UPDATE rooms SET game_type = ?, status = 'playing', game_state = ? WHERE id = ?")
+                    ->execute([$gameName, json_encode($initialState), $room['id']]);
+
+                $pdo->commit();
+
+                logRoomLifecycle('game_started', [
+                    'room_id' => (int) $room['id'],
+                    'room_code' => $room['room_code'] ?? null,
+                    'actor_user_id' => (int) $user['id'],
+                    'host_user_id' => (int) $room['host_user_id'],
+                    'game_type' => $gameName,
+                    'players_total' => $counts['total_players'],
+                    'humans_total' => $counts['human_players'],
+                    'previous_status' => $room['status'] ?? null,
+                    'new_status' => 'playing',
+                ], 'Game started');
+
+                echo json_encode(['status' => 'ok']);
+            } else {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                TelegramLogger::log("Start Game Error: getInitialState not found", ['game' => $gameName]);
+                echo json_encode(['status' => 'error', 'message' => 'Game state error']);
+            }
+        } else {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            TelegramLogger::log("Start Game Error: File not found", ['file' => $gameFile]);
+            sendError('Game file not found');
+        }
+    } catch (Throwable $e) {
+        if (method_exists($pdo, 'inTransaction') && $pdo->inTransaction()) {
+            try { $pdo->rollBack(); } catch (Throwable $ignored) {}
+        }
+        throw $e;
     }
 }
 
 function action_stop_game($pdo, $user, $data)
 {
-    $room = getRoom($user['id']);
-    if (!$room)
-        failGameLifecycle('No room', ['actor_user_id' => (int) $user['id'], 'requested_action' => 'stop_game']);
-    if (!$room['is_host'])
-        failGameLifecycle('Not host', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'stop_game']);
-    if (!isRoomPlayingState($room)) {
-        logRoomLifecycle('game_stop_noop', [
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("
+            SELECT r.*, rp.is_host
+            FROM room_players rp
+            JOIN rooms r ON r.id = rp.room_id
+            WHERE rp.user_id = ?
+            ORDER BY rp.id DESC
+            LIMIT 1
+            FOR UPDATE
+        ");
+        $stmt->execute([$user['id']]);
+        $room = $stmt->fetch();
+
+        if (!$room) {
+            failGameLifecycle('No room', ['actor_user_id' => (int) $user['id'], 'requested_action' => 'stop_game'], $pdo);
+        }
+        if (!$room['is_host']) {
+            failGameLifecycle('Not host', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'stop_game'], $pdo);
+        }
+        if (!isRoomPlayingState($room)) {
+            $pdo->commit();
+            logRoomLifecycle('game_stop_noop', [
+                'room_id' => (int) $room['id'],
+                'room_code' => $room['room_code'] ?? null,
+                'actor_user_id' => (int) $user['id'],
+                'game_type' => $room['game_type'] ?? null,
+                'status' => $room['status'] ?? null,
+            ], 'Game stop noop');
+            echo json_encode(['status' => 'ok']);
+            return;
+        }
+        $persistedState = null;
+        if (($room['game_type'] ?? '') === 'partybattle') {
+            $gameFile = __DIR__ . "/../games/partybattle.php";
+            if (file_exists($gameFile)) {
+                require_once $gameFile;
+                if (function_exists('pb_buildPersistentLobbyState')) {
+                    $decodedState = json_decode($room['game_state'] ?? '', true);
+                    $persistedState = json_encode(pb_buildPersistentLobbyState(is_array($decodedState) ? $decodedState : []));
+                }
+            }
+        }
+        $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = ? WHERE id = ?")->execute([$persistedState, $room['id']]);
+
+        $pdo->commit();
+
+        logRoomLifecycle('game_stopped', [
             'room_id' => (int) $room['id'],
             'room_code' => $room['room_code'] ?? null,
             'actor_user_id' => (int) $user['id'],
+            'host_user_id' => (int) $room['host_user_id'],
             'game_type' => $room['game_type'] ?? null,
-            'status' => $room['status'] ?? null,
-        ], 'Game stop noop');
+            'previous_status' => $room['status'] ?? null,
+            'new_status' => 'waiting',
+        ], 'Game stopped');
+
         echo json_encode(['status' => 'ok']);
-        return;
-    }
-    $persistedState = null;
-    if (($room['game_type'] ?? '') === 'partybattle') {
-        $gameFile = __DIR__ . "/../games/partybattle.php";
-        if (file_exists($gameFile)) {
-            require_once $gameFile;
-            if (function_exists('pb_buildPersistentLobbyState')) {
-                $decodedState = json_decode($room['game_state'] ?? '', true);
-                $persistedState = json_encode(pb_buildPersistentLobbyState(is_array($decodedState) ? $decodedState : []));
-            }
+    } catch (Throwable $e) {
+        if (method_exists($pdo, 'inTransaction') && $pdo->inTransaction()) {
+            try { $pdo->rollBack(); } catch (Throwable $ignored) {}
         }
+        throw $e;
     }
-    $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = ? WHERE id = ?")->execute([$persistedState, $room['id']]);
-
-    logRoomLifecycle('game_stopped', [
-        'room_id' => (int) $room['id'],
-        'room_code' => $room['room_code'] ?? null,
-        'actor_user_id' => (int) $user['id'],
-        'host_user_id' => (int) $room['host_user_id'],
-        'game_type' => $room['game_type'] ?? null,
-        'previous_status' => $room['status'] ?? null,
-        'new_status' => 'waiting',
-    ], 'Game stopped');
-
-    echo json_encode(['status' => 'ok']);
 }
 
 function action_finish_game_session($pdo, $user, $data)
 {
-    $room = getRoom($user['id']);
-    if (!$room)
-        failGameLifecycle('No room', ['actor_user_id' => (int) $user['id'], 'requested_action' => 'finish_game_session']);
-    if (!$room['is_host'])
-        failGameLifecycle('Not host', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'finish_game_session']);
-    if (!isRoomPlayingState($room)) {
-        logRoomLifecycle('game_finish_noop', [
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("
+            SELECT r.*, rp.is_host
+            FROM room_players rp
+            JOIN rooms r ON r.id = rp.room_id
+            WHERE rp.user_id = ?
+            ORDER BY rp.id DESC
+            LIMIT 1
+            FOR UPDATE
+        ");
+        $stmt->execute([$user['id']]);
+        $room = $stmt->fetch();
+
+        if (!$room) {
+            failGameLifecycle('No room', ['actor_user_id' => (int) $user['id'], 'requested_action' => 'finish_game_session'], $pdo);
+        }
+        if (!$room['is_host']) {
+            failGameLifecycle('Not host', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'finish_game_session'], $pdo);
+        }
+        if (!isRoomPlayingState($room)) {
+            $pdo->commit();
+            logRoomLifecycle('game_finish_noop', [
+                'room_id' => (int) $room['id'],
+                'room_code' => $room['room_code'] ?? null,
+                'actor_user_id' => (int) $user['id'],
+                'game_type' => $room['game_type'] ?? null,
+                'status' => $room['status'] ?? null,
+            ], 'Game finish noop');
+            echo json_encode(['status' => 'ok']);
+            return;
+        }
+
+        $persistedState = null;
+        if (($room['game_type'] ?? '') === 'partybattle') {
+            $gameFile = __DIR__ . "/../games/partybattle.php";
+            if (file_exists($gameFile)) {
+                require_once $gameFile;
+                if (function_exists('pb_buildPersistentLobbyState')) {
+                    $decodedState = json_decode($room['game_state'] ?? '', true);
+                    $persistedState = json_encode(pb_buildPersistentLobbyState(is_array($decodedState) ? $decodedState : []));
+                }
+            }
+        }
+
+        $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = ? WHERE id = ?")
+            ->execute([$persistedState, $room['id']]);
+
+        $pdo->commit();
+
+        logRoomLifecycle('game_finished_session', [
             'room_id' => (int) $room['id'],
             'room_code' => $room['room_code'] ?? null,
             'actor_user_id' => (int) $user['id'],
+            'host_user_id' => (int) $room['host_user_id'],
             'game_type' => $room['game_type'] ?? null,
-            'status' => $room['status'] ?? null,
-        ], 'Game finish noop');
+            'previous_status' => $room['status'] ?? null,
+            'new_status' => 'waiting',
+        ], 'Game session finished');
+
         echo json_encode(['status' => 'ok']);
-        return;
-    }
-
-    // Logic: Move to lobby but keep players
-    // NOTE: Statistics are normally saved via 'game_finished' action (stats.php).
-    // This action (finish_game_session) is for forced stop.
-    // We could optionally log a "cancelled" game event here if desired.
-
-    $persistedState = null;
-    if (($room['game_type'] ?? '') === 'partybattle') {
-        $gameFile = __DIR__ . "/../games/partybattle.php";
-        if (file_exists($gameFile)) {
-            require_once $gameFile;
-            if (function_exists('pb_buildPersistentLobbyState')) {
-                $decodedState = json_decode($room['game_state'] ?? '', true);
-                $persistedState = json_encode(pb_buildPersistentLobbyState(is_array($decodedState) ? $decodedState : []));
-            }
+    } catch (Throwable $e) {
+        if (method_exists($pdo, 'inTransaction') && $pdo->inTransaction()) {
+            try { $pdo->rollBack(); } catch (Throwable $ignored) {}
         }
+        throw $e;
     }
-
-    $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = ? WHERE id = ?")
-        ->execute([$persistedState, $room['id']]);
-
-    logRoomLifecycle('game_finished_session', [
-        'room_id' => (int) $room['id'],
-        'room_code' => $room['room_code'] ?? null,
-        'actor_user_id' => (int) $user['id'],
-        'host_user_id' => (int) $room['host_user_id'],
-        'game_type' => $room['game_type'] ?? null,
-        'previous_status' => $room['status'] ?? null,
-        'new_status' => 'waiting',
-    ], 'Game session finished');
-
-    echo json_encode(['status' => 'ok']);
 }
 
 function action_game_action($pdo, $user, $data)
@@ -277,6 +360,12 @@ function action_game_action($pdo, $user, $data)
         if (!$room) {
             $pdo->rollBack();
             sendError('No room');
+        }
+
+        if (!isRoomPlayingState($room)) {
+            $pdo->rollBack();
+            echo json_encode(['status' => 'error', 'message' => 'Игра не запущена']);
+            return;
         }
 
         $gameName = $room['game_type'];
@@ -343,9 +432,12 @@ function action_game_action($pdo, $user, $data)
         if ($gameName === 'durak' && isset($response['state']) && function_exists('durakBuildPlayerProjection')) {
             $response['state'] = durakBuildPlayerProjection($response['state'], $user['id']);
         }
+        if ($gameName === 'minesweeper_br' && isset($response['state']) && function_exists('minesweeperBuildPlayerProjection')) {
+            $response['state'] = minesweeperBuildPlayerProjection($response['state'], $user['id']);
+        }
         echo json_encode($response);
-    } catch (Exception $e) {
-        if ($pdo->inTransaction())
+    } catch (Throwable $e) {
+        if (method_exists($pdo, 'inTransaction') && $pdo->inTransaction())
             $pdo->rollBack();
         TelegramLogger::log("Game Action Error", ['error' => $e->getMessage(), 'game' => $gameName, 'data' => $data]);
         echo json_encode(['status' => 'error', 'message' => 'Server Error']);

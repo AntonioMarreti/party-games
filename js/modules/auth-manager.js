@@ -294,8 +294,8 @@ function logout() {
     const isRealTMA = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData && window.Telegram.WebApp.initData.length > 0);
     const hashStr = window.location.hash || '';
     const hasHashTma = hashStr.includes('tgWebAppData=') || hashStr.includes('tgWebAppPlatform=');
-    const bodyCls = document.body.className || '';
-    const htmlCls = document.documentElement.className || '';
+    const bodyCls = document.body?.className || '';
+    const htmlCls = document.documentElement?.className || '';
     const hasTmaClass = bodyCls.includes('tg-platform-tdesktop') || bodyCls.includes('tg-platform-ios') || bodyCls.includes('tg-platform-android') ||
                         htmlCls.includes('tg-platform-tdesktop') || htmlCls.includes('tg-platform-ios') || htmlCls.includes('tg-platform-android');
     const isTMA = isRealTMA || hasHashTma || hasTmaClass || (typeof hasAuthInitData !== 'undefined' && hasAuthInitData);
@@ -309,29 +309,16 @@ function logout() {
 
     if (window.showConfirmation) {
         window.showConfirmation('Выход', 'Вы уверены, что хотите выйти?', async () => {
-            // 1. Clear Token
-            if (window.StorageManager) await window.StorageManager.remove('pg_token');
-            else localStorage.removeItem('pg_token');
+            clearAuthSession();
 
-            // 2. Clear Global State
-            window.authToken = null;
-            window.globalUser = null;
-
-            // 3. Force navigate to login
-            // Using replace to ensure history doesn't keep the protected page
+            // Force navigate to login
             window.location.hash = 'login';
             window.location.reload();
         }, { isDanger: true, confirmText: 'Выйти' });
     } else {
-        // 1. Clear Token
-        if (window.StorageManager) window.StorageManager.remove('pg_token');
-        else localStorage.removeItem('pg_token');
+        clearAuthSession();
 
-        // 2. Clear Global State
-        window.authToken = null;
-        window.globalUser = null;
-
-        // 3. Force navigate to login
+        // Force navigate to login
         window.location.hash = 'login';
         window.location.reload();
     }
@@ -392,13 +379,39 @@ async function devLogin(index = 1, secret = '', options = {}) {
     }
 }
 
-// === HELPERS ===
+// === HELPERS & SESSION RECOVERY ===
+
+let recoveryPromise = null;
+
+function clearAuthSession() {
+    setAuthToken(null);
+    setGlobalUser(null);
+}
 
 function setAuthToken(token) {
-    authToken = token;
-    if (window.StorageManager) window.StorageManager.set('pg_token', token);
-    else localStorage.setItem('pg_token', token);
-    window.authToken = token; // Sync global
+    const cleanToken = (typeof token === 'string' && token.trim().length > 0 && token.trim() !== 'null' && token.trim() !== 'undefined')
+        ? token.trim()
+        : null;
+    authToken = cleanToken;
+    window.authToken = cleanToken;
+
+    if (window.APIManager && typeof window.APIManager.setAuthTokenDirect === 'function') {
+        window.APIManager.setAuthTokenDirect(cleanToken);
+    }
+
+    if (cleanToken) {
+        if (window.StorageManager && typeof window.StorageManager.set === 'function') {
+            window.StorageManager.set('pg_token', cleanToken);
+        } else {
+            localStorage.setItem('pg_token', cleanToken);
+        }
+    } else {
+        if (window.StorageManager && typeof window.StorageManager.remove === 'function') {
+            window.StorageManager.remove('pg_token');
+        } else {
+            localStorage.removeItem('pg_token');
+        }
+    }
 }
 
 function getAuthToken() {
@@ -412,6 +425,138 @@ function setGlobalUser(user) {
 
 function getGlobalUser() {
     return globalUser;
+}
+
+function getTelegramAuthContext() {
+    const rawTg = window.Telegram?.WebApp;
+    const isMock = !!(rawTg?.__PGB_MOCK === true);
+    const tg = isMock ? null : rawTg;
+
+    const hasTmaInitData = !!(tg && typeof tg.initData === 'string' && tg.initData.trim().length > 0);
+    if (hasTmaInitData) {
+        return {
+            tg,
+            initData: tg.initData.trim(),
+            source: 'webapp',
+            platform: tg.platform || getTelegramUrlPlatform() || 'unknown',
+            isAvailable: true
+        };
+    }
+
+    const fallbackInitData = getTelegramInitDataFallback();
+    if (fallbackInitData && fallbackInitData.trim().length > 0) {
+        const urlPlatform = getTelegramUrlPlatform() || 'unknown';
+        const urlStartParam = getTelegramUrlStartParam(fallbackInitData);
+        const urlTg = {
+            initData: fallbackInitData.trim(),
+            initDataUnsafe: urlStartParam ? { start_param: urlStartParam } : {},
+            platform: urlPlatform,
+            __PGB_URL_HASH_FALLBACK: true
+        };
+        return {
+            tg: urlTg,
+            initData: fallbackInitData.trim(),
+            source: 'url_hash',
+            platform: urlPlatform,
+            isAvailable: true
+        };
+    }
+
+    return {
+        tg: null,
+        initData: '',
+        source: 'none',
+        platform: 'unknown',
+        isAvailable: false
+    };
+}
+
+async function recoverSession(options = {}) {
+    if (recoveryPromise) {
+        return recoveryPromise;
+    }
+
+    recoveryPromise = (async () => {
+        try {
+            clearAuthSession();
+
+            const tgCtx = getTelegramAuthContext();
+            if (!tgCtx.isAvailable) {
+                if (window.RoomManager && typeof window.RoomManager.stopPolling === 'function') {
+                    window.RoomManager.stopPolling();
+                }
+                if (window.showScreen) {
+                    window.showScreen('login');
+                }
+                return { status: 'auth_error', recovered: false, reason: 'no_tma_credentials' };
+            }
+
+            console.log('[Auth] Attempting silent TMA session recovery...');
+            if (typeof window.logAuthClientEvent === 'function') {
+                window.logAuthClientEvent('tma_session_recovery_attempt', { source: tgCtx.source, platform: tgCtx.platform });
+            }
+
+            const device = getTelegramDeviceName();
+            const res = await window.apiRequest({
+                action: 'login_tma',
+                initData: tgCtx.initData,
+                platform: 'tma',
+                device
+            }, { timeoutMs: 8000 });
+
+            if (res && res.status === 'ok' && res.token) {
+                console.log('[Auth] TMA session recovery succeeded');
+                setAuthToken(res.token);
+                if (res.user) {
+                    setGlobalUser(res.user);
+                    if (window.SocialManager && window.SocialManager.renderCurrentUser) {
+                        window.SocialManager.renderCurrentUser(res.user);
+                    } else if (window.updateUserInfo) {
+                        window.updateUserInfo(res.user);
+                    }
+                }
+
+                if (typeof window.logAuthClientEvent === 'function') {
+                    window.logAuthClientEvent('tma_session_recovery_success', { source: tgCtx.source });
+                }
+
+                if (typeof window.checkState === 'function') {
+                    await window.checkState({ allowWhenHidden: true, isRecovery: true });
+                }
+
+                return { status: 'ok', recovered: true, token: res.token };
+            } else {
+                console.warn('[Auth] TMA session recovery failed:', res?.message);
+                if (typeof window.logAuthClientEvent === 'function') {
+                    window.logAuthClientEvent('tma_session_recovery_failed', {
+                        status: res?.status || 'error',
+                        message: res?.message || 'unknown'
+                    });
+                }
+
+                if (window.RoomManager && typeof window.RoomManager.stopPolling === 'function') {
+                    window.RoomManager.stopPolling();
+                }
+                if (window.showScreen) {
+                    window.showScreen('login');
+                }
+                return { status: 'auth_error', recovered: false, reason: 'login_tma_rejected' };
+            }
+        } catch (e) {
+            console.error('[Auth] Error during session recovery:', e);
+            if (window.RoomManager && typeof window.RoomManager.stopPolling === 'function') {
+                window.RoomManager.stopPolling();
+            }
+            if (window.showScreen) {
+                window.showScreen('login');
+            }
+            return { status: 'error', recovered: false, reason: e.message };
+        } finally {
+            recoveryPromise = null;
+        }
+    })();
+
+    return recoveryPromise;
 }
 
 // === QR LOGIN (Mini App) ===
@@ -546,6 +691,9 @@ window.AuthManager = {
     getTelegramInitDataFallback,
     getTelegramUrlStartParam,
     getTelegramUrlPlatform,
+    getTelegramAuthContext,
+    recoverSession,
+    clearAuthSession,
     setAuthToken,
     getAuthToken,
     setGlobalUser,
@@ -559,6 +707,9 @@ window.loginTMA = loginTMA;
 window.getTelegramInitDataFallback = getTelegramInitDataFallback;
 window.getTelegramUrlStartParam = getTelegramUrlStartParam;
 window.getTelegramUrlPlatform = getTelegramUrlPlatform;
+window.getTelegramAuthContext = getTelegramAuthContext;
+window.recoverSession = recoverSession;
+window.clearAuthSession = clearAuthSession;
 window.logout = logout;
 window.devLogin = devLogin;
 window.authToken = authToken; // Initial sync

@@ -493,3 +493,24 @@ function finalizeMinesweeper($pdo, $roomId, &$state)
         }
     }
 }
+
+function minesweeperBuildPlayerProjection(array $state, $viewerId = null): array
+{
+    $projection = $state;
+
+    // Only mask closed cells while the round is actively playing.
+    // In 'setup' grid is null anyway; in 'finished' the complete board is preserved
+    // to display unrevealed mines on the end-game summary screen.
+    if (($projection['status'] ?? '') === 'playing' && is_array($projection['grid'] ?? null)) {
+        $revealed = is_array($projection['revealed'] ?? null) ? $projection['revealed'] : [];
+        $maskedGrid = [];
+        $totalCells = count($projection['grid']);
+        for ($i = 0; $i < $totalCells; $i++) {
+            $isRevealed = isset($revealed[$i]) || isset($revealed[(string) $i]);
+            $maskedGrid[$i] = $isRevealed ? (int) $projection['grid'][$i] : null;
+        }
+        $projection['grid'] = $maskedGrid;
+    }
+
+    return $projection;
+}

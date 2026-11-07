@@ -90,21 +90,166 @@ function expireScheduledLiveRoom($pdo, $roomId): void
     }
 }
 
-function clearUserRooms($pdo, $userId)
+function synchronizeGameStateOnPlayerLeave($pdo, $roomId, $userId, &$roomSnapshot, $remainingPlayersCount)
 {
-    $stmt = $pdo->prepare("
-        SELECT rp.room_id, rp.is_host
-        FROM room_players rp
-        WHERE rp.user_id = ?
-        ORDER BY rp.id ASC
-    ");
-    $stmt->execute([$userId]);
+    $gameType = $roomSnapshot['game_type'] ?? '';
+    if (($roomSnapshot['status'] ?? '') !== 'playing' || empty($roomSnapshot['game_state'])) {
+        return;
+    }
+
+    $state = json_decode($roomSnapshot['game_state'], true);
+    if (!is_array($state)) {
+        return;
+    }
+
+    if ($gameType === 'minesweeper_br') {
+        if (($state['status'] ?? '') !== 'playing') {
+            return;
+        }
+
+        $turnOrder = $state['turnOrder'] ?? [];
+        $activeUid = $turnOrder[$state['currentTurnIndex']] ?? null;
+
+        $newTurnOrder = array_values(array_filter($turnOrder, fn($uid) => (int) $uid !== (int) $userId));
+        unset($state['stunned'][$userId]);
+
+        if (empty($newTurnOrder)) {
+            return;
+        }
+
+        $state['turnOrder'] = $newTurnOrder;
+        $totalOrder = count($newTurnOrder);
+
+        if ((int) $activeUid === (int) $userId) {
+            $newIdx = ($state['currentTurnIndex'] ?? 0) % $totalOrder;
+            $state['currentTurnIndex'] = $newIdx;
+
+            $checked = 0;
+            while ($checked < $totalOrder) {
+                $candidateUid = $state['turnOrder'][$state['currentTurnIndex']];
+                if (($state['stunned'][$candidateUid] ?? 0) > 0) {
+                    $state['stunned'][$candidateUid]--;
+                    $state['currentTurnIndex'] = ($state['currentTurnIndex'] + 1) % $totalOrder;
+                    $checked++;
+                } else {
+                    break;
+                }
+            }
+        } else {
+            $newIdx = array_search($activeUid, $newTurnOrder);
+            $state['currentTurnIndex'] = ($newIdx !== false) ? $newIdx : 0;
+        }
+
+        $encoded = json_encode($state, JSON_UNESCAPED_UNICODE);
+        $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")->execute([$encoded, $roomId]);
+        $roomSnapshot['game_state'] = $encoded;
+
+        logRoomLifecycle('minesweeper_roster_adjusted', [
+            'room_id' => $roomId,
+            'actor_user_id' => $userId,
+            'remaining_turn_order' => $newTurnOrder,
+            'current_turn_user_id' => $state['turnOrder'][$state['currentTurnIndex']] ?? null,
+        ], 'Minesweeper turn order adjusted after participant left');
+    } elseif ($gameType === 'spyfall') {
+        if (($state['phase'] ?? '') !== 'playing') {
+            return;
+        }
+
+        $spyId = (int) ($state['spy_id'] ?? 0);
+        $isSpy = ($spyId === (int) $userId);
+
+        if ($isSpy || $remainingPlayersCount < 3) {
+            $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = NULL WHERE id = ?")
+                ->execute([$roomId]);
+            $roomSnapshot['game_type'] = 'lobby';
+            $roomSnapshot['status'] = 'waiting';
+            $roomSnapshot['game_state'] = null;
+
+            logRoomLifecycle('spyfall_match_aborted', [
+                'room_id' => $roomId,
+                'actor_user_id' => $userId,
+                'reason' => $isSpy ? 'spy_left' : 'insufficient_players',
+                'remaining_players' => $remainingPlayersCount,
+            ], 'Spyfall match aborted after participant left');
+            return;
+        }
+
+        unset($state['roles'][(string) $userId]);
+        unset($state['votes'][(string) $userId]);
+        $state['votes'] = array_filter($state['votes'] ?? [], fn($tid) => (string) $tid !== (string) $userId);
+
+        $state['round_queue'] = array_values(array_filter(
+            $state['round_queue'] ?? [],
+            fn($uid) => (string) $uid !== (string) $userId
+        ));
+
+        $asker = (string) ($state['active_pair']['asker'] ?? '');
+        $answerer = (string) ($state['active_pair']['answerer'] ?? '');
+        $uStr = (string) $userId;
+
+        if ($answerer === $uStr || $asker === $uStr) {
+            $available = $state['round_queue'];
+            if (!empty($available)) {
+                if ($answerer === $uStr) {
+                    $nextAns = $available[0];
+                    if ($nextAns === $asker && count($available) > 1) {
+                        $nextAns = $available[1];
+                    }
+                    $state['active_pair']['answerer'] = (string) $nextAns;
+                }
+                if ($asker === $uStr) {
+                    $nextAsk = $available[0];
+                    if ($nextAsk === $answerer && count($available) > 1) {
+                        $nextAsk = $available[1];
+                    }
+                    $state['active_pair']['asker'] = (string) $nextAsk;
+                }
+            }
+        }
+
+        $encoded = json_encode($state, JSON_UNESCAPED_UNICODE);
+        $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")->execute([$encoded, $roomId]);
+        $roomSnapshot['game_state'] = $encoded;
+
+        logRoomLifecycle('spyfall_roster_adjusted', [
+            'room_id' => $roomId,
+            'actor_user_id' => $userId,
+            'active_pair' => $state['active_pair'] ?? null,
+            'remaining_players' => $remainingPlayersCount,
+        ], 'Spyfall active pair adjusted after participant left');
+    }
+}
+
+function clearUserRooms($pdo, $userId, $onlyRoomId = null)
+{
+    $onlyRoomId = $onlyRoomId !== null ? (int) $onlyRoomId : null;
+    if ($onlyRoomId !== null) {
+        $stmt = $pdo->prepare("
+            SELECT rp.room_id, rp.is_host
+            FROM room_players rp
+            WHERE rp.user_id = ?
+              AND rp.room_id = ?
+            ORDER BY rp.id ASC
+        ");
+        $stmt->execute([$userId, $onlyRoomId]);
+    } else {
+        $stmt = $pdo->prepare("
+            SELECT rp.room_id, rp.is_host
+            FROM room_players rp
+            WHERE rp.user_id = ?
+            ORDER BY rp.id ASC
+        ");
+        $stmt->execute([$userId]);
+    }
     $memberships = $stmt->fetchAll();
 
     foreach ($memberships as $membership) {
         $roomId = (int) ($membership['room_id'] ?? 0);
         $wasHost = (int) ($membership['is_host'] ?? 0) === 1;
         if ($roomId <= 0) {
+            continue;
+        }
+        if ($onlyRoomId !== null && $roomId !== $onlyRoomId) {
             continue;
         }
 
@@ -166,6 +311,8 @@ function clearUserRooms($pdo, $userId)
             ], 'Room cleaned up');
             continue;
         }
+
+        synchronizeGameStateOnPlayerLeave($pdo, $roomId, $userId, $roomSnapshot, $totalPlayersLeft);
 
         if ($wasHost) {
             $stmtNextHost = $pdo->prepare("

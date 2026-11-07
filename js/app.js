@@ -901,9 +901,9 @@ window.checkState = async function (options = {}) {
     if (document.hidden && options.allowWhenHidden !== true) return;
     const isLeaving = window.RoomManager ? window.RoomManager.getIsLeavingProcess() : false;
     if (isLeaving) return;
-    if (checkStatePromise) return checkStatePromise;
+    if (checkStatePromise && !options.isRecovery) return checkStatePromise;
 
-    checkStatePromise = (async () => {
+    const promise = (async () => {
         try {
             const res = await apiRequest({ action: 'get_state' }, { timeoutMs: options.timeoutMs, startup: options.startup });
 
@@ -915,8 +915,29 @@ window.checkState = async function (options = {}) {
         }
 
         if (res.status === 'auth_error') {
-            localStorage.removeItem('pg_token');
-            showScreen('login');
+            if (options.isRecovery) {
+                if (window.AuthManager && typeof window.AuthManager.clearAuthSession === 'function') {
+                    window.AuthManager.clearAuthSession();
+                } else {
+                    localStorage.removeItem('pg_token');
+                }
+                showScreen('login');
+                return res;
+            }
+
+            if (window.AuthManager && typeof window.AuthManager.recoverSession === 'function') {
+                const recoveryRes = await window.AuthManager.recoverSession();
+                if (recoveryRes && recoveryRes.recovered) {
+                    return { status: 'recovered' };
+                }
+            } else {
+                if (window.AuthManager && typeof window.AuthManager.clearAuthSession === 'function') {
+                    window.AuthManager.clearAuthSession();
+                } else {
+                    localStorage.removeItem('pg_token');
+                }
+                showScreen('login');
+            }
             return res;
         }
 
@@ -1052,10 +1073,15 @@ window.checkState = async function (options = {}) {
         }
         return res;
     } finally {
-        checkStatePromise = null;
+        if (!options.isRecovery) {
+            checkStatePromise = null;
+        }
     }
     })();
-    return checkStatePromise;
+    if (!options.isRecovery) {
+        checkStatePromise = promise;
+    }
+    return promise;
 }
 
 // === DEBUG TOOLS ===
@@ -1109,9 +1135,17 @@ document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
         if (window.RoomManager) window.RoomManager.stopPolling();
         stopGameBackgroundWorkExcept(null, 'document_hidden');
-    } else if (window.currentRoomCode && window.RoomManager) {
-        window.RoomManager.startPolling();
-        if (!visibilitySyncPromise) {
+    } else {
+        const hasToken = !!(
+            (window.APIManager && typeof window.APIManager.getAuthToken === 'function' && window.APIManager.getAuthToken()) ||
+            localStorage.getItem('pg_token')
+        );
+
+        if (window.currentRoomCode && window.RoomManager) {
+            window.RoomManager.startPolling();
+        }
+
+        if (hasToken && !visibilitySyncPromise && typeof checkState === 'function') {
             visibilitySyncPromise = Promise.resolve(checkState({ visibilityResume: true }))
                 .finally(() => {
                     visibilitySyncPromise = null;

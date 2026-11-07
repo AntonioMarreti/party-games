@@ -293,7 +293,36 @@ function runTest() {
         }
     }
 
-    console.log('tests/minesweeper_first_move_test.js: ALL ASSERTIONS PASSED');
+    // Test 5: Masked grid projection UI rendering (security verification)
+    const maskedGrid = new Array(64).fill(null);
+    maskedGrid[10] = 2; // revealed safe cell
+    const maskedState = {
+        status: 'playing',
+        boardSize: [8, 8],
+        mineCount: 10,
+        safeCellsRemaining: 53,
+        grid: maskedGrid,
+        revealed: { 10: '101' },
+        flags: { 15: '101' },
+        turnOrder: ['101'],
+        currentTurnIndex: 0,
+        scores: { '101': 10 },
+        stunned: { '101': 0 }
+    };
+
+    sandbox.render_minesweeper_br({
+        room: { game_state: JSON.stringify(maskedState) },
+        user: { id: 101 },
+        players: [{ id: 101, first_name: 'Alice' }]
+    });
+
+    assert.ok(wrapper.innerHTML.includes('class="ms-cell revealed val-2" data-idx="10"'), 'Cell 10 must be rendered as revealed with val-2');
+    assert.ok(wrapper.innerHTML.includes('>2</div>'), 'Cell 10 must display number 2');
+    assert.ok(wrapper.innerHTML.includes('class="ms-cell flagged" data-idx="15"'), 'Cell 15 must be rendered as flagged');
+    assert.ok(wrapper.innerHTML.includes('class="ms-cell" data-idx="0"'), 'Cell 0 must be rendered as closed');
+    assert.ok(!wrapper.innerHTML.includes('data-idx="0">0</div>'), 'Closed cell 0 must not leak number 0');
+
+    console.log('tests/minesweeper_first_move_test.js: ALL ASSERTIONS PASSED (INCLUDING MASKED PROJECTION)');
 }
 
 runTest();

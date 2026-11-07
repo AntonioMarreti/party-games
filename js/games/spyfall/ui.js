@@ -1,6 +1,24 @@
 // js/games/spyfall/ui.js
 
 let spyfallTimerInterval = null;
+let spyfallEndTimeInFlight = false;
+let spyfallLastEndTimeAttempt = 0;
+
+function clearSpyfallTimer() {
+    if (spyfallTimerInterval) {
+        clearInterval(spyfallTimerInterval);
+        spyfallTimerInterval = null;
+    }
+    spyfallEndTimeInFlight = false;
+    spyfallLastEndTimeAttempt = 0;
+}
+
+function getSpyfallNowSeconds() {
+    const offsetMs = (typeof window !== 'undefined' && window.APIManager && typeof window.APIManager.getServerTimeOffset === 'function')
+        ? (window.APIManager.getServerTimeOffset() || 0)
+        : 0;
+    return Math.floor((Date.now() + offsetMs) / 1000);
+}
 
 function render_spyfall(res) {
     window.lastSpyfallResponse = res;
@@ -162,6 +180,7 @@ function buildSpyfallSkeleton(state, wrapper, isHost, res = {}) {
 
 function updateSpyfallData(state, res, wrapper, myId) {
     if (state.phase === 'setup') {
+        clearSpyfallTimer();
         const packsContainer = document.getElementById('spyfall-packs-container');
         if (packsContainer && state.available_packs) {
             packsContainer.innerHTML = state.available_packs.map(p => `
@@ -182,16 +201,38 @@ function updateSpyfallData(state, res, wrapper, myId) {
             if (spyfallTimerInterval) clearInterval(spyfallTimerInterval);
             const updateTimer = () => {
                 const timerEl = document.getElementById('spyfall-timer');
-                if (!timerEl) { clearInterval(spyfallTimerInterval); return; }
-                const now = Math.floor(Date.now() / 1000);
+                if (!timerEl) { clearSpyfallTimer(); return; }
+                const now = getSpyfallNowSeconds();
                 const left = state.end_time - now;
 
                 if (left <= 0) {
                     timerEl.innerText = "00:00";
                     timerEl.classList.add('danger');
-                    clearInterval(spyfallTimerInterval);
-                    if (res.is_host) sendGameAction('end_time');
+                    if (res.is_host && !spyfallEndTimeInFlight) {
+                        const nowMs = Date.now();
+                        if (nowMs - spyfallLastEndTimeAttempt >= 1000) {
+                            spyfallLastEndTimeAttempt = nowMs;
+                            spyfallEndTimeInFlight = true;
+                            const finishPromise = (typeof window.apiRequest === 'function')
+                                ? window.apiRequest({ action: 'game_action', type: 'end_time' })
+                                : (typeof window.sendGameAction === 'function' ? window.sendGameAction('end_time') : Promise.resolve(null));
+
+                            Promise.resolve(finishPromise).then(actionRes => {
+                                if (actionRes && actionRes.status === 'ok') {
+                                    clearSpyfallTimer();
+                                    if (typeof window.checkState === 'function') {
+                                        window.checkState();
+                                    }
+                                }
+                            }).catch(err => {
+                                console.warn("Spyfall end_time error:", err);
+                            }).finally(() => {
+                                spyfallEndTimeInFlight = false;
+                            });
+                        }
+                    }
                 } else {
+                    timerEl.classList.remove('danger');
                     const m = Math.floor(left / 60).toString().padStart(2, '0');
                     const s = (left % 60).toString().padStart(2, '0');
                     timerEl.innerText = `${m}:${s}`;
@@ -296,6 +337,7 @@ function updateSpyfallData(state, res, wrapper, myId) {
         }
     }
     else if (state.phase === 'results') {
+        clearSpyfallTimer();
         const titleEl = document.getElementById('spyfall-result-title');
         const descEl = document.getElementById('spyfall-result-desc');
         const iconEl = document.getElementById('spyfall-result-icon');
@@ -327,6 +369,8 @@ window.confirmSpyVote = function (targetId, targetName) {
 };
 
 window.render_spyfall = render_spyfall;
+window.clearSpyfallTimer = clearSpyfallTimer;
+window.getSpyfallNowSeconds = getSpyfallNowSeconds;
 
 
 if (window.GameSummaryProvider) {
