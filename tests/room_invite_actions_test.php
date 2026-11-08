@@ -1,6 +1,7 @@
 <?php
 // Isolated regression: execute the real action with DB/Telegram stubs, no network/config.
 define('BOT_USERNAME', 'party_games_test_bot');
+define('PUBLIC_BOT_USERNAME', 'moodonapp');
 class TelegramLogger {
     public static array $responses = [];
     public static array $calls = [];
@@ -81,7 +82,8 @@ try {
     inviteCheck(str_contains($html, '<h3>🎮 Приглашение в игру</h3>'), 'Existing invite heading');
     inviteCheck(str_contains($html, '<p>Анна зовёт тебя поиграть!</p>'), 'Inviter name in rich body');
     inviteCheck(str_contains($html, '<p>Заходи, пока место не заняли!</p>'), 'Existing invite meaning');
-    $roomUrl = 'https://t.me/' . BOT_USERNAME . '/app?startapp=TEST42';
+    $roomUrl = 'https://t.me/' . PUBLIC_BOT_USERNAME . '/app?startapp=TEST42';
+    inviteCheck(str_contains($roomUrl, 'moodonapp') && !str_contains($roomUrl, 'party_games_test_bot'), 'Invite URL uses PUBLIC_BOT_USERNAME (moodonapp) rather than BOT_USERNAME');
     inviteCheck(str_contains($html, '<tg-button-row align="center"><tg-button type="url" style="primary" url="' . $roomUrl . '">Зайти в комнату</tg-button></tg-button-row>'), 'Separate centered primary URL CTA');
 
     $result = inviteRun([$rejected, $ok]);
@@ -113,7 +115,7 @@ try {
         inviteCheck(str_contains($html, $escaped) && !str_contains($html, $name), 'Dynamic name is escaped');
         inviteCheck(str_contains($html, 'startapp=TEST&quot;&amp;42'), 'URL attribute is escaped');
         inviteCheck(str_contains(TelegramLogger::$calls[1]['params']['text'], $escaped), 'Fallback name is escaped');
-        inviteCheck(TelegramLogger::$calls[1]['params']['reply_markup']['inline_keyboard'][0][0]['url'] === 'https://t.me/' . BOT_USERNAME . '/app?startapp=TEST"&42', 'Fallback URL is passed as data');
+        inviteCheck(TelegramLogger::$calls[1]['params']['reply_markup']['inline_keyboard'][0][0]['url'] === 'https://t.me/' . PUBLIC_BOT_USERNAME . '/app?startapp=TEST"&42', 'Fallback URL is passed as data');
     }
     $logs = file_get_contents($logFile);
     inviteCheck(str_contains($logs, 'rejected') && str_contains($logs, 'ambiguous') && str_contains($logs, 'exception'), 'Failures are logged');

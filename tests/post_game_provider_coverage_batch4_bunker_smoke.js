@@ -158,7 +158,7 @@ async function run() {
     const [media, params] = runtime.calls.stories[0];
     assert.equal(media, 'https://example.test/bunker-card.png');
     assert.equal(params.widget_link.name, 'Об игре');
-    assert.equal(params.widget_link.url, 'https://t.me/mpartygamebot/app?startapp=gameinfo_bunker');
+    assert.equal(params.widget_link.url, 'https://t.me/moodonapp/app?startapp=gameinfo_bunker');
     runtime.context.GameSummaryProvider.share('bunker', result);
     assert.equal(new URL(runtime.calls.shares[0]).searchParams.get('url'), result.inviteLink);
     console.log('Проверка P3 Bunker provider: УСПЕХ (итоги, awards, outro, actions, fallback, Story и обычный share)');

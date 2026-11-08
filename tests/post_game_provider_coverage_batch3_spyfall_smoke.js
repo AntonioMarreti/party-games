@@ -172,7 +172,7 @@ async function run() {
     const [media, params] = host.calls.stories[0];
     assert.equal(media, 'https://example.test/spyfall-card.png');
     assert.equal(params.widget_link.name, 'Об игре');
-    assert.equal(params.widget_link.url, 'https://t.me/mpartygamebot/app?startapp=gameinfo_spyfall');
+    assert.equal(params.widget_link.url, 'https://t.me/moodonapp/app?startapp=gameinfo_spyfall');
     host.context.GameSummaryProvider.share('spyfall', spyWin);
     assert.equal(new URL(host.calls.shares[0]).searchParams.get('url'), spyWin.inviteLink);
     console.log('Spyfall provider coverage smoke: PASS (team/winner semantics, final UI, host mapping, fallbacks, P3 sharing)');

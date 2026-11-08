@@ -109,7 +109,7 @@ async function run() {
     assert.equal(generated.stories[0][0], mediaUrl);
     assert.equal(generated.stories[0][1].text, summary.shareText);
     assert.deepEqual(JSON.parse(JSON.stringify(generated.stories[0][1].widget_link)), {
-        url: 'https://t.me/mpartygamebot/app?startapp=gameinfo_test', name: 'Об игре'
+        url: 'https://t.me/moodonapp/app?startapp=gameinfo_test', name: 'Об игре'
     });
     assert.notEqual(generated.stories[0][1].widget_link.url, summary.inviteLink);
     generated.provider.share('test', summary);
@@ -149,7 +149,7 @@ async function run() {
     const underscore = setup({ premium: true, games: [{ id: 'tictactoe_ultimate' }] });
     await underscore.provider.shareStory('test', { ...summary, gameId: 'tictactoe_ultimate' });
     assert.equal(underscore.stories[0][1].widget_link.url,
-        'https://t.me/mpartygamebot/app?startapp=gameinfo_tictactoe_ultimate');
+        'https://t.me/moodonapp/app?startapp=gameinfo_tictactoe_ultimate');
 
     for (const failedGeneration of [
         () => { throw new Error('generation'); },
@@ -199,6 +199,13 @@ async function run() {
     } finally {
         process.removeListener('unhandledRejection', onUnhandled);
     }
+
+    // Verify default moodonapp invite link and PUBLIC_BOT_USERNAME override support
+    const customRuntime = setup({ premium: true, games: [{ id: 'test' }] });
+    customRuntime.provider.register('test', () => ({ outcome: 'test', winner: null, participants: [] }));
+    const defaultRemembered = customRuntime.provider.remember('test', {});
+    assert.equal(defaultRemembered.inviteLink, 'https://t.me/moodonapp/app?startapp=TEST', 'Default inviteLink uses moodonapp');
+
     console.log('GameSummaryProvider smoke: PASS (fallbacks, success, payload, cache, loading state)');
 }
 

@@ -6,11 +6,16 @@
  * reuses the existing scheduled_<id> deep-link flow.
  */
 (function () {
-    const BOT_USERNAME = 'mpartygamebot';
+    const DEFAULT_BOT_USERNAME = 'moodonapp';
+
+    function getBotUsername() {
+        return (typeof window !== 'undefined' && window.PUBLIC_BOT_USERNAME) || DEFAULT_BOT_USERNAME;
+    }
+
     const CARD_SELECTOR = '.scheduled-game-card[data-scheduled-game-id]';
 
     function getScheduledInviteLink(scheduledGameId) {
-        return `https://t.me/${BOT_USERNAME}/app?startapp=scheduled_${encodeURIComponent(scheduledGameId)}`;
+        return `https://t.me/${getBotUsername()}/app?startapp=scheduled_${encodeURIComponent(scheduledGameId)}`;
     }
 
     function getCardText(card, selector) {

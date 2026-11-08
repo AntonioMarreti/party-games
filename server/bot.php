@@ -223,8 +223,8 @@ if (strpos($text, '/start') === 0) {
     $appStartParam = $startParam;
 
     // Формируем ссылку на Mini App
-    // ЗАМЕНИ mpartygamebot на юзернейм своего бота
-    $appUrl = "https://t.me/" . BOT_USERNAME . "/app";
+    $publicBot = defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '' ? PUBLIC_BOT_USERNAME : 'moodonapp';
+    $appUrl = "https://t.me/" . $publicBot . "/app";
     if (!empty($startParam)) {
 
         // --- НОВАЯ ЛОГИКА: АВТОРИЗАЦИЯ ЧЕРЕЗ БОТА ---

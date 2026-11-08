@@ -198,7 +198,7 @@ async function run() {
         const [media, params] = runtime.calls.story.at(-1);
         assert.equal(media, 'https://example.test/result.png');
         assert.equal(params.widget_link.name, 'Об игре');
-        assert.equal(params.widget_link.url, `https://t.me/mpartygamebot/app?startapp=gameinfo_${id}`);
+        assert.equal(params.widget_link.url, `https://t.me/moodonapp/app?startapp=gameinfo_${id}`);
         runtime.context.GameSummaryProvider.share(id, result);
         assert.equal(new URL(runtime.calls.share.at(-1)).searchParams.get('url'), result.inviteLink);
     }

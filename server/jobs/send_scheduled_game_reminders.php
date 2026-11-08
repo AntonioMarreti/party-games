@@ -18,7 +18,8 @@ if (!isset($pdo) || !$pdo instanceof PDO) {
 }
 
 $dryRun = in_array('--dry-run', $argv ?? [], true);
-$appUrl = defined('BOT_USERNAME') ? ('https://t.me/' . BOT_USERNAME . '/app') : 'https://t.me/';
+$publicBot = defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '' ? PUBLIC_BOT_USERNAME : 'moodonapp';
+$appUrl = 'https://t.me/' . $publicBot . '/app';
 
 const SCHEDULED_REMINDER_CUSTOM_EMOJI_ID = '6023852878597200124';
 

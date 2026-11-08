@@ -202,20 +202,22 @@ function scheduled_get_subscribers_count($pdo, $scheduledGameId)
     return (int) $stmt->fetchColumn();
 }
 
+function scheduled_public_bot_username(): string
+{
+    if (defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '') {
+        return PUBLIC_BOT_USERNAME;
+    }
+    return 'moodonapp';
+}
+
 function scheduled_deep_link_url($scheduledGameId)
 {
-    if (defined('BOT_USERNAME') && BOT_USERNAME) {
-        return 'https://t.me/' . BOT_USERNAME . '/app?startapp=scheduled_' . (int) $scheduledGameId;
-    }
-    return 'https://t.me/mpartygamebot/app?startapp=scheduled_' . (int) $scheduledGameId;
+    return 'https://t.me/' . scheduled_public_bot_username() . '/app?startapp=scheduled_' . (int) $scheduledGameId;
 }
 
 function scheduled_room_deep_link_url($roomCode)
 {
-    if (defined('BOT_USERNAME') && BOT_USERNAME) {
-        return 'https://t.me/' . BOT_USERNAME . '/app?startapp=' . $roomCode;
-    }
-    return 'https://t.me/mpartygamebot/app?startapp=' . $roomCode;
+    return 'https://t.me/' . scheduled_public_bot_username() . '/app?startapp=' . rawurlencode((string) $roomCode);
 }
 
 function scheduled_manual_reminder_message(array $game)

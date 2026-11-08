@@ -13,6 +13,8 @@ $db_pass = 'your_database_password';
 define('BOT_TOKEN', '123456789:ABCDefGhIjKlMnOpQrStUvWxYz');
 define('LOG_CHANNEL_ID', '-100xxxxxxxxxx'); // Optional: Channel for logs
 define('BOT_USERNAME', 'your_bot_username');
+// Optional: Public bot username for new invitations and links (default: moodonapp)
+define('PUBLIC_BOT_USERNAME', 'moodonapp');
 define('TESTER_CHAT_IDS', [
     '-100xxxxxxxxxx', // Optional: tester group chat ids for welcome messages
 ]);

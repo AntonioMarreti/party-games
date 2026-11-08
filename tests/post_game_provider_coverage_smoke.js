@@ -73,7 +73,7 @@ function checkSummary(runtime, id, state, selectedPlayers = players) {
     assert.ok(summary.outcome);
     assert.ok(summary.awards.length <= 3);
     assert.equal(summary.story, null, 'Provider delegates Story payload to the shared implementation');
-    assert.equal(summary.inviteLink, 'https://t.me/mpartygamebot/app?startapp=TEST42');
+    assert.equal(summary.inviteLink, 'https://t.me/moodonapp/app?startapp=TEST42');
     return summary;
 }
 
@@ -154,7 +154,7 @@ async function run() {
         await runtime.window.GameSummaryProvider.shareStory(id, summary);
         const [media, params] = runtime.calls.stories.at(-1);
         assert.equal(media, 'https://example.test/card.png');
-        assert.equal(params.widget_link.url, `https://t.me/mpartygamebot/app?startapp=gameinfo_${id}`);
+        assert.equal(params.widget_link.url, `https://t.me/moodonapp/app?startapp=gameinfo_${id}`);
         assert.equal(params.widget_link.name, 'Об игре');
         runtime.window.GameSummaryProvider.share(id, summary);
         assert.equal(new URL(runtime.calls.shares.at(-1)).searchParams.get('url'), summary.inviteLink);

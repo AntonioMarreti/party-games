@@ -630,7 +630,8 @@ function action_invite_friends($pdo, $user, $data) {
             try {
                 $senderName = !empty($user['custom_name']) ? $user['custom_name'] : $user['first_name'];
                 $senderHtml = htmlspecialchars((string) $senderName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                $roomUrl = "https://t.me/" . BOT_USERNAME . "/app?startapp={$room['room_code']}";
+                $publicBotUsername = defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '' ? PUBLIC_BOT_USERNAME : 'moodonapp';
+                $roomUrl = "https://t.me/" . $publicBotUsername . "/app?startapp={$room['room_code']}";
                 $urlHtml = htmlspecialchars($roomUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 $richHtml = '<h3>🎮 Приглашение в игру</h3>'
                     . "<p>{$senderHtml} зовёт тебя поиграть!</p>"

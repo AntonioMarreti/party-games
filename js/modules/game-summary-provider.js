@@ -34,16 +34,22 @@
             .replace(/'/g, '&#039;');
     }
 
+    function getPublicBotUsername() {
+        return (typeof window !== 'undefined' && window.PUBLIC_BOT_USERNAME) || 'moodonapp';
+    }
+
     function getInviteLink() {
+        const publicBotUsername = getPublicBotUsername();
         const roomCode = window.currentRoomCode || window.APP_STATE?.room?.code || '';
-        return roomCode ? `https://t.me/mpartygamebot/app?startapp=${encodeURIComponent(roomCode)}` : window.location.href;
+        return roomCode ? `https://t.me/${publicBotUsername}/app?startapp=${encodeURIComponent(roomCode)}` : window.location.href;
     }
 
     function getGameInfoLink(gameId) {
         if (typeof gameId !== 'string' || !gameId || /[^a-z0-9_]/.test(gameId)
             || !Array.isArray(window.AVAILABLE_GAMES)
             || !window.AVAILABLE_GAMES.some(game => game.id === gameId)) return '';
-        return `https://t.me/mpartygamebot/app?startapp=gameinfo_${encodeURIComponent(gameId)}`;
+        const publicBotUsername = getPublicBotUsername();
+        return `https://t.me/${publicBotUsername}/app?startapp=gameinfo_${encodeURIComponent(gameId)}`;
     }
 
     function getRoomPlayers() {

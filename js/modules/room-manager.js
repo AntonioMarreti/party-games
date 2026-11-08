@@ -1455,6 +1455,12 @@ function renderPlayerList(players, containerId) {
 
 // === INVITE & QR LOGIC ===
 
+function getRoomInviteLink(roomCode) {
+    const publicBotUsername = (typeof window !== 'undefined' && window.PUBLIC_BOT_USERNAME) || 'moodonapp';
+    const code = String(roomCode || window.currentRoomCode || '').trim();
+    return `https://t.me/${publicBotUsername}/app?startapp=${encodeURIComponent(code)}`;
+}
+
 function openQrModal() {
     const titleEl = document.getElementById('modal-room-code-title');
     const textEl = document.getElementById('modal-room-code-text');
@@ -1469,7 +1475,7 @@ function openQrModal() {
 
     qrContainer.innerHTML = '';
 
-    const inviteLink = "https://t.me/mpartygamebot/app?startapp=" + window.currentRoomCode;
+    const inviteLink = getRoomInviteLink(window.currentRoomCode);
 
     // Assuming QRCode lib is globally available
     if (typeof QRCode !== 'undefined') {
@@ -1490,7 +1496,7 @@ function openQrModal() {
 }
 
 async function copyInviteLink() {
-    const inviteLink = "https://t.me/mpartygamebot/app?startapp=" + window.currentRoomCode;
+    const inviteLink = getRoomInviteLink(window.currentRoomCode);
     try {
         await navigator.clipboard.writeText(inviteLink);
         const btn = document.getElementById('btn-copy-invite');
@@ -1631,14 +1637,15 @@ async function openInviteModal() {
 }
 
 async function sendToTelegram() {
-    const botUsername = 'mpartygamebot'; // Replace with yours
     const roomCode = String(window.currentRoomCode || '').trim();
     if (!roomCode) {
         if (window.showAlert) window.showAlert('Ошибка', 'Не найден код комнаты', 'error');
         return;
     }
 
-    const url = `https://t.me/${botUsername}?startgroup=${encodeURIComponent(roomCode)}`;
+    const inviteLink = getRoomInviteLink(roomCode);
+    const text = 'Присоединяйся к игре в Party Games!';
+    const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(text)}`;
 
     if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.openTelegramLink) {
         window.Telegram.WebApp.openTelegramLink(url);
@@ -1925,6 +1932,7 @@ window.renderLobby = renderLobby;
 window.renderPlayerList = renderPlayerList;
 
 // New Aliases
+window.getRoomInviteLink = getRoomInviteLink;
 window.openQrModal = openQrModal;
 window.copyInviteLink = copyInviteLink;
 window.scanQrCode = scanQrCode;

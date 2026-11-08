@@ -53,6 +53,8 @@ try {
     cardCheck($defaults['game_title'] === 'Party Games' && $defaults['outcome'] === 'Партия завершена. Самое время на реванш.', 'Existing default result');
     $aliases = share_normalize_summary_payload('{"game_id":"test!","game_title":"Тест"}');
     cardCheck($aliases['game_id'] === 'test' && $aliases['game_title'] === 'Тест', 'Existing snake-case aliases');
+    $moodonSummary = cardSummary(['inviteLink' => 'https://t.me/moodonapp/app?startapp=ROOM123']);
+    cardCheck($moodonSummary['invite_link'] === 'https://t.me/moodonapp/app?startapp=ROOM123', 'New moodonapp invite link preserved in share-card normalization');
     try {
         share_normalize_summary_payload('invalid');
         throw new RuntimeException('Invalid payload must be rejected');
