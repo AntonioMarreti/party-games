@@ -560,6 +560,35 @@ function action_get_state($pdo, $user, $data)
                 $room['game_state'] = json_encode(minesweeperBuildPlayerProjection($state, $user['id']), JSON_UNESCAPED_UNICODE);
             }
         }
+    } elseif ($gameType === 'backgammon_game' && isRoomPlayingState($room) && !empty($room['game_state'])) {
+        $state = json_decode($room['game_state'], true);
+        if (is_array($state)) {
+            require_once __DIR__ . '/../games/backgammon_game.php';
+            if (function_exists('bgNeedBotTick') && bgNeedBotTick($state, $players)) {
+                try {
+                    $pdo->beginTransaction();
+                    $lockStmt = $pdo->prepare("SELECT game_state, status, game_type FROM rooms WHERE id = ? FOR UPDATE");
+                    $lockStmt->execute([$room['id']]);
+                    $lockedRow = $lockStmt->fetch();
+                    if ($lockedRow && ($lockedRow['game_type'] ?? '') === 'backgammon_game' && ($lockedRow['status'] ?? '') === 'playing' && !empty($lockedRow['game_state'])) {
+                        $lockedState = json_decode($lockedRow['game_state'], true);
+                        if (is_array($lockedState)) {
+                            $botStep = bgAdvanceBotStep($pdo, $room, $lockedState, ['players' => $players]);
+                            if (!empty($botStep['changed']) && isset($botStep['state'])) {
+                                $encoded = json_encode($botStep['state'], JSON_UNESCAPED_UNICODE);
+                                $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")->execute([$encoded, $room['id']]);
+                                $room['game_state'] = $encoded;
+                            }
+                        }
+                    }
+                    $pdo->commit();
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                }
+            }
+        }
     }
 
     echo json_encode([

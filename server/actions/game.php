@@ -148,6 +148,12 @@ function action_start_game($pdo, $user, $data)
                 } else {
                     $initialState = getInitialState();
                 }
+                if ($gameName === 'backgammon_game' && function_exists('bgAdvanceBotStep')) {
+                    $botInit = bgAdvanceBotStep($pdo, $room, $initialState);
+                    if (isset($botInit['state'])) {
+                        $initialState = $botInit['state'];
+                    }
+                }
                 if ($gameName === 'partybattle' && function_exists('pb_extractPersistedRecentCards')) {
                     $persistedRecentCards = pb_extractPersistedRecentCards($room['game_state'] ?? null);
                     if (!empty($persistedRecentCards)) {
@@ -410,6 +416,13 @@ function action_game_action($pdo, $user, $data)
                 return;
             }
             $result['state'] = $botResult['state'];
+        }
+
+        if ($gameName === 'backgammon_game' && isset($result['state']) && function_exists('bgAdvanceBotStep')) {
+            $bgBotResult = bgAdvanceBotStep($pdo, $room, $result['state']);
+            if (isset($bgBotResult['state'])) {
+                $result['state'] = $bgBotResult['state'];
+            }
         }
 
         // Persist the state if the game handler returned it
