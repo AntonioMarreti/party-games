@@ -5,6 +5,8 @@ Production deploy:
 - tools/deploy.sh is the only component allowed to load .env.deploy.local.
 - Never deploy project root or use --delete.
 - Never deploy server/config.php, .env files, migrations, logs or local artifacts unless explicitly requested.
+- If deploying migrations is explicitly requested, pass --allow-migrations to ./tools/deploy.sh --apply; never run tools/migrate.sh without explicit confirmation.
+- For rollback after a production deploy, restore only the needed files from Git and redeploy them via ./tools/deploy.sh --dry-run then --apply (only when explicitly requested; never use direct rsync/scp/ssh).
 
 Asset version:
 - For frontend assets loaded with ?v=, use the existing .agents/workflows/bump-version.md workflow.
@@ -13,6 +15,7 @@ Asset version:
 
 Workflow:
 - Before commit: run relevant syntax checks and git diff --check.
+- Project checks before commit/deploy: php -l on modified PHP files, node --check on modified JS files, relevant tests in tests/, and node tools/check-telegram-webapp-sdk.js when Telegram WebApp SDK integration is changed.
 - Before deploy: run ./tools/deploy.sh --dry-run with the exact files.
 - Deploy only explicitly named files through ./tools/deploy.sh --apply.
 - After deploy: rely on its SHA-256 verification; do not run alternative deploy commands.
@@ -26,6 +29,7 @@ Production QA dev login:
 - Never write the secret in prompts, logs, screenshots, videos, commits or documentation.
 - If the dev-login panel is unavailable, stop and report the exact on-screen step that failed instead of looking for workarounds.
 - After login, perform game actions only through the normal UI.
+- When the user explicitly requests production E2E QA, invoke the built-in browser subagent under this dev-login protocol.
 
 Execution discipline:
 - Do not commit, push, deploy, change production settings, or invoke Browser Tester unless the current task explicitly requests that phase.
