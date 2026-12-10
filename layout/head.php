@@ -14,7 +14,7 @@
     <!-- Libs -->
     <link rel="stylesheet" href="libs/bootstrap.part1.min.css?v=<?php echo $v; ?>">
     <link rel="stylesheet" href="libs/bootstrap.part2.min.css?v=<?php echo $v; ?>">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="libs/bootstrap-icons.css?v=<?php echo $v; ?>">
     <link rel="stylesheet" href="libs/animate.min.css?v=<?php echo $v; ?>">
 
     <!-- Custom CSS -->
