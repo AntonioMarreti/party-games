@@ -63,7 +63,7 @@ localStorage.removeItem('DEBUG_SCROLL_QA')
 
 При явно разрешённой production QA:
 
-1. Открыть `https://lapin.live/mpg/?debug_dev_login=1`.
+1. Открыть `https://moodon.top/?debug_dev_login=1`.
 2. Использовать скрытую панель с QA/dev secret field и Dev 1–Dev 4. Секрет не записывать в prompts, logs, screenshots, videos или отчёты.
 3. Для multiplayer открыть независимые browser sessions и выбрать разных Dev участников; для 5-player Durak можно добавить бота обычным UI.
 4. Если панель недоступна, остановиться и указать точный on-screen шаг. Не заменять её regular Telegram/QR login, real accounts, mock initData, Console/API или ручным `devLogin()`.

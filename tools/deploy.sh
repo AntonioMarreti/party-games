@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 MODE="dry-run"
-TARGET="legacy"
+TARGET=""
 ALLOW_MIGRATIONS=0
 FILES=()
 
@@ -35,6 +35,11 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+if [ -z "$TARGET" ]; then
+    echo "Select an explicit target: --target=moodon-dev or --target=moodon-prod (legacy is retired)." >&2
+    exit 1
+fi
 
 # Separate opt-in Mood On targets. Never fall back to the existing production
 # credentials if the new target has not been configured.

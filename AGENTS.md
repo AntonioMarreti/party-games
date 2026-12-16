@@ -1,5 +1,5 @@
 Production deploy:
-- Use only ./tools/deploy.sh.
+- Use only ./tools/deploy.sh with an explicit target: --target=moodon-dev for closed testing or --target=moodon-prod for the stable release. The legacy target is retired; use it only for explicitly approved rollback/retirement maintenance.
 - Never use direct rsync, scp or ssh for deployment.
 - Never search shell history, .envrc, ~/.ssh or environment variables for deploy settings.
 - tools/deploy.sh is the only component allowed to load .env.deploy.local.
@@ -21,7 +21,7 @@ Workflow:
 - After deploy: rely on its SHA-256 verification; do not run alternative deploy commands.
 
 Production QA dev login:
-- For Mood On production E2E QA, use the hidden dev-login panel at https://lapin.live/mpg/?debug_dev_login=1.
+- For Mood On production E2E QA, use the hidden dev-login panel at https://moodon.top/?debug_dev_login=1.
 - The panel appears only with ?debug_dev_login=1 and contains the QA/dev secret field plus Dev 1, Dev 2, Dev 3 and Dev 4 buttons.
 - For multiplayer QA, open independent browser sessions and sign in as different Dev participants.
 - This is the standard Browser/Antigravity QA flow for production E2E tests.
