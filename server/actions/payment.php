@@ -12,7 +12,7 @@ function action_create_invoice($pdo, $user, $data)
 
     // Title & Description
     $title = "Donation";
-    $description = "Support Party Games ($amount Stars)";
+    $description = "Support Mood On ($amount Stars)";
     $payload = "donation_" . $user['id'] . "_" . time(); // Unique payload
     $currency = "XTR";
 

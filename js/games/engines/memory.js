@@ -70,7 +70,7 @@ window.BB_MECHANICS.photo_memory = function (wrapper, task) {
                 <div class="bb-memory-grid w-100 px-3">
                     ${task.options.map((opt) => `
                         <button class="btn bb-option-btn bb-memory-option p-4 fw-bold d-flex align-items-center justify-content-center" style="color:var(--text-main);"
-                            ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>${bbFormatMemoryItem(opt)}</button>
+                            ${window.bbBuildSubmitActionAttrs(opt)}>${bbFormatMemoryItem(opt)}</button>
                     `).join('')}
                 </div>
             `;
@@ -213,7 +213,7 @@ window.BB_MECHANICS.simon_says = function (wrapper, task) {
                     <button class="btn p-0 rounded-4 border-0 shadow-sm simon-btn disabled" 
                             id="btn-simon-${c}"
                             style="background: ${colorMap[c].bg}; height: 100px; transition: transform 0.1s; border: 1px solid var(--border-glass) !important;" 
-                            data-bb-action="simon-click" data-bb-color="${c}" data-bb-correct="${window.bbEncodeActionValue(task.correct_val)}">
+                            data-bb-action="simon-click" data-bb-color="${c}">
                     </button>
                 `).join('')}
             </div>
@@ -275,7 +275,7 @@ window.BB_MECHANICS.simon_says = function (wrapper, task) {
     }, 1300); // 1300ms interval (Slower)
 
     // 4. Обработка клика
-    window.brainBattleRoundState.simonClick = function (color, correctStr) {
+    window.brainBattleRoundState.simonClick = function (color) {
         bbPlayMemoryFeedback('tick_soft', 'selection', 'light');
         // Визуальный отклик
         const btn = document.getElementById(`btn-simon-${color}`);
@@ -309,16 +309,16 @@ window.BB_MECHANICS.simon_says = function (wrapper, task) {
         }
 
         userSequence.push(color);
-        const correctArray = correctStr.split(',');
+        const correctArray = sequence;
 
         // Проверка
         const currentIndex = userSequence.length - 1;
         if (userSequence[currentIndex] !== correctArray[currentIndex]) {
             // Ошибка!
-            window.bbSubmit(userSequence.join(','), correctStr);
+            window.bbSubmit(userSequence.join(','));
         } else if (userSequence.length === correctArray.length) {
             // Всё верно!
-            window.bbSubmit(correctStr, correctStr);
+            window.bbSubmit(userSequence.join(','));
         }
     };
 };
@@ -380,7 +380,7 @@ window.BB_MECHANICS.secret_code = function (wrapper, task) {
                         if (key === 'clear') {
                             return `<button class="btn btn-light shadow-sm border-0 d-flex align-items-center justify-content-center" style="height: 70px; font-size: 1.5rem; color: var(--status-error);" data-bb-action="secret-clear"><i class="bi bi-backspace-fill"></i></button>`;
                         }
-                        return `<button class="btn bb-glass-card shadow-sm border-0 d-flex align-items-center justify-content-center fw-bold text-dark" style="height: 70px; font-size: 2rem; transition: transform 0.1s ease;" data-bb-action="secret-digit" data-bb-value="${key}" data-bb-correct="${window.bbEncodeActionValue(task.correct_val)}">${key}</button>`;
+                        return `<button class="btn bb-glass-card shadow-sm border-0 d-flex align-items-center justify-content-center fw-bold text-dark" style="height: 70px; font-size: 2rem; transition: transform 0.1s ease;" data-bb-action="secret-digit" data-bb-value="${key}">${key}</button>`;
                     }).join('')}
                 </div>
             `;
@@ -409,7 +409,8 @@ window.BB_MECHANICS.secret_code = function (wrapper, task) {
             document.getElementById('sc-display').innerText = '';
         };
 
-        window.brainBattleRoundState.secretDigit = function (btn, num, correctStr) {
+        const pinLength = String(task.pin).length;
+        window.brainBattleRoundState.secretDigit = function (btn, num) {
             btn.style.transform = 'scale(0.9)';
             btn.style.background = 'var(--bg-secondary)';
             window.bbSetTimeout(() => {
@@ -417,13 +418,13 @@ window.BB_MECHANICS.secret_code = function (wrapper, task) {
                 btn.style.background = '';
             }, 100);
 
-            if (currentInput.length < correctStr.length) {
+            if (currentInput.length < pinLength) {
                 currentInput += num;
                 document.getElementById('sc-display').innerText = currentInput;
 
-                if (currentInput.length === correctStr.length) {
+                if (currentInput.length === pinLength) {
                     window.bbSetTimeout(() => {
-                        window.bbSubmit(currentInput, correctStr);
+                        window.bbSubmit(currentInput);
                     }, 200);
                 }
             }

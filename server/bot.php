@@ -1160,7 +1160,7 @@ function getTesterBugHelpMessage()
 
 function getTesterHelpMessage()
 {
-    return "🎮 <b>Party Games — памятка тестера</b>\n\n"
+    return "🎮 <b>Mood On — памятка тестера</b>\n\n"
         . "<b>Полезные команды:</b>\n"
         . "🐞 /bug или /report — как отправить баг\n"
         . "🧪 /tester_me — включить tester-доступ в чате тестеров\n"
@@ -1179,7 +1179,7 @@ function getTesterHelpMessage()
 
 function getTesterChatWelcomeMessage()
 {
-    return "Привет! Это чат тестеров Party Games 🎮\n\n"
+    return "Привет! Это чат тестеров Mood On 🎮\n\n"
         . "Я включил тебе tester-доступ.\n\n"
         . "Если заметишь баг или странный экран — лучше отправить репорт прямо из приложения:\n"
         . "<b>Настройки → Сообщить об ошибке</b>\n\n"

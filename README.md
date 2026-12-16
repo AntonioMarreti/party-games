@@ -1,8 +1,10 @@
-# Party Games
+# Mood On
 
 Веб/Telegram Mini App для мультиплеерных party-игр: приватные и публичные комнаты, боты, мобильный UI и desktop mockup.
 
 Production: https://lapin.live/mpg/
+
+> Публичный бренд — **Mood On**. В репозитории, коде, ссылках и конфигурации сохраняются технические идентификаторы `Party Games` / `PartyGames` / `pgb`, нужные для обратной совместимости.
 
 ## Игры и возможности
 

@@ -4,6 +4,17 @@
     Deny from all
 </FilesMatch>
 
+# Deny cached tokens and log payloads written under server/logs
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^logs(?:/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "^gigachat_(token|audit|usage)\.json$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
 <Files "config.php">
     Order Deny,Allow
     Deny from all

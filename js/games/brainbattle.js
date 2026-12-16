@@ -652,8 +652,8 @@
         }
     }
 
-    function bbBuildSubmitActionAttrs(answer, correct) {
-        return `data-bb-submit="1" data-bb-answer="${bbEncodeActionValue(answer)}" data-bb-correct="${bbEncodeActionValue(correct)}"`;
+    function bbBuildSubmitActionAttrs(answer) {
+        return `data-bb-submit="1" data-bb-answer="${bbEncodeActionValue(answer)}"`;
     }
 
     function resetBrainBattleRoundState() {
@@ -1190,8 +1190,7 @@
 
         if (target.hasAttribute('data-bb-submit')) {
             const answer = bbDecodeActionValue(target.dataset.bbAnswer || '');
-            const correct = bbDecodeActionValue(target.dataset.bbCorrect || '');
-            brainBattleController.submitAnswer(answer, correct);
+            brainBattleController.submitAnswer(answer);
             return;
         }
 
@@ -1256,8 +1255,7 @@
                 return;
             case 'simon-click':
                 if (typeof brainBattleRoundState.simonClick === 'function') {
-                    const correct = bbDecodeActionValue(target.dataset.bbCorrect || '');
-                    brainBattleRoundState.simonClick(target.dataset.bbColor || '', correct);
+                    brainBattleRoundState.simonClick(target.dataset.bbColor || '');
                 }
                 return;
             case 'secret-clear':
@@ -1265,8 +1263,7 @@
                 return;
             case 'secret-digit':
                 if (typeof brainBattleRoundState.secretDigit === 'function') {
-                    const correct = bbDecodeActionValue(target.dataset.bbCorrect || '');
-                    brainBattleRoundState.secretDigit(target, String(target.dataset.bbValue || ''), correct);
+                    brainBattleRoundState.secretDigit(target, String(target.dataset.bbValue || ''));
                 }
                 return;
             default:
@@ -2571,17 +2568,13 @@
         battleStartTime = performance.now();
     }
 
-    function submitAnswer(answer, correct, manualTime = null, manualSuccess = null) {
+    async function submitAnswer(answer, _legacyCorrect, manualTime = null, _legacySuccess = null) {
         const roundId = String(window.lastBBState?.round_id || brainBattleViewState.currentRoundId || '');
         if (!roundId) return;
         if (brainBattleViewState.submittedRoundId === roundId) return;
         brainBattleViewState.submittedRoundId = roundId;
 
         const time = manualTime !== null ? manualTime : (performance.now() - battleStartTime);
-        const isSuccess = manualSuccess !== null ? manualSuccess : (String(answer) === String(correct));
-
-        bbPlaySound(isSuccess ? 'success_bright' : 'error_soft');
-        bbHaptic(isSuccess ? 'notification' : 'notification', isSuccess ? 'success' : 'error');
 
         // ЗАМОРОЗКА: Только при клике на ответ
         const wrapper = document.getElementById('bb-wrapper');
@@ -2591,7 +2584,12 @@
         }
 
         cleanupBrainBattleRound();
-        sendGameAction('submit_result', { round_id: roundId, time_ms: time, success: isSuccess, answer: answer });
+        const response = await sendGameAction('submit_result', { round_id: roundId, time_ms: time, answer: answer });
+        if (response?.status === 'ok' && response.round_id === roundId &&
+            typeof response.correct === 'boolean' && brainBattleViewState.currentRoundId === roundId) {
+            bbPlaySound(response.correct ? 'success_bright' : 'error_soft');
+            bbHaptic('notification', response.correct ? 'success' : 'error');
+        }
     }
 
     function nextRound(button) {

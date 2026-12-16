@@ -47,6 +47,50 @@ function getInitialState()
     ];
 }
 
+// Returns the bunker state filtered for a single player:
+// hidden feature/threat decks are server-only, foreign cards stay masked.
+function bunkerBuildPlayerProjection($state, $userId)
+{
+    if (!is_array($state)) {
+        return $state;
+    }
+
+    unset($state['bunker_features'], $state['threats']);
+
+    // After the game every card is part of the epilogue, so keep the state
+    // intact for the outro renderer.
+    if (($state['phase'] ?? '') === 'outro') {
+        return $state;
+    }
+
+    $viewerId = (string) $userId;
+    if (!empty($state['players_cards']) && is_array($state['players_cards'])) {
+        foreach ($state['players_cards'] as $playerId => &$cards) {
+            if ((string) $playerId === $viewerId || !is_array($cards)) {
+                continue;
+            }
+
+            foreach ($cards as $cardKey => &$card) {
+                if (!is_array($card)) {
+                    continue;
+                }
+                if (!empty($card['revealed'])) {
+                    continue;
+                }
+
+                $cards[$cardKey] = [
+                    'revealed' => false,
+                    'used' => !empty($card['used']),
+                ];
+            }
+            unset($card);
+        }
+        unset($cards);
+    }
+
+    return $state;
+}
+
 function getAliveIds($pdo, $roomId, $kickedList)
 {
     $stmt = $pdo->prepare("SELECT user_id FROM room_players WHERE room_id = ?");

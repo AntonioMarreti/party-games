@@ -14,10 +14,11 @@ function setup(withProvider = true) {
     const list = { innerHTML: '' };
     const footer = { innerHTML: '' };
     const controls = { innerHTML: '' };
+    const finishModal = { innerHTML: '', classList: { toggle() {}, add() {}, remove() {} } };
     const nodes = new Map([
         ['.bg-nav-header', { innerHTML: '' }], ['.bg-board-container', { innerHTML: '' }],
         ['.bg-player-section', { innerHTML: '' }], ['.bg-menu-overlay', { innerHTML: '' }],
-        ['.bg-controls', controls]
+        ['.bg-controls', controls], ['#bg-finish-modal', finishModal]
     ]);
     const wrapper = {
         classList: { add() {} },
@@ -61,6 +62,7 @@ function setup(withProvider = true) {
             if (id === 'game-area') return container;
             if (id === 'blokus-scroll-lock-style') return null;
             if (id === 'bg-game-menu') return null;
+            if (id === 'bg-finish-modal') return finishModal;
             return null;
         },
         querySelector(selector) { return selector === '#blokus-results-screen .results-footer' ? footer : null; },
@@ -86,7 +88,7 @@ function setup(withProvider = true) {
     load('js/games/backgammon/ui.js');
     context.blokusState = { players };
     context.isHost = true;
-    return { context, calls, list, footer, controls, click: (...args) => clickHandler(...args) };
+    return { context, calls, list, footer, controls, finishModal, click: (...args) => clickHandler(...args) };
 }
 
 function summary(runtime, id, state, isHost = true) {
@@ -175,12 +177,14 @@ async function run() {
         runtime.context._bgMyColor = 'black';
         runtime.context.render_backgammon({ user: { id: 2 }, is_host: isHost,
             room: { players, game_state: state } });
-        assert.match(runtime.controls.innerHTML, /bg-finish-title/);
-        assert.match(runtime.controls.innerHTML, /Снято: белые 15\/15/);
-        assert.match(runtime.controls.innerHTML, /data-game-summary="backgammon_game"/);
-        assert.equal((runtime.controls.innerHTML.match(/data-game-summary-action="restart-game"/g) || []).length, isHost ? 1 : 0);
-        assert.equal((runtime.controls.innerHTML.match(/data-game-summary-action="return-to-room"/g) || []).length, 1);
-        assert.doesNotMatch(runtime.controls.innerHTML, /onclick="bgConfirmRestartGame\(\)"/);
+        assert.match(runtime.controls.innerHTML, /onclick="bgOpenFinishModal\(\)"/);
+        assert.doesNotMatch(runtime.controls.innerHTML, /bg-finish-title/);
+        assert.match(runtime.finishModal.innerHTML, /bg-finish-title/);
+        assert.match(runtime.finishModal.innerHTML, /Снято: белые 15\/15/);
+        assert.match(runtime.finishModal.innerHTML, /data-game-summary="backgammon_game"/);
+        assert.equal((runtime.finishModal.innerHTML.match(/data-game-summary-action="restart-game"/g) || []).length, isHost ? 1 : 0);
+        assert.equal((runtime.finishModal.innerHTML.match(/data-game-summary-action="return-to-room"/g) || []).length, 1);
+        assert.doesNotMatch(runtime.finishModal.innerHTML, /onclick="bgConfirmRestartGame\(\)"/);
         assert.equal(runtime.context.GameSummaryProvider.build('backgammon_game', state, { players }).winner.id, players[0].id);
         if (isHost) {
             runtime.click({ target: { closest: () => ({ dataset: { gameSummaryAction: 'restart-game', gameId: 'backgammon_game' } }) }, preventDefault() {} });
@@ -212,8 +216,9 @@ async function run() {
     fallback.context.render_backgammon({ user: { id: 1 }, is_host: true,
         room: { players, game_state: { status: 'finished', winner: 'white', whiteOff: 15, blackOff: 8,
             board: Array(24).fill(null), dice: [], movesLeft: [], turn: 'white' } } });
-    assert.match(fallback.controls.innerHTML, /onclick="bgConfirmRestartGame\(\)"/);
-    assert.match(fallback.controls.innerHTML, /onclick="bgToggleMenu\(\)"/);
+    assert.match(fallback.controls.innerHTML, /onclick="bgOpenFinishModal\(\)"/);
+    assert.match(fallback.finishModal.innerHTML, /onclick="bgConfirmRestartGame\(\)"/);
+    assert.match(fallback.finishModal.innerHTML, /onclick="bgCloseFinishModal\(\)"/);
     console.log('Post-game provider coverage batch 2 smoke: PASS (Blokus ranks/ties, Backgammon server winner, UI actions/fallback, Story CTA, normal share)');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

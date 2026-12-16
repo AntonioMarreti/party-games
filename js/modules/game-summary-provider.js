@@ -111,7 +111,7 @@
         const config = Array.isArray(window.AVAILABLE_GAMES)
             ? window.AVAILABLE_GAMES.find(game => game.id === gameId)
             : null;
-        return config?.name || gameId || 'Party Games';
+        return config?.name || gameId || 'Mood On';
     }
 
     function normalizeSummary(summary) {

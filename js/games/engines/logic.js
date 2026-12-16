@@ -24,7 +24,7 @@ window.BB_MECHANICS.math_blitz = function (wrapper, task) {
     `;
     task.options.forEach(opt => {
         html += `<button class="btn bb-option-btn bb-option-btn--primary fs-2" 
-            ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>${opt}</button>`;
+            ${window.bbBuildSubmitActionAttrs(opt)}>${opt}</button>`;
     });
     html += `</div></div>`;
     bbLogicShell(wrapper, task.title, html, 'text-center');
@@ -41,13 +41,13 @@ window.BB_MECHANICS.greater_less = function (wrapper, task) {
         <div class="bb-options-grid bb-options-grid--2">
             <button class="btn bb-option-btn bb-option-btn--primary d-flex align-items-center justify-content-center animate__animated animate__fadeInLeft" 
                 style="font-size: 38px; line-height: 1.2;"
-                ${window.bbBuildSubmitActionAttrs(task.n1_val, task.correct_val)}>
+                ${window.bbBuildSubmitActionAttrs(task.n1_val)}>
                 ${task.n1_text}
             </button>
             
             <button class="btn bb-option-btn bb-option-btn--primary d-flex align-items-center justify-content-center animate__animated animate__fadeInRight" 
                 style="font-size: 38px; line-height: 1.2;"
-                ${window.bbBuildSubmitActionAttrs(task.n2_val, task.correct_val)}>
+                ${window.bbBuildSubmitActionAttrs(task.n2_val)}>
                 ${task.n2_text}
             </button>
         </div>`;
@@ -66,7 +66,7 @@ window.BB_MECHANICS.dice_sum = function (wrapper, task) {
             <div class="bb-options-grid bb-options-grid--2">
                 ${task.options.map(opt => `
                     <button class="btn bb-option-btn bb-option-btn--primary p-4 fs-2" 
-                        ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>${opt}</button>
+                        ${window.bbBuildSubmitActionAttrs(opt)}>${opt}</button>
                 `).join('')}
             </div>
     `);
@@ -81,7 +81,7 @@ window.BB_MECHANICS.alchemy = function (wrapper, task) {
             <div class="bb-options-grid bb-options-grid--2">
                 ${task.options.map(opt => `
                     <button class="btn bb-option-btn bb-option-btn--primary fs-1" 
-                        ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>${opt}</button>
+                        ${window.bbBuildSubmitActionAttrs(opt)}>${opt}</button>
                 `).join('')}
             </div>
     `, 'text-center');
@@ -125,7 +125,7 @@ window.BB_MECHANICS.number_sequence = function (wrapper, task) {
                 ${task.options.map(opt => `
                     <button class="btn bb-option-btn bb-option-btn--primary p-3 fs-3 d-flex align-items-center justify-content-center" 
                         style="height: 80px;"
-                        ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>
+                        ${window.bbBuildSubmitActionAttrs(opt)}>
                         ${task.is_icons ? `<i class="bi ${opt}" style="font-size: 2.5rem;"></i>` : opt}
                     </button>
                 `).join('')}

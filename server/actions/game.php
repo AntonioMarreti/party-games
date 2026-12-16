@@ -448,6 +448,16 @@ function action_game_action($pdo, $user, $data)
         if ($gameName === 'minesweeper_br' && isset($response['state']) && function_exists('minesweeperBuildPlayerProjection')) {
             $response['state'] = minesweeperBuildPlayerProjection($response['state'], $user['id']);
         }
+        if ($gameName === 'bunker' && isset($response['state']) && function_exists('bunkerBuildPlayerProjection')) {
+            $response['state'] = bunkerBuildPlayerProjection($response['state'], $user['id']);
+        }
+        if ($gameName === 'brainbattle' && isset($response['state']) && function_exists('bbBuildPlayerProjection')) {
+            // No roster here: stay conservative and hide the answer until the next poll.
+            $response['state'] = bbBuildPlayerProjection($response['state'], $user['id']);
+        }
+        if ($gameName === 'partybattle' && isset($response['state']) && function_exists('pbBuildPlayerProjection')) {
+            $response['state'] = pbBuildPlayerProjection($response['state'], $user['id']);
+        }
         echo json_encode($response);
     } catch (Throwable $e) {
         if (method_exists($pdo, 'inTransaction') && $pdo->inTransaction())

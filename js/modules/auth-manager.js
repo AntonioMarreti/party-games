@@ -584,13 +584,13 @@ function openQrLoginScanner() {
         if (qrScanState !== 'scanning') return true;
 
         if (typeof text !== 'string' || !text.startsWith('pgbqr:v1:')) {
-            if (window.showToast) window.showToast('Это не QR-код Party Games', 'error');
+            if (window.showToast) window.showToast('Это не QR-код Mood On', 'error');
             return false;
         }
 
         const parts = text.split(':');
         if (parts.length !== 4) {
-            if (window.showToast) window.showToast('Это не QR-код Party Games', 'error');
+            if (window.showToast) window.showToast('Это не QR-код Mood On', 'error');
             return false;
         }
 

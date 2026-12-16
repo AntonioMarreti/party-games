@@ -848,7 +848,10 @@ window.PartyBattleUI = {
         const entries = gameState.votingOptions;
 
         const totalPlayers = gameState.scores ? Object.keys(gameState.scores).length : 0;
-        const votedCount = gameState.voteMap ? Object.keys(gameState.voteMap).length : 0;
+        const votedCount = Number(
+            gameState.round?.voting?.voted_count
+            ?? (gameState.voteMap ? Object.keys(gameState.voteMap).length : 0)
+        );
 
         let html = `
             <div class="d-flex flex-column pb-game-screen" style="min-height: var(--pb-viewport-height, 100dvh); padding-top: calc(env(safe-area-inset-top) + 10px);">

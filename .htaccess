@@ -19,6 +19,22 @@ Options -Indexes
     Deny from all
 </FilesMatch>
 
+# Defense in depth: never serve cached GigaChat credentials or usage logs.
+<FilesMatch "^gigachat_(token|audit|usage)\.json$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
+# Block direct web access to runtime logs and cached API tokens.
+# Logs must not be downloadable even though directory listing is disabled.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(?:logs|server/logs)(?:/|$) - [F,L]
+</IfModule>
+<IfModule mod_alias.c>
+    RedirectMatch 404 (?:^|/)(?:logs|server/logs)(?:/|$)
+</IfModule>
+
 # Optional: Force HTTPS (uncomment if needed)
 # RewriteEngine On
 # RewriteCond %{HTTPS} off

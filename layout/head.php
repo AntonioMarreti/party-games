@@ -8,7 +8,7 @@
     <meta charset="UTF-8">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Party Games</title>
+    <title>Mood On</title>
     <link rel="icon" type="image/png" href="favicon.png?v=<?php echo $v; ?>">
 
     <!-- Libs -->

@@ -54,7 +54,7 @@ function loadModule(relativePath, context = {}) {
     const shareUrl = new URL(openedLinks[0]);
     assert.equal(shareUrl.origin + shareUrl.pathname, 'https://t.me/share/url');
     assert.equal(shareUrl.searchParams.get('url'), 'https://t.me/moodonapp/app?startapp=ROOM42');
-    assert.match(shareUrl.searchParams.get('text'), /Party Games/);
+    assert.match(shareUrl.searchParams.get('text'), /Mood On/);
     assert.doesNotMatch(openedLinks[0], /startgroup/);
 
     // 1c. Test sendToTelegram() with missing room code

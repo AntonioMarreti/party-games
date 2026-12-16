@@ -19,9 +19,9 @@ window.BB_MECHANICS.edible_inedible = function (wrapper, task) {
             
             <div class="bb-options-grid bb-options-grid--2">
                 <button class="btn bb-option-btn bb-option-btn--success p-4 fs-5" 
-                    ${window.bbBuildSubmitActionAttrs('Съедобное', task.correct_val)}><i class="bi bi-check-circle-fill me-2"></i> Съедобное</button>
+                    ${window.bbBuildSubmitActionAttrs('Съедобное')}><i class="bi bi-check-circle-fill me-2"></i> Съедобное</button>
                 <button class="btn bb-option-btn bb-option-btn--danger p-4 fs-5" 
-                    ${window.bbBuildSubmitActionAttrs('Несъедобное', task.correct_val)}><i class="bi bi-x-octagon-fill me-2"></i> Несъедобное</button>
+                    ${window.bbBuildSubmitActionAttrs('Несъедобное')}><i class="bi bi-x-octagon-fill me-2"></i> Несъедобное</button>
             </div>
     `);
 };
@@ -38,9 +38,9 @@ window.BB_MECHANICS.fact_check = function (wrapper, task) {
             
             <div class="bb-options-grid bb-options-grid--2" style="max-width: 450px;">
                 <button class="btn bb-option-btn bb-option-btn--success p-3 fs-6 d-flex align-items-center justify-content-center" style="white-space: nowrap;" 
-                    ${window.bbBuildSubmitActionAttrs('Правда', task.correct_val)}><i class="bi bi-check-circle-fill me-2"></i> Правда</button>
+                    ${window.bbBuildSubmitActionAttrs('Правда')}><i class="bi bi-check-circle-fill me-2"></i> Правда</button>
                 <button class="btn bb-option-btn bb-option-btn--danger p-3 fs-6 d-flex align-items-center justify-content-center" style="white-space: nowrap;" 
-                    ${window.bbBuildSubmitActionAttrs('Ложь', task.correct_val)}><i class="bi bi-x-circle-fill me-2"></i> Ложь</button>
+                    ${window.bbBuildSubmitActionAttrs('Ложь')}><i class="bi bi-x-circle-fill me-2"></i> Ложь</button>
             </div>
     `);
 };
@@ -60,7 +60,7 @@ window.BB_MECHANICS.flags = function (wrapper, task) {
         html += `
             <button class="btn bb-option-btn bb-option-btn--primary p-3 fs-5 d-flex align-items-center justify-content-center" 
                 style="height: 80px;"
-                ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>
+                ${window.bbBuildSubmitActionAttrs(opt)}>
                 <span class="bb-option-btn__label" style="font-size: 1rem;">${opt}</span>
             </button>
         `;

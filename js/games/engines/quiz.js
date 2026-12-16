@@ -38,7 +38,7 @@
         const optionsHtml = task.options.map((opt, idx) => `
             <button class="btn btn-lg bb-option-btn animate__animated animate__zoomIn" 
                     style="font-size: ${opt.length > 15 ? '14px' : '18px'}; animation-delay: ${idx * 0.1}s;"
-                    ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>
+                    ${window.bbBuildSubmitActionAttrs(opt)}>
                 <span class="bb-option-btn__label">${opt}</span>
             </button>
         `).join('');

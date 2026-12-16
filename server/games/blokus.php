@@ -30,6 +30,89 @@ function getPieceDefinitions() {
     ];
 }
 
+// Normalizes client-supplied shape into a list of integer [x, y] offsets.
+// Returns null when the payload is not a valid list of 1..5 cells.
+function blokusNormalizeShapeInput($shape) {
+    if (!is_array($shape) || empty($shape) || count($shape) > 5) {
+        return null;
+    }
+
+    $cells = [];
+    foreach ($shape as $point) {
+        if (!is_array($point) || !isset($point[0], $point[1]) || count($point) !== 2) {
+            return null;
+        }
+
+        $cell = [];
+        foreach ([$point[0], $point[1]] as $value) {
+            if (is_int($value)) {
+                $cell[] = $value;
+            } elseif (is_string($value) && preg_match('/^-?\d{1,2}$/', $value)) {
+                $cell[] = (int) $value;
+            } else {
+                return null;
+            }
+        }
+        $cells[] = $cell;
+    }
+
+    return $cells;
+}
+
+// Collision-free key for a polyomino regardless of its position on the board.
+function blokusShapeKey(array $cells) {
+    if (empty($cells)) {
+        return '';
+    }
+
+    $minX = min(array_column($cells, 0));
+    $minY = min(array_column($cells, 1));
+
+    $normalized = [];
+    foreach ($cells as $cell) {
+        $normalized[] = ($cell[0] - $minX) . ',' . ($cell[1] - $minY);
+    }
+    sort($normalized, SORT_STRING);
+
+    return implode(';', $normalized);
+}
+
+// Allows all 8 symmetries (4 rotations x reflection) of the canonical piece,
+// but rejects a shape that does not belong to the requested piece.
+function blokusPieceShapeMatches($pieceId, $shape) {
+    $definitions = getPieceDefinitions();
+    if (!isset($definitions[$pieceId])) {
+        return false;
+    }
+
+    $canonicalKey = blokusShapeKey($definitions[$pieceId]);
+    if ($canonicalKey === '') {
+        return false;
+    }
+
+    $transforms = [
+        [1, 0, 0, 1], [1, 0, 0, -1], [-1, 0, 0, 1], [-1, 0, 0, -1],
+        [0, 1, 1, 0], [0, 1, -1, 0], [0, -1, 1, 0], [0, -1, -1, 0],
+    ];
+
+    foreach ($transforms as $transform) {
+        list($a, $b, $c, $d) = $transform;
+        $transformed = [];
+        foreach ($shape as $cell) {
+            $transformed[] = [
+                $a * $cell[0] + $b * $cell[1],
+                $c * $cell[0] + $d * $cell[1],
+            ];
+        }
+
+        if (blokusShapeKey($transformed) === $canonicalKey) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // getInitialState now doesn't create grid. It just sets mode.
 // We should create grid dynamically based on mode.
 // Actually, PHP state usually stores the grid. 
@@ -260,6 +343,11 @@ function handleGameAction($pdo, $room, $user, $data) {
                 $shape = $decoded;
             }
         }
+
+        $shape = blokusNormalizeShapeInput($shape);
+        if ($shape === null) {
+            throw new Exception("Invalid piece shape");
+        }
         
         $startX = (int)$data['x'];
         $startY = (int)$data['y'];
@@ -353,6 +441,12 @@ function validateMove($state, $color, $pieceId, $shape, $startX, $startY) {
     $player = $state['players'][$color];
     if (!in_array($pieceId, $player['remainingPieces'])) {
         throw new Exception("Piece already used");
+    }
+
+    // 1b. Check Piece Integrity
+    // The client may rotate/flip a piece, but it must still be the same polyomino.
+    if (!blokusPieceShapeMatches($pieceId, $shape)) {
+        throw new Exception("Invalid piece shape");
     }
 
     // 2. Bounds & Overlap

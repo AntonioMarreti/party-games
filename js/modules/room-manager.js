@@ -1644,7 +1644,7 @@ async function sendToTelegram() {
     }
 
     const inviteLink = getRoomInviteLink(roomCode);
-    const text = 'Присоединяйся к игре в Party Games!';
+    const text = 'Присоединяйся к игре в Mood On!';
     const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(text)}`;
 
     if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.openTelegramLink) {

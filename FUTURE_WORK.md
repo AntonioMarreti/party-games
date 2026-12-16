@@ -1,9 +1,9 @@
 # Future Work
 
-Status updated at repository baseline `3f1b564f39b2a4031c2ca80451168a83bf229cdf`; P3.1 implementation — локальные изменения поверх этого HEAD.
-Дата обновления: 2026-10-05. HEAD = origin/main на момент preflight. P1/P2 COMPLETE; текущий первый незавершённый приоритет — P3.
+Status updated at repository HEAD `3df54f8` (`main`) + локальная ветка `security-fairness-moodon-rebrand`.
+Дата обновления: 2026-12-16. P1/P2 COMPLETE; текущий первый незавершённый продуктовый приоритет — P3.
 
-Статус P1 основан на выполненном production rollout и подтверждении владельцем cron/реальной automatic Telegram delivery. P2 COMPLETE по подтверждённому product status; P3.1 — локальная реализация и проверки. Остальные результаты предыдущей сверки от 2026-10-03 сохранены; нового общего аудита не проводилось. Конкретные задачи: [BACKLOG.md](BACKLOG.md); ручные сценарии: [smoke checklist](docs/testing/smoke-checklist.md).
+Статус P1 основан на выполненном production rollout и подтверждении владельцем cron/реальной automatic Telegram delivery. P2 COMPLETE по подтверждённому product status. В этой ветке выполнен локальный security/fairness pass и начальный ребрендинг **Mood On**; deploy и production QA не выполнялись. Остальные результаты предыдущей сверки сохранены. Конкретные задачи: [BACKLOG.md](BACKLOG.md); ручные сценарии: [smoke checklist](docs/testing/smoke-checklist.md).
 
 ## P1 — Scheduled Games — COMPLETE
 
@@ -57,6 +57,14 @@ Friendship native Telegram spot-check — deferred/non-blocking; заверше�
 
 Общие lifecycle helpers, guards/idempotency, logging; authoritative Durak и защита roster/stats. Существуют room lifecycle и Durak code regression tests. Это не гарантия всех конкурентных/production сценариев.
 
+Локально (2026-12-16, без deploy):
+
+- Закрыт HTTP-доступ к `logs/` и `server/logs/`; TLS-проверка включена во всех cURL-вызовах.
+- `get_state` не отдаёт hash пароля комнаты и `ip_hash`.
+- Blokus проверяет форму фигуры на сервере.
+- Добавлены проекции BrainBattle (активный ответ и история, клиент получает результат проверки от сервера), Bunker (скрытые деки и чужие нераскрытые карты) и PartyBattle (включая скрытые будущие карты и непрозрачные ID вариантов анонимного голосования в новых раундах) + regression tests.
+- Рекомендации по стороннему Telegram-прокси зафиксированы в BACKLOG.md.
+
 ### Осталось
 
 Открыты и подтверждены на GitHub:
@@ -65,11 +73,36 @@ Friendship native Telegram spot-check — deferred/non-blocking; заверше�
 - [#4 Add Telegram bot webhook secret rollout](https://github.com/AntonioMarreti/party-games/issues/4).
 - [#6 Review CSP frame-ancestors for Telegram Mini App](https://github.com/AntonioMarreti/party-games/issues/6).
 
+Дополнительно открыто по результатам аудита:
+
+- Rate limit/whitelist реакций (`action_send_reaction`).
+- BrainBattle: полная игровая QA мини-игр и защита от автоматизации; показанные стимулы можно анализировать программно, а время измеряется клиентом.
+- Per-user AI quota; проверить `GIGACHAT_TOKEN_LIMIT` в production и покрыть Yandex/HF.
+- Обязательный `auth_date` в `checkTmaAuth`.
+- Курсор `room_events.id` вместо 3-секундного окна polling.
+- PartyBattle: rollout после завершения ранее начатых матчей (старые раунды без nonce сохраняют legacy ID); нужна проверка полного игрового цикла с несколькими клиентами.
+- Передача `BOT_TOKEN` вне URL прокси — только после решения владельца инфраструктуры.
+
 Production schema, webhook secret/configuration и Telegram embedding требуют отдельной проверки. Эти задачи не считаются blanket blocker’ами P1–P3.
 
 ### Не сейчас
 
 Большой рефакторинг `app.js`, WebSockets, смена architecture без конкретного regression case.
+
+## Rebranding — Mood On
+
+Публичное имя заменено на **Mood On**; технические идентификаторы (`PartyGamesApp`, `pgb`, `moodonapp`, имена функций/классов) сохранены. Визуальный стиль и графика в этом проходе не менялись.
+
+Ресурсы для будущего редизайна:
+
+- `favicon.png` и `<title>`/favicon в `layout/head.php`.
+- Логин-экран `layout/screens/login.php` (иконка `bi-controller`, градиенты в `css/variables.css`).
+- Промо-изображения игр: `assets/promo/*` (blockus, backgammon, partybattle, whoami, durak, brainbattle, bunker, minesweeper_br, spyfall, wordclash, tictactoe, ultimate_ttt).
+- Арт катастроф Bunker: `img/games/bunker/*.png`.
+- Общие токены и стили: `css/variables.css`, `styles.css`, `css/modules/*`, `css/games/*`.
+- Генерируемая share-card: `server/actions/share.php` (бренд-лейбл и футер).
+- Звуковая айдентика: `sounds/*`.
+- Внешние ресурсы: аватар/описание бота в BotFather, обложки Mini App и store-материалы.
 
 ## P5 — QA tooling/content/game expansion
 

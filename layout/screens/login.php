@@ -7,7 +7,7 @@
             <div class="login-logo-circle">
                 <i class="bi bi-controller"></i>
             </div>
-            <h1 class="login-title">Party Games</h1>
+            <h1 class="login-title">Mood On</h1>
             <p class="login-subtitle">Свет, камера, вечеринка! ✨</p>
 
             <div id="login-loading" class="spinner-border text-light mb-4" role="status" style="display:none;">

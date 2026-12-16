@@ -681,7 +681,7 @@ if (!defined('TG_CLIENT_ID')) {
                     });
                 }
 
-                setQrAuthStatus('Откройте Party Games в Telegram, выберите “Войти на компьютере” и отсканируйте код.', false);
+                setQrAuthStatus('Откройте Mood On в Telegram, выберите “Войти на компьютере” и отсканируйте код.', false);
 
                 if (res.expires_at) {
                     startQrCountdown(res.expires_at);

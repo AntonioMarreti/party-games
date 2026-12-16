@@ -50,7 +50,7 @@ try {
     cardCheck(count($bounded['awards']) === 3 && $bounded['awards'][0] === ['title' => 'Титул вечера', 'player' => 'Игрок'], 'Existing award defaults/cap');
     cardCheck($bounded['winner_name'] === 'Победитель' && $bounded['invite_link'] === '', 'Existing winner/URL normalization');
     $defaults = share_normalize_summary_payload('{}');
-    cardCheck($defaults['game_title'] === 'Party Games' && $defaults['outcome'] === 'Партия завершена. Самое время на реванш.', 'Existing default result');
+    cardCheck($defaults['game_title'] === 'Mood On' && $defaults['outcome'] === 'Партия завершена. Самое время на реванш.', 'Existing default result');
     $aliases = share_normalize_summary_payload('{"game_id":"test!","game_title":"Тест"}');
     cardCheck($aliases['game_id'] === 'test' && $aliases['game_title'] === 'Тест', 'Existing snake-case aliases');
     $moodonSummary = cardSummary(['inviteLink' => 'https://t.me/moodonapp/app?startapp=ROOM123']);
@@ -135,6 +135,7 @@ try {
             'awards' => array_fill(0, 3, ['title' => str_repeat('Большое достижение ', 6), 'player' => str_repeat('Щ', 120)])]),
         'defaults' => $defaults,
         'fallback-case' => cardSummary(['gameTitle' => '  pArTy GaMeS  ']),
+        'moodon-case' => cardSummary(['gameTitle' => '  mood on  ']),
         'participants-0' => cardSummary(['participants' => []]),
         'participants-1' => cardSummary(['participants' => ['Александра']]),
         'party-battle' => cardSummary(['gameTitle' => 'Party Battle'])
@@ -146,9 +147,10 @@ try {
     cardCheck(share_card_layout($fixtures['awards-1'], $font, $bold)['awards_heading'] === 'ТИТУЛ ВЕЧЕРА', 'Singular award heading');
     cardCheck($threeAwardsLayout['awards_heading'] === 'ТИТУЛЫ ВЕЧЕРА', 'Plural award heading');
     $defaultLayout = share_card_layout($defaults, $font, $bold);
-    cardCheck($defaults['game_title'] === 'Party Games', 'API fallback value is unchanged');
+    cardCheck($defaults['game_title'] === 'Mood On', 'API fallback value is unchanged');
     cardCheck($defaultLayout['title'] === null && !isset($defaultLayout['positions']['title']) && isset($defaultLayout['positions']['brand']), 'Fallback title omitted while branding stays');
     cardCheck(share_card_layout($fixtures['fallback-case'], $font, $bold)['title'] === null, 'Fallback title match is trimmed and case-insensitive');
+    cardCheck(share_card_layout($fixtures['moodon-case'], $font, $bold)['title'] === null, 'Mood On fallback title is omitted too');
     $emptyPlayers = share_card_layout($fixtures['participants-0'], $font, $bold);
     $onePlayer = share_card_layout($fixtures['participants-1'], $font, $bold);
     cardCheck($emptyPlayers['participants'] === null && !isset($emptyPlayers['positions']['participants_heading'], $emptyPlayers['positions']['participants']), 'No zero-player label or empty block');
@@ -180,7 +182,7 @@ try {
             }
         }
         cardCheck($layout['hero']['lines'] && isset($positions['brand']), 'Meaningful branding/result present');
-        if (strcasecmp(trim($fixture['game_title']), 'Party Games') !== 0) cardCheck($layout['title']['lines'], 'Real game heading present');
+        if (!in_array(strtolower(trim($fixture['game_title'])), ['party games', 'mood on'], true)) cardCheck($layout['title']['lines'], 'Real game heading present');
         if ($name === 'no-winner') cardCheck($layout['hero']['lines'] === ['НИЧЬЯ'], 'No-winner renders short hero instead of paragraph');
         foreach ($layout['awards'] as $index => $award) {
             $x = $layout['award_x'] + $index * ($layout['award_width'] + $layout['award_gap']);

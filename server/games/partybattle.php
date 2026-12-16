@@ -27,6 +27,132 @@ function getInitialState()
     ];
 }
 
+// The nonce lives only in the authoritative round. Legacy in-progress rounds
+// without one continue to accept their existing ids until the next round.
+function pbPublicBallotId(array $round, $internalId): string
+{
+    if (($round['family'] ?? '') === 'direct_vote' || empty($round['ballot_nonce'])) {
+        return (string) $internalId;
+    }
+    return 'b_' . hash_hmac('sha256', (string) $internalId, $round['ballot_nonce']);
+}
+
+function pbResolveVoteTarget(array $round, string $publicId): ?string
+{
+    foreach (array_keys($round['voting']['options'] ?? []) as $internalId) {
+        if (hash_equals(pbPublicBallotId($round, $internalId), $publicId)) {
+            return (string) $internalId;
+        }
+    }
+    return null;
+}
+
+// Only the viewer's hand; anonymous ballots and no future prompts before results.
+function pbBuildPlayerProjection($state, $userId)
+{
+    if (!is_array($state)) {
+        return $state;
+    }
+
+    $viewerId = (string) $userId;
+    unset($state['situations_deck'], $state['recent_cards'], $state['gif_search_cache']);
+
+    if (isset($state['hands']) && is_array($state['hands'])) {
+        $state['hands'] = [
+            $viewerId => $state['hands'][$viewerId] ?? [],
+        ];
+    }
+
+    $round = $state['round'] ?? null;
+    if (!is_array($round)) {
+        return $state;
+    }
+
+    $step = (string) ($round['step'] ?? '');
+    $isDirectVote = ($round['family'] ?? '') === 'direct_vote';
+
+    $active = in_array($step, ['intro', 'submit', 'vote'], true);
+    if ($active) {
+        unset($round['prompt']['truth'], $round['card_id']);
+        if (is_array($state['current_situation'] ?? null)) {
+            unset($state['current_situation']['truth']);
+        }
+    }
+
+    $entries = $round['submissions']['entries'] ?? null;
+    if (is_array($entries)) {
+        if (in_array($step, ['intro', 'submit'], true)) {
+            // Answers must stay private until the voting step starts, but the
+            // submission slots stay in the payload: the client counts them for
+            // the "Сдали: X / N" progress pill.
+            $maskedEntries = [];
+            foreach ($entries as $entryId => $entry) {
+                if (!is_array($entry)) {
+                    continue;
+                }
+                if ((string) $entryId === 'truth') {
+                    continue;
+                }
+                $isOwn = (string) ($entry['author_id'] ?? '') === $viewerId;
+                $slot = $isOwn ? 'own' : 'submitted-' . count($maskedEntries);
+                $maskedEntries[$slot] = [
+                    'id' => $slot,
+                    'author_id' => $isOwn ? $viewerId : null,
+                    'kind' => 'submission',
+                    'value' => $isOwn ? ($entry['value'] ?? '') : '',
+                ];
+            }
+            $round['submissions']['entries'] = $maskedEntries;
+        } elseif ($step === 'vote') {
+            // The voting options are the single public representation of answers.
+            $round['submissions']['entries'] = [];
+        }
+    }
+
+    $options = $round['voting']['options'] ?? null;
+    if ($active && is_array($options) && !$isDirectVote) {
+        $publicOptions = [];
+        if ($step === 'vote') {
+            foreach ($options as $entryId => $entry) {
+                if (!is_array($entry)) {
+                    continue;
+                }
+                $publicId = pbPublicBallotId($round, $entryId);
+                $publicOptions[$publicId] = [
+                    'id' => $publicId,
+                    'type' => 'submission',
+                    'author_id' => (string) ($entry['author_id'] ?? '') === $viewerId ? $viewerId : null,
+                    'value' => $entry['value'] ?? '',
+                ];
+            }
+            // A stable opaque order must not reveal that the truth was appended last.
+            ksort($publicOptions, SORT_STRING);
+        }
+        $round['voting']['options'] = $publicOptions;
+    }
+
+    if ($step === 'vote' && isset($round['voting']['votes']) && is_array($round['voting']['votes'])) {
+        $votes = $round['voting']['votes'];
+        $ownVote = $votes[$viewerId] ?? null;
+        $round['voting']['voted_count'] = count($votes);
+        $round['voting']['votes'] = ($ownVote !== null) ? [$viewerId => pbPublicBallotId($round, $ownVote)] : [];
+        $state['votes'] = $round['voting']['votes'];
+    }
+
+    if (in_array($step, ['intro', 'submit', 'vote'], true)) {
+        // Legacy mirrors duplicate the round payload; never ship foreign answers.
+        $state['submissions'] = [];
+        if ($step !== 'vote') {
+            $state['votes'] = [];
+        }
+    }
+
+    unset($round['ballot_nonce']);
+    $state['round'] = $round;
+
+    return $state;
+}
+
 function pb_extractPersistedRecentCards($rawState)
 {
     if (is_string($rawState)) {
@@ -349,13 +475,14 @@ function handleGameAction($pdo, $room, $user, $postData)
             return ['status' => 'error', 'message' => 'Already voted'];
         }
 
-        $targetId = (string) ($postData['target_id'] ?? '');
-        if ($targetId === '') {
+        $requestedTarget = (string) ($postData['target_id'] ?? '');
+        if ($requestedTarget === '') {
             return ['status' => 'error', 'message' => 'Missing target'];
         }
 
         $config = pb_getModeConfig($round['mode']);
-        if (empty($round['voting']['options'][$targetId])) {
+        $targetId = pbResolveVoteTarget($round, $requestedTarget);
+        if ($targetId === null || empty($round['voting']['options'][$targetId])) {
             return ['status' => 'error', 'message' => 'Invalid target'];
         }
         if (empty($config['allow_self_vote']) && $targetId === $userId) {
@@ -664,6 +791,7 @@ function pb_startNextRound($pdo, $room, &$state)
 
     $state['round'] = [
         'id' => 'pb-round-' . $state['current_round'] . '-' . substr(sha1(uniqid('', true)), 0, 8),
+        'ballot_nonce' => bin2hex(random_bytes(32)),
         'number' => $state['current_round'],
         'mode' => $card['mode'],
         'card_id' => $card['card_id'] ?? null,

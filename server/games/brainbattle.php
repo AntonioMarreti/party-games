@@ -104,6 +104,77 @@ function bbNormalizeState($state)
     return $state;
 }
 
+// Only public task stimuli are needed by the renderer. Server answer keys,
+// signatures and other players' submitted answers remain private until review.
+function bbBuildPlayerProjection($state, $userId, array $players = [])
+{
+    if (!is_array($state)) {
+        return $state;
+    }
+
+    $viewerId = (string) $userId;
+    unset($state['task_signature_history']);
+    $phase = (string) ($state['phase'] ?? '');
+    $roundActive = ($phase === 'playing');
+    $viewerAnswered = isset($state['round_results'][$viewerId]);
+
+    $waitingHumans = null;
+    if (!empty($players)) {
+        $waitingHumans = false;
+        foreach ($players as $player) {
+            if (!is_array($player) || (int) ($player['is_bot'] ?? 0) === 1) {
+                continue;
+            }
+            $playerId = (string) ($player['id'] ?? '');
+            if ($playerId === '') {
+                continue;
+            }
+            if (!isset($state['round_results'][$playerId])) {
+                $waitingHumans = true;
+                break;
+            }
+        }
+    }
+
+    $canRevealHistory = !$roundActive || ($viewerAnswered && $waitingHumans === false);
+
+    if (!$canRevealHistory) {
+        unset($state['round_data']['correct_val']);
+        $maskAnswers = static function ($results) use ($viewerId) {
+            if (!is_array($results)) {
+                return $results;
+            }
+            foreach ($results as $id => &$result) {
+                if ((string) $id !== $viewerId && is_array($result)) {
+                    unset($result['answer']);
+                }
+            }
+            unset($result);
+            return $results;
+        };
+        if (isset($state['round_results'])) {
+            $state['round_results'] = $maskAnswers($state['round_results']);
+        }
+        $activeRoundId = (string) ($state['round_id'] ?? '');
+        if (is_array($state['round_history'] ?? null)) {
+            foreach ($state['round_history'] as &$historyEntry) {
+                if (!is_array($historyEntry)) {
+                    continue;
+                }
+                if ($activeRoundId !== '' && (string) ($historyEntry['round_id'] ?? '') === $activeRoundId) {
+                    unset($historyEntry['correct_val']);
+                    if (isset($historyEntry['round_results'])) {
+                        $historyEntry['round_results'] = $maskAnswers($historyEntry['round_results']);
+                    }
+                }
+            }
+            unset($historyEntry);
+        }
+    }
+
+    return $state;
+}
+
 function bbNormalizeTaskSignatureValue($value)
 {
     if (is_array($value)) {
@@ -962,7 +1033,7 @@ function handleGameAction($pdo, $room, $user, $postData)
         bbStoreRoundHistoryEntry($state);
 
         updateGameState($room['id'], $state);
-        return ['status' => 'ok'];
+        return ['status' => 'ok', 'correct' => $isCorrect, 'round_id' => (string) ($state['round_id'] ?? '')];
     }
 
     if ($type === 'next_round') {

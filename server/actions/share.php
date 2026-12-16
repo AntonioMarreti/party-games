@@ -197,7 +197,7 @@ function share_normalize_summary_payload($raw)
 
     return [
         'game_id' => preg_replace('/[^a-z0-9_\-]/i', '', (string) ($summary['gameId'] ?? $summary['game_id'] ?? 'game')),
-        'game_title' => share_text($summary['gameTitle'] ?? $summary['game_title'] ?? '', 'Party Games'),
+        'game_title' => share_text($summary['gameTitle'] ?? $summary['game_title'] ?? '', 'Mood On'),
         'outcome' => share_text($summary['outcome'] ?? '', 'Партия завершена. Самое время на реванш.'),
         'participants' => $participants,
         'winner_name' => $winnerName,
@@ -275,7 +275,8 @@ function share_card_layout($summary, $font, $bold)
     $winner = $summary['winner_name'] !== '';
     [$headline, $description] = $winner
         ? [$summary['winner_name'], $summary['outcome']] : share_result_headline($summary['outcome']);
-    $title = strcasecmp(trim($summary['game_title']), 'Party Games') === 0
+    $title = (strcasecmp(trim($summary['game_title']), 'Party Games') === 0
+        || strcasecmp(trim($summary['game_title']), 'Mood On') === 0)
         ? null : share_fit_text($summary['game_title'], $bold, 888, 39, 30, 2);
     $hero = share_fit_winner($headline, $bold);
     $detail = share_fit_text($description, $font, 800, 29, 25, 3);
@@ -399,7 +400,7 @@ function share_generate_card_png($summary, $path)
     $gold = share_alloc($img, '#FFE5A6');
     $muted = share_alloc($img, '#E0D5FF');
 
-    share_draw_centered_label($img, 'PARTY GAMES', $positions['brand'], 22, $muted, $bold);
+    share_draw_centered_label($img, 'MOOD ON', $positions['brand'], 22, $muted, $bold);
     if ($layout['title']) share_draw_centered_block($img, $layout['title'], $positions['title'], $white, $bold);
     share_draw_centered_label($img, $layout['kicker'], $positions['kicker'], 19, $gold, $bold);
     share_draw_centered_block($img, $layout['hero'], $positions['hero'], $gold, $bold);
@@ -422,7 +423,7 @@ function share_generate_card_png($summary, $path)
         share_draw_centered_block($img, $layout['participants'], $positions['participants'], $muted, $font);
     }
     imageline($img, 160, $positions['divider'], 920, $positions['divider'], share_alloc($img, '#E0D5FF', 94));
-    share_draw_centered_label($img, 'Party Games · Telegram', $positions['footer'], 18, $muted, $font);
+    share_draw_centered_label($img, 'Mood On · Telegram', $positions['footer'], 18, $muted, $font);
     imagepng($img, $path, 8);
     unset($img);
 }

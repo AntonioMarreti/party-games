@@ -460,6 +460,9 @@ function action_get_state($pdo, $user, $data)
     }
 
     // STATE SANITIZATION (Hide secrets from clients)
+    // Never expose credentials or internal fingerprints of the room row.
+    unset($room['password'], $room['ip_hash']);
+
     $gameType = strtolower($room['game_type'] ?? '');
     if (($gameType === 'spyfall' || $gameType === 'spy') && !empty($room['game_state'])) {
         $state = json_decode($room['game_state'], true);
@@ -484,33 +487,27 @@ function action_get_state($pdo, $user, $data)
         }
     } elseif ($gameType === 'bunker' && !empty($room['game_state'])) {
         $state = json_decode($room['game_state'], true);
-        if (is_array($state) && !empty($state['players_cards']) && is_array($state['players_cards'])) {
-            $myId = (string) $user['id'];
-            foreach ($state['players_cards'] as $playerId => &$cards) {
-                $playerId = (string) $playerId;
-                if (!is_array($cards) || $playerId === $myId) {
-                    continue;
-                }
-
-                foreach ($cards as $cardKey => &$card) {
-                    if (!is_array($card)) {
-                        continue;
-                    }
-
-                    $isRevealed = !empty($card['revealed']);
-                    if ($isRevealed) {
-                        continue;
-                    }
-
-                    $cards[$cardKey] = [
-                        'revealed' => false,
-                        'used' => !empty($card['used']),
-                    ];
-                }
-                unset($card);
+        if (is_array($state)) {
+            require_once __DIR__ . '/../games/bunker.php';
+            if (function_exists('bunkerBuildPlayerProjection')) {
+                $room['game_state'] = json_encode(bunkerBuildPlayerProjection($state, $user['id']), JSON_UNESCAPED_UNICODE);
             }
-            unset($cards);
-            $room['game_state'] = json_encode($state, JSON_UNESCAPED_UNICODE);
+        }
+    } elseif ($gameType === 'brainbattle' && !empty($room['game_state'])) {
+        $state = json_decode($room['game_state'], true);
+        if (is_array($state)) {
+            require_once __DIR__ . '/../games/brainbattle.php';
+            if (function_exists('bbBuildPlayerProjection')) {
+                $room['game_state'] = json_encode(bbBuildPlayerProjection($state, $user['id'], $players), JSON_UNESCAPED_UNICODE);
+            }
+        }
+    } elseif ($gameType === 'partybattle' && !empty($room['game_state'])) {
+        $state = json_decode($room['game_state'], true);
+        if (is_array($state)) {
+            require_once __DIR__ . '/../games/partybattle.php';
+            if (function_exists('pbBuildPlayerProjection')) {
+                $room['game_state'] = json_encode(pbBuildPlayerProjection($state, $user['id']), JSON_UNESCAPED_UNICODE);
+            }
         }
     } elseif ($gameType === 'wordclash' && !empty($room['game_state'])) {
         $state = json_decode($room['game_state'], true);

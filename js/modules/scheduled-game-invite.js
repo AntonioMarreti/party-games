@@ -31,7 +31,7 @@
     }
 
     function getInviteText(card) {
-        const title = getCardText(card, '.scheduled-game-title') || 'Игра в Party Games';
+        const title = getCardText(card, '.scheduled-game-title') || 'Игра в Mood On';
         const date = getCardText(card, '.scheduled-game-meta-line span:first-child');
         const gameName = getCardText(card, '.scheduled-game-meta-line span:nth-child(2)');
         const details = [gameName, date].filter(Boolean).join(' · ');
@@ -39,7 +39,7 @@
         return [
             `Собираю игру «${title}»${details ? ` — ${details}` : ''}`,
             '',
-            'Записывайся и заходи в Party Games 👇'
+            'Записывайся и заходи в Mood On 👇'
         ].join('\n');
     }
 

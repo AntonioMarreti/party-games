@@ -55,7 +55,7 @@ window.BB_MECHANICS.color_chaos = function (wrapper, task) {
 
     task.options.forEach(opt => {
         html += `<button class="btn bb-option-btn p-3 fs-5" 
-            ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>${opt}</button>`;
+            ${window.bbBuildSubmitActionAttrs(opt)}>${opt}</button>`;
     });
 
     html += `</div></div>`;
@@ -79,7 +79,7 @@ window.BB_MECHANICS.odd_one_out = function (wrapper, task) {
 
         html += `<button class="btn bb-option-btn d-flex align-items-center justify-content-center p-0" 
             style="font-size: 2.5rem; height: 80px; color: var(--primary-color);" 
-            ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>${content}</button>`;
+            ${window.bbBuildSubmitActionAttrs(opt)}>${content}</button>`;
     });
     html += `</div></div>`;
     wrapper.innerHTML = html;
@@ -98,7 +98,7 @@ window.BB_MECHANICS.find_duplicate = function (wrapper, task) {
                 ${task.grid.map(emoji => `
                     <button class="btn bb-option-btn d-flex align-items-center justify-content-center p-0" 
                         style="font-size: 2.2rem; height: 75px;"
-                        ${window.bbBuildSubmitActionAttrs(emoji, task.correct_val)}>
+                        ${window.bbBuildSubmitActionAttrs(emoji)}>
                         ${bbAttentionRenderOptionContent(emoji)}
                     </button>
                 `).join('')}
@@ -129,7 +129,7 @@ window.BB_MECHANICS.count_objects = function (wrapper, task) {
                 ${task.options.map(opt => `
                     <button class="btn bb-option-btn bb-option-btn--primary fw-bold fs-2" 
                         style="min-height: 64px;" 
-                        ${window.bbBuildSubmitActionAttrs(opt, task.correct_val)}>
+                        ${window.bbBuildSubmitActionAttrs(opt)}>
                         ${opt}
                     </button>
                 `).join('')}
@@ -334,7 +334,7 @@ window.BB_MECHANICS.thimbles = function (wrapper, task) {
 
         setCupTransform(domId, cupX[domId], -80, 400);
 
-        const correctLogicPos = parseInt(task.correct_val);
+        const correctLogicPos = ballLogicPos;
         const clickedLogicPos = cupLogicPos[domId];
 
         setBallTransform(correctLogicPos * GAP + 22, 0);
@@ -348,7 +348,7 @@ window.BB_MECHANICS.thimbles = function (wrapper, task) {
         }
 
         window.bbSetTimeout(() => {
-            window.bbSubmit(clickedLogicPos.toString(), task.correct_val.toString());
+            window.bbSubmit(clickedLogicPos.toString());
         }, 1500);
     };
 };
