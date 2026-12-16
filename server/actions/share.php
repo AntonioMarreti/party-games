@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../lib/public_app_url.php';
+
 function share_text($value, $fallback = '')
 {
     $text = trim((string) ($value ?? ''));
@@ -10,6 +12,10 @@ function share_text($value, $fallback = '')
 
 function share_public_base_url()
 {
+    $configuredUrl = configured_public_app_url();
+    if ($configuredUrl !== null) {
+        return rtrim($configuredUrl, '/');
+    }
     $scheme = 'http';
     if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
         $scheme = strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https' ? 'https' : 'http';

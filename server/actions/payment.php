@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../lib/telegram_api_endpoint.php';
+
 function action_create_invoice($pdo, $user, $data)
 {
     $amount = (int) ($data['amount'] ?? 0);
@@ -17,7 +19,7 @@ function action_create_invoice($pdo, $user, $data)
     $currency = "XTR";
 
     // Telegram API URL
-    $url = "https://tgproxy.regucka1998.workers.dev/bot" . BOT_TOKEN . "/createInvoiceLink";
+    $url = telegram_api_endpoint(BOT_TOKEN, 'createInvoiceLink');
 
     // Prices array
     $prices = [
@@ -37,11 +39,15 @@ function action_create_invoice($pdo, $user, $data)
 
     // Make Request
     $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $url . '?' . http_build_query($params)); // GET/POST supported. using GET for params here or POST fields? 
+    curl_setopt($ch, CURLOPT_URL, $url);
     // createInvoiceLink supports POST. Let's use POST for safety.
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, $params);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
 
     $response = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);

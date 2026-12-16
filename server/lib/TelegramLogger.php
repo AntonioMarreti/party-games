@@ -1,6 +1,8 @@
 <?php
 // server/lib/TelegramLogger.php
 
+require_once __DIR__ . '/telegram_api_endpoint.php';
+
 class TelegramLogger
 {
 
@@ -153,7 +155,7 @@ class TelegramLogger
             }
         }
 
-        $url = "https://tgproxy.regucka1998.workers.dev/bot" . BOT_TOKEN . "/" . $method;
+        $url = telegram_api_endpoint(BOT_TOKEN, $method);
 
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);

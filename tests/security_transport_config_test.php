@@ -1,6 +1,7 @@
 <?php
 
 $root = dirname(__DIR__);
+require_once $root . '/server/lib/telegram_api_endpoint.php';
 
 function configAssert($condition, string $message): void
 {
@@ -8,6 +9,12 @@ function configAssert($condition, string $message): void
         throw new RuntimeException('Assertion failed: ' . $message);
     }
 }
+
+configAssert(telegram_api_endpoint('test-token', 'getMe') ===
+    'https://tgproxy.regucka1998.workers.dev/bottest-token/getMe', 'Legacy server keeps existing transport');
+define('TELEGRAM_API_DIRECT', true);
+configAssert(telegram_api_endpoint('test-token', 'getMe') ===
+    'https://api.telegram.org/bottest-token/getMe', 'New server uses direct Telegram API');
 
 $rootHtaccess = (string) file_get_contents($root . '/.htaccess');
 configAssert(

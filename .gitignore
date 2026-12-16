@@ -17,3 +17,4 @@ data/import/*
 !data/import/.gitkeep
 !data/import/README.md
 .env.deploy.local
+.env.deploy.*.local

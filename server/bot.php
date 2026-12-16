@@ -5,6 +5,7 @@ require_once 'config.php'; // Подключаем твой конфиг с PDO 
 require_once 'auth.php';   // НУЖНО для регистрации юзеров
 require_once 'lib/shared_helpers.php'; // Missing helper functions (check_achievements, etc)
 require_once 'actions/admin.php'; // For db repair tool
+require_once __DIR__ . '/lib/telegram_api_endpoint.php';
 
 function botWebhookLog($message, $data = [])
 {
@@ -802,13 +803,17 @@ function sendTelegram($method, $data)
         }
     }
 
-    $url = "https://tgproxy.regucka1998.workers.dev/bot" . BOT_TOKEN . "/$method";
+    $url = telegram_api_endpoint(BOT_TOKEN, $method);
 
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_POST, 1);
     curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
     $res = curl_exec($ch);
     curl_close($ch);
     return $res;

@@ -15,6 +15,10 @@ define('LOG_CHANNEL_ID', '-100xxxxxxxxxx'); // Optional: Channel for logs
 define('BOT_USERNAME', 'your_bot_username');
 // Optional: Public bot username for new invitations and links (default: moodonapp)
 define('PUBLIC_BOT_USERNAME', 'moodonapp');
+// Set explicitly per server during migration; keep the existing URL until cutover.
+// define('PUBLIC_APP_URL', 'https://moodon.top/');
+// Use Telegram directly on the new VPS after connectivity is verified.
+// define('TELEGRAM_API_DIRECT', true);
 define('TESTER_CHAT_IDS', [
     '-100xxxxxxxxxx', // Optional: tester group chat ids for welcome messages
 ]);

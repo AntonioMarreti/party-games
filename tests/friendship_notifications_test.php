@@ -1,5 +1,9 @@
 <?php
 // Real actions with isolated DB/Telegram adapters: no production config or requests.
+if (in_array('--new-domain', $argv, true)) {
+    define('PUBLIC_APP_URL', 'https://moodon.top');
+}
+$expectedPublicUrl = defined('PUBLIC_APP_URL') ? 'https://moodon.top/' : 'https://lapin.live/mpg/';
 class TelegramLogger {
     public static array $responses = [];
     public static array $calls = [];
@@ -108,7 +112,7 @@ try {
                 friendshipCheck(str_contains($html,'<b>'.$escaped.'</b>') && !str_contains($html,$name) && !str_contains($html,'&amp;lt;'),'Dynamic name escaped once');
                 $body=$event==='friend_request'?' хочет добавить тебя.':' принял(а) твою заявку в друзья.';
                 friendshipCheck(str_contains($html,$body),'Existing notification meaning');
-                $cta='<tg-button-row align="center"><tg-button type="web_app" style="primary" url="https://lapin.live/mpg/">Открыть Mood On</tg-button></tg-button-row>';
+                $cta='<tg-button-row align="center"><tg-button type="web_app" style="primary" url="'.$expectedPublicUrl.'">Открыть Mood On</tg-button></tg-button-row>';
                 friendshipCheck(str_contains($html,$cta) && substr_count($html,'<tg-button ')===1,'One centered primary Web App CTA');
                 $leaderboard='Теперь вы можете видеть друг друга в таблице лидеров друзей!';
                 if ($event==='friend_accepted') friendshipCheck(str_contains($html,$leaderboard),'Leaderboard text preserved');
@@ -116,7 +120,7 @@ try {
                     $legacy=TelegramLogger::$calls[1]['params'];
                     $expected=$event==='friend_request'?"👋 <b>Боец, у тебя новая заявка в друзья!</b>\n\n👤 <b>{$escaped}</b> хочет добавить тебя.":"✅ <b>Ура! Новая дружба!</b>\n\n👤 <b>{$escaped}</b> принял(а) твою заявку в друзья.\n\n{$leaderboard}";
                     friendshipCheck($legacy['text']===$expected && $legacy['parse_mode']==='HTML','Legacy text preserved and escaped');
-                    friendshipCheck($legacy['reply_markup']===['inline_keyboard'=>[[['text'=>'🎮 Открыть Mood On','web_app'=>['url'=>'https://lapin.live/mpg/']]]]],'Legacy Web App keyboard preserved');
+                    friendshipCheck($legacy['reply_markup']===['inline_keyboard'=>[[['text'=>'🎮 Открыть Mood On','web_app'=>['url'=>$expectedPublicUrl]]]]],'Legacy Web App keyboard preserved');
                 }
             }
         }

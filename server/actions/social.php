@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../lib/public_app_url.php';
+
 // === FRIENDSHIP ACTIONS ===
 
 function action_search_users($pdo, $user, $data) {
@@ -83,8 +85,9 @@ function social_send_friendship_notification($chatId, $event, $senderName)
     } else {
         return false;
     }
+    $publicUrl = configured_public_app_url() ?? 'https://lapin.live/mpg/';
     $html = '<h3>' . $heading . '</h3><p>' . $body . '</p>'
-        . '<tg-button-row align="center"><tg-button type="web_app" style="primary" url="https://lapin.live/mpg/">Открыть Mood On</tg-button></tg-button-row>';
+        . '<tg-button-row align="center"><tg-button type="web_app" style="primary" url="' . htmlspecialchars($publicUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">Открыть Mood On</tg-button></tg-button-row>';
     try {
         $result = TelegramLogger::sendRequest('sendRichMessage', [
             'chat_id' => $chatId, 'rich_message' => ['html' => $html],
@@ -95,7 +98,7 @@ function social_send_friendship_notification($chatId, $event, $senderName)
             $result = TelegramLogger::sendRequest('sendMessage', [
                 'chat_id' => $chatId, 'text' => $legacy, 'parse_mode' => 'HTML',
                 'reply_markup' => ['inline_keyboard' => [[[
-                    'text' => '🎮 Открыть Mood On', 'web_app' => ['url' => 'https://lapin.live/mpg/'],
+                    'text' => '🎮 Открыть Mood On', 'web_app' => ['url' => $publicUrl],
                 ]]]],
             ]);
             $response = is_string($result) ? json_decode($result, true) : null;

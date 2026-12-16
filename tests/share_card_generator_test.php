@@ -27,6 +27,13 @@ function cardSummary($overrides = [])
 $paths = [];
 $keepPreviews = in_array('--previews', $argv, true);
 try {
+    $_SERVER['HTTPS'] = 'on';
+    $_SERVER['HTTP_HOST'] = 'lapin.live';
+    $_SERVER['SCRIPT_NAME'] = '/mpg/server/api.php';
+    cardCheck(share_public_base_url() === 'https://lapin.live/mpg', 'Existing share base URL fallback');
+    define('PUBLIC_APP_URL', 'https://moodon.top/');
+    $_SERVER['HTTP_HOST'] = 'untrusted.example';
+    cardCheck(share_public_base_url() === 'https://moodon.top', 'Configured share base URL ignores request host');
     $normal = cardSummary();
     cardCheck($normal === [
         'game_id' => 'brainbattle',

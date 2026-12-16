@@ -10,6 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 MODE="dry-run"
+TARGET="legacy"
 ALLOW_MIGRATIONS=0
 FILES=()
 
@@ -17,6 +18,13 @@ for arg in "$@"; do
     case "$arg" in
         --apply) MODE="apply" ;;
         --dry-run) MODE="dry-run" ;;
+        --target=legacy) TARGET="legacy" ;;
+        --target=moodon-dev) TARGET="moodon-dev" ;;
+        --target=moodon-prod) TARGET="moodon-prod" ;;
+        --target=*)
+            echo "Error: Unknown deployment target $arg"
+            exit 1
+            ;;
         --allow-migrations) ALLOW_MIGRATIONS=1 ;;
         -*)
             echo "Error: Unknown flag $arg"
@@ -27,6 +35,21 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# Separate opt-in Mood On targets. Never fall back to the existing production
+# credentials if the new target has not been configured.
+CONFIG_FILE=".env.deploy.local"
+CONFIRM_TEXT="DEPLOY"
+HOST_KEY_POLICY="accept-new"
+if [ "$TARGET" = "moodon-dev" ]; then
+    CONFIG_FILE=".env.deploy.moodon-dev.local"
+    CONFIRM_TEXT="DEPLOY moodon-dev"
+    HOST_KEY_POLICY="yes"
+elif [ "$TARGET" = "moodon-prod" ]; then
+    CONFIG_FILE=".env.deploy.moodon-prod.local"
+    CONFIRM_TEXT="DEPLOY moodon-prod"
+    HOST_KEY_POLICY="yes"
+fi
 
 if [ ${#FILES[@]} -eq 0 ]; then
     echo "Error: No files specified for deployment."
@@ -90,6 +113,8 @@ for f in "${FILES[@]}"; do
 done
 
 echo "Mode: $MODE"
+echo "Target: $TARGET"
+echo "Target config: $CONFIG_FILE"
 echo "Files to deploy:"
 for f in "${VALID_FILES[@]}"; do
     echo "  - $f"
@@ -98,13 +123,13 @@ done
 cd "$PROJECT_ROOT"
 
 if [ "$MODE" == "apply" ]; then
-    if [ ! -f "$PROJECT_ROOT/.env.deploy.local" ]; then
-        echo "Missing .env.deploy.local. Deployment stopped; do not search shell history, env files, or SSH config."
+    if [ ! -f "$PROJECT_ROOT/$CONFIG_FILE" ]; then
+        echo "Missing $CONFIG_FILE. Deployment stopped; do not search shell history, env files, or SSH config."
         exit 1
     fi
 
     set -o allexport
-    source "$PROJECT_ROOT/.env.deploy.local"
+    source "$PROJECT_ROOT/$CONFIG_FILE"
     set +o allexport
 
     : "${DEPLOY_HOST:?Set DEPLOY_HOST}"
@@ -112,8 +137,25 @@ if [ "$MODE" == "apply" ]; then
     : "${DEPLOY_PATH:?Set DEPLOY_PATH}"
     : "${DEPLOY_KEY:?Set DEPLOY_KEY}"
 
-    read -p "Type DEPLOY to confirm: " confirm
-    if [ "$confirm" != "DEPLOY" ]; then
+    if [ "$TARGET" = "moodon-dev" ] || [ "$TARGET" = "moodon-prod" ]; then
+        if [ "$TARGET" = "moodon-dev" ]; then
+            EXPECTED_PATH="/srv/party-games-test/mpg"
+        else
+            EXPECTED_PATH="/srv/moodon-prod/app"
+        fi
+        if [ "${DEPLOY_TARGET:-}" != "$TARGET" ] ||
+            [ "${DEPLOY_PATH%/}" != "$EXPECTED_PATH" ] ||
+            [ "$DEPLOY_USER" = "root" ]; then
+            echo "Error: $TARGET requires a matching DEPLOY_TARGET, isolated webroot $EXPECTED_PATH, and a non-root deploy user."
+            exit 1
+        fi
+        # rsync's trailing slash must point at the intended directory.
+        DEPLOY_PATH="${DEPLOY_PATH%/}/"
+    fi
+
+    echo "Destination: ${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}"
+    read -p "Type $CONFIRM_TEXT to confirm: " confirm
+    if [ "$confirm" != "$CONFIRM_TEXT" ]; then
         echo "Deployment cancelled."
         exit 1
     fi
@@ -178,7 +220,7 @@ if [ "$MODE" == "apply" ]; then
     echo "Deploying..."
     if run_with_retry "Deploy" \
         rsync -azR \
-            -e "ssh -o StrictHostKeyChecking=accept-new -i ${DEPLOY_KEY}" \
+            -e "ssh -o StrictHostKeyChecking=${HOST_KEY_POLICY} -i ${DEPLOY_KEY}" \
             "${VALID_FILES[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}"; then
         if [ -n "$RETRY_OUTPUT" ]; then
             printf '%s\n' "$RETRY_OUTPUT"
@@ -199,7 +241,7 @@ if [ "$MODE" == "apply" ]; then
             printf 'for f in "${files[@]}"; do\n'
             printf '    shasum -a 256 "$deploy_path/$f"\n'
             printf 'done\n'
-        } | ssh -o StrictHostKeyChecking=accept-new -i "${DEPLOY_KEY}" \
+        } | ssh -o StrictHostKeyChecking="$HOST_KEY_POLICY" -i "${DEPLOY_KEY}" \
             "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s
     }
 
