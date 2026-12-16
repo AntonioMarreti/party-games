@@ -1,4 +1,15 @@
 <?php
+// Retired legacy installation: keep old browser and Telegram entry links valid.
+// Match only the retired legacy hostname; the new production/dev domains are unaffected.
+if (in_array(strtolower($_SERVER['HTTP_HOST'] ?? ''), ['lapin.live', 'www.lapin.live'], true)) {
+    $query = $_SERVER['QUERY_STRING'] ?? '';
+    if (preg_match('/[\x00-\x1f\x7f]/', $query)) {
+        $query = '';
+    }
+    header('Cache-Control: no-store');
+    header('Location: https://moodon.top/' . ($query !== '' ? '?' . $query : ''), true, 302);
+    exit;
+}
 require_once 'layout/version.php';
 ?>
 <?php include 'layout/head.php'; ?>
