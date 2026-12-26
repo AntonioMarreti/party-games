@@ -3,7 +3,7 @@
 function moodRealtimeKey(): string
 {
     $key = (string)getenv('MOODON_WS_KEY');
-    return ($_SERVER['HTTP_HOST'] ?? '') === 'dev.moodon.top' && strlen($key) >= 32 ? $key : '';
+    return ($_SERVER['HTTP_HOST'] ?? '') === (getenv('MOODON_WS_HOST') ?: 'dev.moodon.top') && strlen($key) >= 32 ? $key : '';
 }
 
 function moodSign(string $kind, int $room, int $user, string $key): string
@@ -44,7 +44,8 @@ function moodWatchMutation($pdo, $action, $user): void
 
 function moodNotifyRooms(array $rooms, int $uid, string $key): void
 {
-    $socket = @stream_socket_client('unix:///run/moodon-dev-ws.sock', $errno, $errstr, 0.05);
+    $sockPath = getenv('MOODON_WS_SOCK') ?: '/run/moodon-dev-ws.sock';
+    $socket = @stream_socket_client('unix://' . $sockPath, $errno, $errstr, 0.05);
     if (!$socket) {
         error_log('MoodOn WS socket unavailable');
         return;

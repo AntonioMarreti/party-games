@@ -13,8 +13,11 @@ PHP выдаёт участнику комнаты подписанный бил
   Использовать hub.js, package.json и package-lock.json. Запуск после npm ci --omit=dev --ignore-scripts
   командой node hub.js под systemd с автоматическим перезапуском.
 - Одинаковая случайная строка MOODON_WS_KEY (32 случайных байта в hex)
-  в окружении процесса и отдельном PHP-FPM pool dev. Не передавать в HTML.
+  в окружении процесса и отдельном PHP-FPM pool. Не передавать в HTML.
   При отсутствии ключа PHP сохраняет прежний режим.
+- Опциональные переменные окружения (по умолчанию сохраняют настройки dev):
+  - PHP: `MOODON_WS_HOST` (по умолчанию `dev.moodon.top`), `MOODON_WS_SOCK` (по умолчанию `/run/moodon-dev-ws.sock`).
+  - Hub: `MOODON_WS_PORT` (по умолчанию `9171`), `MOODON_WS_ORIGIN` (по умолчанию `https://dev.moodon.top`).
 - Слушать только loopback. TCP 9171 принимает WebSocket, Сокет systemd moodon-dev-ws.socket передаёт процессу дескриптор 3.
   ListenStream=/run/moodon-dev-ws.sock, SocketGroup=partygames, SocketMode=0660.
   PHP на стенде ограничен AF_UNIX.

@@ -42,7 +42,7 @@ window.RoomRealtime = (() => {
     }
 
     function sync(res) {
-        if (!res.ws_ticket || document.hidden || location.origin !== 'https://dev.moodon.top'
+        if (!res.ws_ticket || document.hidden || !['https://dev.moodon.top', 'https://moodon.top'].includes(location.origin)
             || !window.WebSocket) return stop();
         const id = res.ws_ticket.split(':').slice(1,3).join(':');
         if (identity !== id) stop();
@@ -56,7 +56,7 @@ window.RoomRealtime = (() => {
         if (Date.now() < retryAt) return;
         identity = id;
         try {
-            const ws = socket = new WebSocket('wss://dev.moodon.top/realtime');
+            const ws = socket = new WebSocket(`wss://${location.host}/realtime`);
             handshake = setTimeout(failed, 5000);
             ws.onopen = () => { if (socket === ws) ws.send(ticket); };
             ws.onclose = () => { if (socket === ws) failed(); };

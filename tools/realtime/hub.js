@@ -61,9 +61,10 @@ export function attach(hub, notifications, key) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const expectedOrigin = process.env.MOODON_WS_ORIGIN || 'https://dev.moodon.top';
     const hub = new WebSocketServer({
-        host: '127.0.0.1', port: 9171, path: '/realtime', maxPayload: 256,
-        verifyClient: ({origin}) => origin === 'https://dev.moodon.top'
+        host: '127.0.0.1', port: Number(process.env.MOODON_WS_PORT || 9171), path: '/realtime', maxPayload: 256,
+        verifyClient: ({origin}) => origin === expectedOrigin
     });
     const notifications = new EventEmitter();
     attach(hub, notifications, process.env.MOODON_WS_KEY);

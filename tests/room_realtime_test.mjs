@@ -13,6 +13,11 @@ require 'server/lib/realtime.php';
 putenv('MOODON_WS_KEY=' . $argv[1]);
 $_SERVER['HTTP_HOST']='moodon.top';
 if (moodRealtimeKey() !== '') exit(1);
+putenv('MOODON_WS_HOST=moodon.top');
+if (moodRealtimeKey() !== $argv[1]) exit(1);
+$_SERVER['HTTP_HOST']='dev.moodon.top';
+if (moodRealtimeKey() !== '') exit(1);
+putenv('MOODON_WS_HOST');
 $_SERVER['HTTP_HOST']='dev.moodon.top';
 foreach ([['sub',1,1],['sub',1,2],['sub',2,3],['wake',1,2]] as $args)
     echo moodSign(...array_merge($args,[moodRealtimeKey()])), PHP_EOL;
@@ -43,19 +48,21 @@ peers.forEach((peer,i) => {
 });
 let client, count = 0;
 class Socket {
-    constructor() { client = this; }
+    constructor(url) { this.url = url; client = this; }
     readyState = 1;
     send(data) { assert.equal(data,first); }
     close() { this.onclose(); }
 }
+const roomRealtimeSource = readFileSync('js/modules/room-realtime.js','utf8');
 const window = { WebSocket: Socket, checkState: async () => count++ };
-runInNewContext(readFileSync('js/modules/room-realtime.js','utf8'), {
-    window, WebSocket: Socket, location:{origin:'https://dev.moodon.top'},
+runInNewContext(roomRealtimeSource, {
+    window, WebSocket: Socket, location:{origin:'https://dev.moodon.top', host:'dev.moodon.top'},
     document:{hidden:false}, setTimeout, clearTimeout
 });
 const rt = window.RoomRealtime;
 const snapshot = {ws_ticket:first, room:{status:'waiting'}};
 rt.sync(snapshot);
+assert.equal(client.url, 'wss://dev.moodon.top/realtime');
 assert(!rt.skipPoll());
 client.onopen();
 client.onmessage({data:'ready'});
@@ -73,4 +80,26 @@ await wait(180);
 assert.equal(count,2);
 client.close();
 assert(!rt.skipPoll());
-console.log('OK: PHP signatures, isolation, 1000 simulated peers, burst, resubscribe, fallback');
+
+client = null;
+const prodWindow = { WebSocket: Socket, checkState: async () => count++ };
+runInNewContext(roomRealtimeSource, {
+    window: prodWindow, WebSocket: Socket, location:{origin:'https://moodon.top', host:'moodon.top'},
+    document:{hidden:false}, setTimeout, clearTimeout
+});
+prodWindow.RoomRealtime.sync(snapshot);
+assert.equal(client?.url, 'wss://moodon.top/realtime');
+client.onopen();
+client.onmessage({data:'ready'});
+assert(prodWindow.RoomRealtime.skipPoll());
+prodWindow.RoomRealtime.stop();
+
+client = null;
+const otherWindow = { WebSocket: Socket, checkState: async () => count++ };
+runInNewContext(roomRealtimeSource, {
+    window: otherWindow, WebSocket: Socket, location:{origin:'https://example.com', host:'example.com'},
+    document:{hidden:false}, setTimeout, clearTimeout
+});
+otherWindow.RoomRealtime.sync(snapshot);
+assert.equal(client, null);
+console.log('OK: PHP signatures, isolation, 1000 simulated peers, burst, resubscribe, fallback, dev/prod origins');
