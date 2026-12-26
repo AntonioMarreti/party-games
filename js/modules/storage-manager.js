@@ -15,7 +15,7 @@ class StorageManager {
      */
     get(key) {
         return new Promise((resolve) => {
-            if (this.useCloud) {
+            if (this.useCloud && !(key === 'pg_token' && window.location?.hostname === 'dev.moodon.top')) {
                 // 3s Failsafe Timeout
                 const timeout = setTimeout(() => {
                     console.warn(`[Storage] Cloud get(${key}) timeout, using localStorage`);
@@ -53,7 +53,7 @@ class StorageManager {
             // Always save to localStorage for sync access if needed elsewhere/fallback
             localStorage.setItem(key, value);
 
-            if (this.useCloud) {
+            if (this.useCloud && !(key === 'pg_token' && window.location?.hostname === 'dev.moodon.top')) {
                 // 3s Failsafe Timeout
                 const timeout = setTimeout(() => {
                     console.warn(`[Storage] Cloud set(${key}) timeout`);
@@ -84,7 +84,7 @@ class StorageManager {
         return new Promise((resolve) => {
             localStorage.removeItem(key);
 
-            if (this.useCloud) {
+            if (this.useCloud && !(key === 'pg_token' && window.location?.hostname === 'dev.moodon.top')) {
                 // 3s Failsafe Timeout
                 const timeout = setTimeout(() => {
                     console.warn(`[Storage] Cloud remove(${key}) timeout`);

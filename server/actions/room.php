@@ -590,6 +590,8 @@ function action_get_state($pdo, $user, $data)
 
     echo json_encode([
         'status' => 'in_room',
+        ...(function_exists('moodRealtimeKey') && ($wsKey = moodRealtimeKey())
+            ? ['ws_ticket' => moodSign('sub', (int)$room['id'], (int)$user['id'], $wsKey)] : []),
         'user' => normalize_current_user_fields($user),
         'room' => $room,
         'players' => $players,

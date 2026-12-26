@@ -1225,12 +1225,13 @@ function startPolling() {
             stopPolling();
             return;
         }
-        if (window.__pgSuspendPolling) return;
+        if (window.__pgSuspendPolling || window.RoomRealtime?.skipPoll()) return;
         if (typeof window.checkState === 'function') window.checkState();
     }, 3000);
 }
 
 function stopPolling() {
+    window.RoomRealtime?.stop();
     if (pollInterval) {
         clearInterval(pollInterval);
         pollInterval = null;

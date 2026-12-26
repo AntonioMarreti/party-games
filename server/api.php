@@ -362,6 +362,8 @@ if (isset($routes[$action])) {
 
         if (function_exists($funcName)) {
             try {
+                require_once __DIR__ . '/lib/realtime.php';
+                moodWatchMutation($pdo, $action, $currentUser);
                 $funcName($pdo, $currentUser, $_POST);
             } catch (Exception $e) {
                 TelegramLogger::logError('api', [

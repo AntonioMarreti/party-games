@@ -901,6 +901,10 @@ window.checkState = async function (options = {}) {
     if (document.hidden && options.allowWhenHidden !== true) return;
     const isLeaving = window.RoomManager ? window.RoomManager.getIsLeavingProcess() : false;
     if (isLeaving) return;
+    if (options.realtime && checkStatePromise) {
+        await checkStatePromise;
+        if (!options.valid() || document.hidden || window.__pgSuspendPolling) return;
+    }
     if (checkStatePromise && !options.isRecovery) return checkStatePromise;
 
     const promise = (async () => {
@@ -915,6 +919,7 @@ window.checkState = async function (options = {}) {
         }
 
         if (res.status === 'auth_error') {
+            window.RoomRealtime?.stop();
             if (options.isRecovery) {
                 if (window.AuthManager && typeof window.AuthManager.clearAuthSession === 'function') {
                     window.AuthManager.clearAuthSession();
@@ -970,6 +975,8 @@ window.checkState = async function (options = {}) {
 
             window.currentRoomCode = res.room.room_code;
             window.currentRoomId = res.room.id;
+            window.RoomRealtime?.sync(res);
+            delete res.ws_ticket;
             window.isHost = (res.is_host == 1);
 
             const isMenuScreen = ['settings', 'profile-edit', 'game-detail', 'friends', 'history'].includes(window.location.hash.substring(1));
