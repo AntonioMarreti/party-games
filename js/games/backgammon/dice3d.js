@@ -995,6 +995,25 @@
                 && this._lastRollLayout.length === diceStates.length
                 && this._lastRollLayout.every((l, idx) => l.val === (Number(diceStates[idx].value) || 1));
 
+            const cam = this._getCameraMatrices(dieSizePx);
+            const halfWorldH = cam.visibleWorldH * 0.5;
+            const halfWorldW = halfWorldH * cam.aspect;
+            const maxSafeX = Math.max(1.35, Math.min(2.35, halfWorldW * 0.72));
+            const maxSafeZ = Math.max(0.75, Math.min(1.15, halfWorldH * 0.36));
+
+            // Deterministic hash from dice values so settled dice after reload sit
+            // naturally in the left/right board halves away from the central bar (x=0)
+            let seed = 17;
+            for (let i = 0; i < diceStates.length; i++) {
+                const v = Math.max(1, Math.min(6, Number(diceStates[i].value) || 1));
+                seed = (seed * 31 + v * 19 + i * 11) % 997;
+            }
+            const det = (salt) => {
+                const x = Math.sin(seed * 12.9898 + salt * 78.233) * 43758.5453;
+                return x - Math.floor(x);
+            };
+            const zFlip = det(1) > 0.5 ? 1 : -1;
+
             const actors = diceStates.map((d, idx) => {
                 const val = Math.max(1, Math.min(6, Number(d.value) || 1));
                 const sMul = d.used ? 0.90 : 1.0;
@@ -1013,16 +1032,45 @@
                 }
 
                 const baseQ = FACE_UP_QUAT[val] || FACE_UP_QUAT[1];
-                const endX = isDoubles
-                    ? (-1.95 + idx * 1.30)
-                    : (diceStates.length === 1 ? 0 : (idx === 0 ? -0.72 : 0.72));
-                const endZ = isDoubles
-                    ? (idx % 2 === 0 ? -0.06 : 0.06)
-                    : (diceStates.length === 1 ? 0 : (idx === 0 ? -0.08 : 0.08));
-                const tiltDeg = isDoubles
-                    ? (idx % 2 === 0 ? -5 : 5)
-                    : (diceStates.length === 1 ? 0 : (idx === 0 ? -7 : 8));
-                const yawQ = quatFromAxisAngle(0, 1, 0, tiltDeg * Math.PI / 180);
+                let endX = 0;
+                let endZ = 0;
+                let yawDeg = 0;
+
+                if (isDoubles) {
+                    // Split 4 dice cleanly across left half (idx 0,1) and right half (idx 2,3)
+                    // keeping |x| >= 1.12 so none sit over the central bar (x = 0)
+                    const outerX = Math.min(maxSafeX, 1.85 + det(10 + idx) * 0.25);
+                    const innerX = Math.min(outerX - 0.55, Math.max(1.12, 1.16 + det(20 + idx) * 0.18));
+                    const zHi = Math.min(maxSafeZ, 0.42 + det(30 + idx) * 0.32);
+                    const zLo = Math.min(maxSafeZ, 0.34 + det(40 + idx) * 0.28);
+                    const slots = [
+                        { x: -outerX, z: -zLo * zFlip, yaw: -28 + (det(50) - 0.5) * 16 },
+                        { x: -innerX, z: zHi * zFlip, yaw: 24 + (det(51) - 0.5) * 16 },
+                        { x: innerX, z: -zHi * zFlip, yaw: -22 + (det(52) - 0.5) * 16 },
+                        { x: outerX, z: zLo * zFlip, yaw: 32 + (det(53) - 0.5) * 16 }
+                    ];
+                    const slot = slots[idx] || slots[0];
+                    endX = slot.x;
+                    endZ = slot.z;
+                    yawDeg = slot.yaw;
+                } else if (diceStates.length === 1) {
+                    const side = det(2) > 0.5 ? 1 : -1;
+                    endX = side * Math.min(maxSafeX, 1.25 + det(3) * 0.45);
+                    endZ = (det(4) - 0.5) * 0.9 * maxSafeZ;
+                    yawDeg = (det(5) > 0.5 ? 1 : -1) * (20 + det(6) * 20);
+                } else {
+                    // 2 dice: one on left half, one on right half, well away from bar x=0
+                    const xMin = 1.15;
+                    const xSpan = Math.max(0.25, Math.min(1.85, maxSafeX) - xMin);
+                    const absX = xMin + det(10 + idx * 3) * xSpan;
+                    endX = idx === 0 ? -absX : absX;
+                    const zMag = Math.min(maxSafeZ, 0.22 + det(11 + idx * 3) * 0.62);
+                    endZ = (idx === 0 ? -zMag : zMag) * zFlip;
+                    const yawSign = idx === 0 ? -1 : 1;
+                    yawDeg = yawSign * (18 + det(12 + idx * 3) * 24);
+                }
+
+                const yawQ = quatFromAxisAngle(0, 1, 0, yawDeg * Math.PI / 180);
 
                 return {
                     color: d.color || 'white',

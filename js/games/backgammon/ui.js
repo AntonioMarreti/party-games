@@ -10,6 +10,7 @@ window._bgLastMove = null;
 window._bgSelectedPoint = null;
 window._bgShowPointNumbers = true;
 window._bgRulesOpen = false;
+window._bgMenuScreen = 'root';
 window._bgToastTimer = null;
 window._bgToastText = '';
 window._bgLastAnimatedMoveVersion = 0;
@@ -943,6 +944,7 @@ function bgBuildRenderSignature(engine, res, myColor, isMyTurn, me, opponent) {
         bgNormalizeBoardTheme(window._bgBoardTheme),
         bgNormalizeCheckerTheme(window._bgCheckerTheme),
         window._bgRulesOpen ? 'H1' : 'H0',
+        window._bgMenuScreen || 'root',
         diceKey,
         movesKey,
         startKey,
@@ -1465,17 +1467,18 @@ function renderBgControlsContent({
     selectedMoveDetails,
     turnMessage
 }) {
-    const renderStableBar = (statusText, actionsHtml = '', extraHtml = '') => `
-        <div class="bg-controls-bar is-stable">
+    const renderStableBar = (statusText, actionsHtml = '', extraHtml = '') => {
+        const hasActions = Boolean(actionsHtml && actionsHtml.trim());
+        return `
+        <div class="bg-controls-bar is-stable ${hasActions ? 'has-actions' : 'is-compact'}">
             <div class="bg-controls-status-row">
                 <div class="bg-turn-info">${bgEscapeHtml(statusText)}</div>
                 ${extraHtml}
             </div>
-            <div class="bg-controls-actions-row">
-                ${actionsHtml || '<div class="bg-controls-placeholder"></div>'}
-            </div>
+            ${hasActions ? `<div class="bg-controls-actions-row">${actionsHtml}</div>` : ''}
         </div>
     `;
+    };
 
     if (engine.status === 'finished') {
         const winText = engine.winner === myColor ? 'Вы выиграли' : `Победили ${bgGetColorLabel(engine.winner, { lower: true })}`;
@@ -1641,6 +1644,133 @@ function renderBgMenuOverlayContent(res, myColorName) {
         `;
     }
 
+    const screen = ['root', 'theme', 'gameplay', 'display'].includes(window._bgMenuScreen)
+        ? window._bgMenuScreen
+        : 'root';
+
+    const activeBoardTheme = BG_BOARD_THEMES.find(t => t.id === bgNormalizeBoardTheme(window._bgBoardTheme)) || BG_BOARD_THEMES[0];
+    const activeCheckerTheme = BG_CHECKER_THEMES.find(t => t.id === bgNormalizeCheckerTheme(window._bgCheckerTheme)) || BG_CHECKER_THEMES[0];
+    const gameplaySummary = `Автобросок: ${window._bgAutoRoll ? 'вкл' : 'выкл'} · Автоснятие: ${window._bgAutoBearOff ? 'вкл' : 'выкл'}`;
+    const displaySummary = window._bgShowPointNumbers
+        ? `Номера: вкл (от ${window._bgPointNumbering === '0' ? '0' : '1'})`
+        : 'Номера пунктов: выкл';
+
+    if (screen === 'theme') {
+        return `
+            <div class="bg-menu-content bg-settings-sheet" onclick="event.stopPropagation()">
+                <div class="bg-menu-subhead">
+                    <button type="button" class="bg-menu-back-btn" onclick="bgSetMenuScreen('root', event)" aria-label="Назад">
+                        <i class="bi bi-chevron-left"></i><span>Назад</span>
+                    </button>
+                    <div class="bg-menu-subhead-title">Оформление</div>
+                    <span class="bg-menu-subhead-spacer" aria-hidden="true"></span>
+                </div>
+
+                <div class="bg-settings-group">
+                    <div class="bg-settings-item is-stacked">
+                        <div class="bg-settings-row-title">Вид поля</div>
+                        <div class="bg-theme-grid" role="group" aria-label="Вид поля">
+                            ${BG_BOARD_THEMES.map(t => `
+                                <button type="button" class="bg-theme-card ${bgNormalizeBoardTheme(window._bgBoardTheme) === t.id ? 'is-active' : ''}" data-board-theme-option="${t.id}" onclick="bgSetBoardTheme('${t.id}')">
+                                    <span class="bg-theme-swatch" style="--swatch-frame:${t.frame};--swatch-a:${t.surface};--swatch-b:${t.accent};"></span>
+                                    <span class="bg-theme-label">${bgEscapeHtml(t.label)}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                    <div class="bg-settings-item is-last is-stacked">
+                        <div class="bg-settings-row-title">Вид шашек</div>
+                        <div class="bg-theme-grid" role="group" aria-label="Вид шашек">
+                            ${BG_CHECKER_THEMES.map(t => `
+                                <button type="button" class="bg-theme-card ${bgNormalizeCheckerTheme(window._bgCheckerTheme) === t.id ? 'is-active' : ''}" data-checker-theme-option="${t.id}" onclick="bgSetCheckerTheme('${t.id}')">
+                                    <span class="bg-theme-swatch-pair" style="--chip-a:${t.whitePreview};--chip-b:${t.blackPreview};">
+                                        <span class="bg-theme-chip is-primary"></span>
+                                        <span class="bg-theme-chip is-secondary"></span>
+                                    </span>
+                                    <span class="bg-theme-label">${bgEscapeHtml(t.label)}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-menu-actions">
+                    <button type="button" class="bg-btn bg-btn-primary w-100" onclick="bgToggleMenu()">Готово</button>
+                </div>
+            </div>
+        `;
+    }
+
+    if (screen === 'gameplay') {
+        return `
+            <div class="bg-menu-content bg-settings-sheet" onclick="event.stopPropagation()">
+                <div class="bg-menu-subhead">
+                    <button type="button" class="bg-menu-back-btn" onclick="bgSetMenuScreen('root', event)" aria-label="Назад">
+                        <i class="bi bi-chevron-left"></i><span>Назад</span>
+                    </button>
+                    <div class="bg-menu-subhead-title">Игровой процесс</div>
+                    <span class="bg-menu-subhead-spacer" aria-hidden="true"></span>
+                </div>
+
+                <div class="bg-settings-group">
+                    <label class="bg-settings-item">
+                        <div class="bg-settings-label-wrap">
+                            <div class="bg-settings-row-title">Автоматический бросок</div>
+                            <div class="bg-settings-row-subtitle">Бросать кости в начале вашего хода</div>
+                        </div>
+                        <input type="checkbox" class="bg-settings-switch" ${window._bgAutoRoll ? 'checked' : ''} onchange="bgToggleAutoRoll()">
+                    </label>
+                    <label class="bg-settings-item is-last">
+                        <div class="bg-settings-label-wrap">
+                            <div class="bg-settings-row-title">Автоматически снимать шашки</div>
+                            <div class="bg-settings-row-subtitle">Автовыброс в доме при наличии хода</div>
+                        </div>
+                        <input type="checkbox" class="bg-settings-switch" ${window._bgAutoBearOff ? 'checked' : ''} onchange="bgToggleAutoBearOff()">
+                    </label>
+                </div>
+
+                <div class="bg-menu-actions">
+                    <button type="button" class="bg-btn bg-btn-primary w-100" onclick="bgToggleMenu()">Готово</button>
+                </div>
+            </div>
+        `;
+    }
+
+    if (screen === 'display') {
+        return `
+            <div class="bg-menu-content bg-settings-sheet" onclick="event.stopPropagation()">
+                <div class="bg-menu-subhead">
+                    <button type="button" class="bg-menu-back-btn" onclick="bgSetMenuScreen('root', event)" aria-label="Назад">
+                        <i class="bi bi-chevron-left"></i><span>Назад</span>
+                    </button>
+                    <div class="bg-menu-subhead-title">Отображение</div>
+                    <span class="bg-menu-subhead-spacer" aria-hidden="true"></span>
+                </div>
+
+                <div class="bg-settings-group">
+                    <label class="bg-settings-item">
+                        <div class="bg-settings-label-wrap">
+                            <div class="bg-settings-row-title">Номера пунктов на доске</div>
+                            <div class="bg-settings-row-subtitle">Показывать подписи над и под полем</div>
+                        </div>
+                        <input type="checkbox" class="bg-settings-switch" ${window._bgShowPointNumbers ? 'checked' : ''} onchange="bgTogglePointNumbers()">
+                    </label>
+                    <div class="bg-settings-item is-last is-stacked">
+                        <div class="bg-settings-row-title">Нумерация пунктов</div>
+                        <div class="bg-segment-control" role="group" aria-label="Нумерация пунктов">
+                            <button type="button" class="bg-segment-btn ${window._bgPointNumbering === '0' ? 'is-active' : ''}" onclick="bgSetPointNumbering('0')">От 0</button>
+                            <button type="button" class="bg-segment-btn ${window._bgPointNumbering !== '0' ? 'is-active' : ''}" onclick="bgSetPointNumbering('1')">От 1</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-menu-actions">
+                    <button type="button" class="bg-btn bg-btn-primary w-100" onclick="bgToggleMenu()">Готово</button>
+                </div>
+            </div>
+        `;
+    }
+
     return `
         <div class="bg-menu-content bg-settings-sheet" onclick="event.stopPropagation()">
             <div class="bg-menu-header">
@@ -1648,95 +1778,51 @@ function renderBgMenuOverlayContent(res, myColorName) {
                 <span>Настройки нард</span>
             </div>
 
-            <div class="bg-settings-group">
-                <div class="bg-settings-section-title">
-                    <i class="bi bi-dice-5"></i><span>Игровой процесс</span>
-                </div>
-                <label class="bg-settings-item">
-                    <div class="bg-settings-label-wrap">
-                        <div class="bg-settings-row-title">Автоматический бросок</div>
-                        <div class="bg-settings-row-subtitle">Бросать кости в начале вашего хода</div>
-                    </div>
-                    <input type="checkbox" class="bg-settings-switch" ${window._bgAutoRoll ? 'checked' : ''} onchange="bgToggleAutoRoll()">
-                </label>
-                <label class="bg-settings-item is-last">
-                    <div class="bg-settings-label-wrap">
-                        <div class="bg-settings-row-title">Автоматически снимать шашки</div>
-                        <div class="bg-settings-row-subtitle">Автовыброс в доме при наличии хода</div>
-                    </div>
-                    <input type="checkbox" class="bg-settings-switch" ${window._bgAutoBearOff ? 'checked' : ''} onchange="bgToggleAutoBearOff()">
-                </label>
+            <div class="bg-settings-group bg-menu-nav-group">
+                <button type="button" class="bg-menu-nav-row" onclick="bgSetMenuScreen('theme', event)">
+                    <span class="bg-menu-nav-icon is-theme"><i class="bi bi-palette2"></i></span>
+                    <span class="bg-settings-label-wrap">
+                        <span class="bg-settings-row-title">Оформление стола</span>
+                        <span class="bg-settings-row-subtitle">${bgEscapeHtml(activeBoardTheme.label)} · ${bgEscapeHtml(activeCheckerTheme.label)}</span>
+                    </span>
+                    <i class="bi bi-chevron-right bg-menu-nav-chevron"></i>
+                </button>
+                <button type="button" class="bg-menu-nav-row" onclick="bgSetMenuScreen('gameplay', event)">
+                    <span class="bg-menu-nav-icon is-gameplay"><i class="bi bi-dice-5"></i></span>
+                    <span class="bg-settings-label-wrap">
+                        <span class="bg-settings-row-title">Игровой процесс</span>
+                        <span class="bg-settings-row-subtitle">${bgEscapeHtml(gameplaySummary)}</span>
+                    </span>
+                    <i class="bi bi-chevron-right bg-menu-nav-chevron"></i>
+                </button>
+                <button type="button" class="bg-menu-nav-row is-last" onclick="bgSetMenuScreen('display', event)">
+                    <span class="bg-menu-nav-icon is-display"><i class="bi bi-eye"></i></span>
+                    <span class="bg-settings-label-wrap">
+                        <span class="bg-settings-row-title">Отображение</span>
+                        <span class="bg-settings-row-subtitle">${bgEscapeHtml(displaySummary)}</span>
+                    </span>
+                    <i class="bi bi-chevron-right bg-menu-nav-chevron"></i>
+                </button>
             </div>
 
-            <div class="bg-settings-group">
-                <div class="bg-settings-section-title">
-                    <i class="bi bi-palette2"></i><span>Оформление стола</span>
-                </div>
-                <div class="bg-settings-item is-stacked">
-                    <div class="bg-settings-row-title">Вид поля</div>
-                    <div class="bg-theme-grid" role="group" aria-label="Вид поля">
-                        ${BG_BOARD_THEMES.map(t => `
-                            <button type="button" class="bg-theme-card ${bgNormalizeBoardTheme(window._bgBoardTheme) === t.id ? 'is-active' : ''}" data-board-theme-option="${t.id}" onclick="bgSetBoardTheme('${t.id}')">
-                                <span class="bg-theme-swatch" style="--swatch-frame:${t.frame};--swatch-a:${t.surface};--swatch-b:${t.accent};"></span>
-                                <span class="bg-theme-label">${bgEscapeHtml(t.label)}</span>
-                            </button>
-                        `).join('')}
-                    </div>
-                </div>
-                <div class="bg-settings-item is-last is-stacked">
-                    <div class="bg-settings-row-title">Вид шашек</div>
-                    <div class="bg-theme-grid" role="group" aria-label="Вид шашек">
-                        ${BG_CHECKER_THEMES.map(t => `
-                            <button type="button" class="bg-theme-card ${bgNormalizeCheckerTheme(window._bgCheckerTheme) === t.id ? 'is-active' : ''}" data-checker-theme-option="${t.id}" onclick="bgSetCheckerTheme('${t.id}')">
-                                <span class="bg-theme-swatch-pair" style="--chip-a:${t.whitePreview};--chip-b:${t.blackPreview};">
-                                    <span class="bg-theme-chip is-primary"></span>
-                                    <span class="bg-theme-chip is-secondary"></span>
-                                </span>
-                                <span class="bg-theme-label">${bgEscapeHtml(t.label)}</span>
-                            </button>
-                        `).join('')}
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-settings-group">
-                <div class="bg-settings-section-title">
-                    <i class="bi bi-eye"></i><span>Отображение</span>
-                </div>
-                <label class="bg-settings-item">
-                    <div class="bg-settings-label-wrap">
-                        <div class="bg-settings-row-title">Номера пунктов на доске</div>
-                        <div class="bg-settings-row-subtitle">Показывать подписи над и под полем</div>
-                    </div>
-                    <input type="checkbox" class="bg-settings-switch" ${window._bgShowPointNumbers ? 'checked' : ''} onchange="bgTogglePointNumbers()">
-                </label>
-                <div class="bg-settings-item is-last is-stacked">
-                    <div class="bg-settings-row-title">Нумерация пунктов</div>
-                    <div class="bg-segment-control" role="group" aria-label="Нумерация пунктов">
-                        <button type="button" class="bg-segment-btn ${window._bgPointNumbering === '0' ? 'is-active' : ''}" onclick="bgSetPointNumbering('0')">От 0</button>
-                        <button type="button" class="bg-segment-btn ${window._bgPointNumbering !== '0' ? 'is-active' : ''}" onclick="bgSetPointNumbering('1')">От 1</button>
-                    </div>
-                </div>
-            </div>
-
-            <div class="d-flex flex-column gap-2 mt-2">
-                <button class="bg-btn bg-btn-secondary w-100" onclick="bgToggleRulesModal(event)">
+            <div class="bg-menu-actions">
+                <button type="button" class="bg-btn bg-btn-secondary w-100" onclick="bgToggleRulesModal(event)">
                     <i class="bi bi-book"></i>
                     <span>Правила длинных нард</span>
                 </button>
                 ${res.is_host ? `
-                <button class="bg-btn bg-btn-secondary w-100" onclick="bgConfirmRestartGame()">
+                <button type="button" class="bg-btn bg-btn-secondary w-100" onclick="bgConfirmRestartGame()">
                     <i class="bi bi-arrow-clockwise"></i>
                     <span>Начать партию заново</span>
                 </button>
                 ` : ''}
                 ${window.backToLobby ? `
-                <button class="bg-btn bg-btn-danger-outline w-100" onclick="window.backToLobby()">
+                <button type="button" class="bg-btn bg-btn-danger-outline w-100" onclick="window.backToLobby()">
                     <i class="bi bi-box-arrow-left"></i>
                     <span>${res.is_host ? 'Вернуться в комнату' : 'Покинуть партию'}</span>
                 </button>
                 ` : ''}
-                <button class="bg-btn bg-btn-primary w-100 mt-1" onclick="bgToggleMenu()">
+                <button type="button" class="bg-btn bg-btn-primary w-100" onclick="bgToggleMenu()">
                     Продолжить игру
                 </button>
             </div>
@@ -3318,21 +3404,44 @@ function stopBackgammonDiceAnimation() {
     }
 }
 
-window.bgToggleMenu = function () {
+window.bgSetMenuScreen = function (screen, event) {
+    if (event) event.stopPropagation();
+    window._bgMenuScreen = ['root', 'theme', 'gameplay', 'display'].includes(screen) ? screen : 'root';
+    bgHaptic('selection');
+    const menu = typeof document.getElementById === 'function' ? document.getElementById('bg-game-menu') : null;
+    if (menu && window._bgLastRes) {
+        menu.innerHTML = renderBgMenuOverlayContent(window._bgLastRes, bgGetColorLabel(window._bgMyColor));
+    }
+};
+
+window.bgToggleMenu = function (forceOpen) {
     const menu = typeof document.getElementById === 'function' ? document.getElementById('bg-game-menu') : null;
     if (!menu) return;
     if (window._bgRulesOpen) {
         window._bgRulesOpen = false;
+        window._bgMenuScreen = 'root';
         menu.classList?.remove?.('active');
         if (window._bgLastRes) window.render_backgammon(window._bgLastRes, { force: true });
         return;
     }
-    menu.classList?.toggle?.('active');
+    const willOpen = typeof forceOpen === 'boolean' ? forceOpen : !menu.classList?.contains?.('active');
+    window._bgMenuScreen = 'root';
+    if (willOpen) {
+        if (window._bgLastRes) {
+            menu.innerHTML = renderBgMenuOverlayContent(window._bgLastRes, bgGetColorLabel(window._bgMyColor));
+        }
+        menu.classList?.add?.('active');
+    } else {
+        menu.classList?.remove?.('active');
+    }
 };
 
 window.bgToggleRulesModal = function (event) {
     if (event) event.stopPropagation();
     window._bgRulesOpen = !window._bgRulesOpen;
+    if (!window._bgRulesOpen) {
+        window._bgMenuScreen = 'root';
+    }
     const menu = typeof document.getElementById === 'function' ? document.getElementById('bg-game-menu') : null;
     if (menu) {
         if (window._bgRulesOpen) menu.classList?.add?.('active');
@@ -3350,8 +3459,6 @@ window.bgTogglePointNumbers = function () {
         // ignore
     }
     bgHaptic('selection');
-    const menu = typeof document.getElementById === 'function' ? document.getElementById('bg-game-menu') : null;
-    if (menu) menu.classList?.remove?.('active');
     if (window._bgLastRes) window.render_backgammon(window._bgLastRes, { force: true });
 };
 
