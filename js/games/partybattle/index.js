@@ -49,6 +49,10 @@ window.render_partybattle = function (res) {
     const viewChanged = pb_lastView !== view;
     pb_lastView = view;
 
+    if (view !== 'round_submission') {
+        window.PartyBattleUI.resetJokeInputState?.();
+    }
+
     if (view === 'lobby') {
         window.PartyBattleUI.renderLobby(gameState);
     } else if (view === 'round_intro') {

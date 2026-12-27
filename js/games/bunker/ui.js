@@ -284,7 +284,7 @@ window.renderMyCards = function (myCards, state, isMyTurn) {
 
         // Active Button Logic
         var actionBtn = '';
-        if (isRevealed && isMyTurn && action && !isUsed) {
+        if (isRevealed && isMyTurn && state.phase === 'round' && state.turn_phase === 'discussion' && action && !isUsed) {
             actionBtn = `
                 <button class="btn btn-sm btn-outline-primary w-100 rounded-pill mt-2" onclick="event.stopPropagation(); window.triggerAbility('${key}', '${action}')">
                     ${window.getAbilityLabel(action)}
@@ -885,11 +885,15 @@ window.renderTieReveal = function (wrapper, state, res) {
     `;
 
     if (isCandidate) {
+        var hasRevealedInTie = Array.isArray(state.tie_revealed_players)
+            && state.tie_revealed_players.map(String).includes(myId);
         // Find which cards are NOT revealed yet among Facts/Luggage
-        var pCards = state.players_cards[myId];
+        var pCards = (state.players_cards && state.players_cards[myId]) || {};
         var options = ['facts', 'luggage'].filter(k => pCards[k] && !pCards[k].revealed);
 
-        if (options.length === 0) {
+        if (hasRevealedInTie) {
+            html += `<div class="pulse fw-bold">Карта раскрыта. Ожидаем остальных...</div>`;
+        } else if (options.length === 0) {
             html += `<div class="pulse fw-bold">Все карты раскрыты. Ожидаем остальных...</div>`;
         } else {
             html += `<div class="d-grid gap-3">`;

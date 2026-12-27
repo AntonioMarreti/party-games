@@ -366,7 +366,7 @@ function handleGameAction($pdo, $room, $user, $postData)
         $scenario = $data['catastrophes'][array_rand($data['catastrophes'])];
 
         // === AI GENERATION ===
-        if (!empty($postData['ai_mode'])) {
+        if (filter_var($postData['ai_mode'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             require_once __DIR__ . '/../lib/GigaChat.php';
             try {
                 $gc = GigaChat::getInstance();
@@ -422,9 +422,10 @@ function handleGameAction($pdo, $room, $user, $postData)
 
         $state['catastrophe'] = $scenario;
         $allPlayersCount = count($allIds);
-        $calcPlaces = ceil($allPlayersCount * ($scenario['survival_rate'] ?? 0.5));
-        // Trust the catastrophe survival rate, but ensure at least 1 person survives
-        $state['bunker_places'] = max(1, $calcPlaces);
+        $calcPlaces = (int) ceil($allPlayersCount * ($scenario['survival_rate'] ?? 0.5));
+        $maxPlaces = max(1, $allPlayersCount - 1);
+        // Trust the catastrophe survival rate, clamped to [1, max(1, players - 1)]
+        $state['bunker_places'] = min($maxPlaces, max(1, $calcPlaces));
         $state['game_mode'] = $postData['mode'] ?? 'normal';
 
         // 1. Prepare Bunker Features & Events (Study Phase)
@@ -984,9 +985,27 @@ function handleGameAction($pdo, $room, $user, $postData)
             $healed = false;
 
             if (isset($targetCards['health'])) {
-                $badTags = ['sick', 'virus', 'infection', 'asthma', 'cancer', 'hiv', 'diabetes'];
-                $newTags = array_diff($targetCards['health']['tags'], $badTags);
-                if (count($newTags) !== count($targetCards['health']['tags'])) {
+                $badTags = [
+                    'sick',
+                    'virus',
+                    'contagious',
+                    'infection',
+                    'asthma',
+                    'allergy',
+                    'cancer',
+                    'hiv',
+                    'diabetes',
+                    'infertile',
+                    'alcoholic',
+                    'addiction',
+                    'mental',
+                    'crazy',
+                    'blind_partial',
+                    'deaf',
+                ];
+                $currentTags = $targetCards['health']['tags'] ?? [];
+                $newTags = array_diff($currentTags, $badTags);
+                if (count($newTags) !== count($currentTags)) {
                     $targetCards['health']['tags'] = array_values($newTags);
                     $targetCards['health']['text'] .= ' (Вылечен)';
                     $healed = true;

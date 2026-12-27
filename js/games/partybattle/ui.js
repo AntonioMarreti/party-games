@@ -4,6 +4,12 @@ const pb_MAX_PLAYERS = 8;
 const pb_MIN_PLAYERS = 3;
 
 window.pbConfirmLeaveGame = function() {
+    const isHost = Boolean(window.APP_STATE?.room?.is_host || window.isHost === true);
+    if (!isHost && typeof window.leaveRoom === 'function') {
+        window.leaveRoom();
+        return;
+    }
+
     if (document.querySelector('.custom-modal-overlay.active h4')?.innerText === 'Покинуть игру?') {
         return;
     }
@@ -36,6 +42,55 @@ window.PartyBattleUI = {
     _viewportSyncBound: false,
     _lastRenderedView: null,
     _memeSearchState: { isOpen: false, query: '', results: null, hasFocus: false, requestToken: 0, isLoading: false, error: false },
+    _jokeInputState: { key: null, value: '', selectionStart: null, selectionEnd: null, hasFocus: false },
+
+    resetJokeInputState: function () {
+        this._jokeInputState = { key: null, value: '', selectionStart: null, selectionEnd: null, hasFocus: false };
+    },
+
+    captureJokeInputState: function (roundKey) {
+        const input = document.getElementById('pb-joke-input');
+        if (input && this._jokeInputState.key === roundKey) {
+            this._jokeInputState = {
+                key: roundKey,
+                value: input.value,
+                selectionStart: typeof input.selectionStart === 'number' ? input.selectionStart : null,
+                selectionEnd: typeof input.selectionEnd === 'number' ? input.selectionEnd : null,
+                hasFocus: document.activeElement === input
+            };
+        } else if (this._jokeInputState.key !== roundKey) {
+            this._jokeInputState = { key: roundKey, value: '', selectionStart: null, selectionEnd: null, hasFocus: false };
+        }
+    },
+
+    restoreJokeInputState: function (roundKey) {
+        const input = document.getElementById('pb-joke-input');
+        if (!input) return;
+
+        if (this._jokeInputState.key === roundKey) {
+            input.value = this._jokeInputState.value || '';
+            if (this._jokeInputState.hasFocus) {
+                try {
+                    input.focus({ preventScroll: true });
+                } catch (_) {
+                    input.focus();
+                }
+                const maxLen = input.value.length;
+                const start = typeof this._jokeInputState.selectionStart === 'number'
+                    ? Math.min(this._jokeInputState.selectionStart, maxLen)
+                    : maxLen;
+                const end = typeof this._jokeInputState.selectionEnd === 'number'
+                    ? Math.min(this._jokeInputState.selectionEnd, maxLen)
+                    : start;
+                try {
+                    input.setSelectionRange(start, end);
+                } catch (_) {
+                    // Ignore selection range errors on unsupported inputs
+                }
+            }
+        }
+        window.PartyBattleModes?.updateJokeCounter?.(input);
+    },
 
     ensureViewportSync: function () {
         if (this._viewportSyncBound) {
@@ -272,7 +327,7 @@ window.PartyBattleUI = {
                         ${selectedModes.length === 0 ? 'Выберите режимы' : 'Начать игру'}
                     </button>
                 ` : `
-                    <button class="btn w-100 fw-bold border-0 rounded-4" style="background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.7); font-size: 0.88rem; min-height: 44px;" onclick="window.sendGameAction('back_to_lobby')">
+                    <button class="btn w-100 fw-bold border-0 rounded-4" style="background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.7); font-size: 0.88rem; min-height: 44px;" onclick="window.leaveRoom ? window.leaveRoom() : window.sendGameAction('back_to_lobby')">
                         <i class="bi bi-box-arrow-right me-1"></i> ПОКИНУТЬ ИГРУ
                     </button>
                 `}
@@ -617,6 +672,16 @@ window.PartyBattleUI = {
             && (gameState.roundFamily === 'creative_vote' || gameState.roundFamily === 'bluff');
         const usesMemePicker = gameState.activeMode === 'meme';
         const hasBottomPrimary = !hasSubmitted && (usesTextComposer || usesMemePicker);
+        const submissionRoundKey = [
+            gameState.currentRound ?? gameState.roundNumber ?? gameState.round?.number ?? '',
+            gameState.activeMode ?? '',
+            situation
+        ].join('|');
+        if (usesTextComposer && !hasSubmitted) {
+            this.captureJokeInputState(submissionRoundKey);
+        } else {
+            this.resetJokeInputState();
+        }
         if (usesMemePicker) {
             this.syncMemeSelection(gameState);
         }
@@ -683,6 +748,10 @@ window.PartyBattleUI = {
         `;
         gameArea.innerHTML = html;
         this.afterRender('round_submission');
+
+        if (usesTextComposer && !hasSubmitted) {
+            this.restoreJokeInputState(submissionRoundKey);
+        }
 
         if (usesMemePicker && this._memeSearchState.isOpen) {
             const newSearchDiv = document.getElementById('manual-search-div');
@@ -1174,7 +1243,7 @@ window.PartyBattleUI = {
                             </button>
                             `}
                         ` : ''}
-                        <button class="btn btn-link w-100 py-2 rounded-4 fw-bold text-decoration-none text-light opacity-50 pb-secondary-action" style="font-size:0.9rem;" onclick="window.sendGameAction('back_to_lobby')">
+                        <button class="btn btn-link w-100 py-2 rounded-4 fw-bold text-decoration-none text-light opacity-50 pb-secondary-action" style="font-size:0.9rem;" onclick="window.leaveRoom ? window.leaveRoom() : window.sendGameAction('back_to_lobby')">
                             В лобби
                         </button>
                     `}
@@ -1526,7 +1595,10 @@ if (window.GameSummaryProvider) {
             }
         },
         'return-to-room': function () {
-            if (typeof window.sendGameAction === 'function') {
+            const isHost = Boolean(window.APP_STATE?.room?.is_host || window.isHost === true);
+            if (!isHost && typeof window.leaveRoom === 'function') {
+                window.leaveRoom();
+            } else if (typeof window.sendGameAction === 'function') {
                 window.sendGameAction('back_to_lobby');
             }
         },

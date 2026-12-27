@@ -222,7 +222,7 @@ function handleGameAction($pdo, $room, $user, $postData)
         $rounds = max(1, min(20, (int) ($postData['rounds'] ?? 5)));
         $modes = pb_normalizeModes($postData['mode'] ?? ['meme']);
         $theme = $postData['theme'] ?? 'base';
-        $aiMode = !empty($postData['ai_mode']);
+        $aiMode = filter_var($postData['ai_mode'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $customTopic = $postData['custom_topic'] ?? '';
         $recentCards = pb_normalizeRecentCards($state['recent_cards'] ?? []);
 
@@ -532,8 +532,9 @@ function handleGameAction($pdo, $room, $user, $postData)
             $persistedState = pb_buildPersistentLobbyState($state);
             $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = ? WHERE id = ?")
                 ->execute([json_encode($persistedState), $room['id']]);
+            return ['status' => 'ok', 'redirect' => 'lobby'];
         }
-        return ['status' => 'ok', 'redirect' => 'lobby'];
+        return ['status' => 'ok', 'action' => 'leave_room'];
     }
 
     return ['status' => 'ok'];

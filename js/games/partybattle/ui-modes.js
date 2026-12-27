@@ -52,21 +52,18 @@ window.PartyBattleModes = {
                         <div class="small text-muted opacity-50" style="font-size: 0.78rem;"><span id="pb-joke-count">0</span>/150</div>
                     </div>
                     <textarea id="pb-joke-input" class="form-control rounded-4 p-2 pb-input-shell" rows="3" placeholder="${placeholderText}" maxlength="150"
+                        oninput="window.PartyBattleModes?.updateJokeCounter?.(this)"
                         style="font-size: 0.92rem; line-height:1.24; resize: none; min-height: 88px; box-shadow: none;"></textarea>
                 </div>
             </div>
-            <script>
-                (function() {
-                    const input = document.getElementById('pb-joke-input');
-                    const count = document.getElementById('pb-joke-count');
-                    if (!input) return;
-
-                    input.addEventListener('input', function(e) {
-                        if (count) count.innerText = e.target.value.length;
-                    });
-                })();
-            </script>
         `;
+    },
+
+    updateJokeCounter: function (inputEl) {
+        const input = inputEl || document.getElementById('pb-joke-input');
+        const count = document.getElementById('pb-joke-count');
+        if (!input || !count) return;
+        count.textContent = String(input.value.length);
     },
 
     renderJokeVoting: function (entries, hasVoted, myId) {

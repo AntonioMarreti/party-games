@@ -591,19 +591,6 @@ window.finishIntro = function () {
 };
 
 window.startBunkerGame = function () {
-    // Collect settings...
-    window.sendGameAction('init_bunker', { mode: 'normal' }); // Actually this is called via startGame? No, init_bunker handled in handleGameAction
-    // Wait, action_start_game just sets state? No, action_start_game in game.php calls getInitialState
-    // which calls init_bunker logic? No.
-    // Bunker structure:
-    // 1. Lobby -> Call 'start_game' API -> game.php calls startGame -> sets state.
-    // 2. Bunker.php getInitialState just returns basic structure.
-    // 3. Client sees basic structure and renders Setup Screen (renderSetupScreen).
-    // 4. Host clicks "Start" -> calls init_bunker (handleGameAction) -> Generates cards -> sets phase='intro'.
-    // 5. Client sees Intro (renderIntro).
-    // 6. Host clicks "Begin" -> calls finish_intro -> sets phase='round'.
-
-    // So window.startBunkerGame should call 'init_bunker'.
     var hardcore = document.getElementById('modeHardcore')?.checked;
     var aiMode = document.getElementById('modeAI')?.checked;
 
