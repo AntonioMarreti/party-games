@@ -217,6 +217,169 @@ function synchronizeGameStateOnPlayerLeave($pdo, $roomId, $userId, &$roomSnapsho
             'active_pair' => $state['active_pair'] ?? null,
             'remaining_players' => $remainingPlayersCount,
         ], 'Spyfall active pair adjusted after participant left');
+    } elseif (in_array($gameType, ['tictactoe', 'tictactoe_ultimate', 'blokus', 'backgammon_game'], true)) {
+        $isFinished = ($state['status'] ?? '') === 'finished'
+            || ($state['phase'] ?? '') === 'finished'
+            || !empty($state['winner'])
+            || !empty($state['game_over']);
+        if ($isFinished) {
+            return;
+        }
+
+        $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = NULL WHERE id = ?")
+            ->execute([$roomId]);
+        $roomSnapshot['game_type'] = 'lobby';
+        $roomSnapshot['status'] = 'waiting';
+        $roomSnapshot['game_state'] = null;
+
+        logRoomLifecycle('fixed_roster_match_aborted', [
+            'room_id' => $roomId,
+            'game_type' => $gameType,
+            'actor_user_id' => $userId,
+            'reason' => 'participant_left',
+            'remaining_players' => $remainingPlayersCount,
+        ], 'Fixed-roster match aborted after participant left');
+    } elseif ($gameType === 'bunker') {
+        if (($state['phase'] ?? '') === 'outro') {
+            return;
+        }
+
+        $uStr = (string) $userId;
+        unset($state['players_cards'][$uStr]);
+        unset($state['votes'][$uStr]);
+        unset($state['vote_query_result'][$uStr]);
+
+        $cleanVotes = [];
+        foreach (($state['votes'] ?? []) as $voterId => $targetId) {
+            if ((string) $voterId === $uStr || (string) $targetId === $uStr) {
+                continue;
+            }
+            $cleanVotes[(string) $voterId] = (string) $targetId;
+        }
+        $state['votes'] = $cleanVotes;
+
+        $oldQueue = array_values(array_map('strval', $state['turn_queue'] ?? []));
+        $oldIdx = array_search($uStr, $oldQueue, true);
+        $newQueue = array_values(array_filter($oldQueue, static fn($uid) => $uid !== $uStr));
+        $state['turn_queue'] = $newQueue;
+
+        $state['tie_candidates'] = array_values(array_filter(
+            array_map('strval', $state['tie_candidates'] ?? []),
+            static fn($uid) => $uid !== $uStr
+        ));
+        $state['tie_revealed_players'] = array_values(array_filter(
+            array_map('strval', $state['tie_revealed_players'] ?? []),
+            static fn($uid) => $uid !== $uStr
+        ));
+        $state['tie_revealed_count'] = count($state['tie_revealed_players']);
+
+        $kicked = array_map('strval', $state['kicked_players'] ?? []);
+        $aliveFromCards = array_values(array_diff(
+            array_map('strval', array_keys($state['players_cards'] ?? [])),
+            $kicked
+        ));
+
+        if ($remainingPlayersCount < 2 || count($aliveFromCards) < 2) {
+            $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = NULL WHERE id = ?")
+                ->execute([$roomId]);
+            $roomSnapshot['game_type'] = 'lobby';
+            $roomSnapshot['status'] = 'waiting';
+            $roomSnapshot['game_state'] = null;
+
+            logRoomLifecycle('bunker_match_aborted', [
+                'room_id' => $roomId,
+                'actor_user_id' => $userId,
+                'reason' => 'insufficient_players',
+                'remaining_players' => $remainingPlayersCount,
+            ], 'Bunker match aborted after participant left');
+            return;
+        }
+
+        if (($state['phase'] ?? '') === 'round' && (string) ($state['current_player_id'] ?? '') === $uStr) {
+            if ($oldIdx !== false && isset($newQueue[$oldIdx])) {
+                $state['active_player_index'] = $oldIdx;
+                $state['current_player_id'] = $newQueue[$oldIdx];
+                $state['turn_phase'] = 'reveal';
+                $state['timer_start'] = time();
+            } else {
+                $state['phase'] = 'voting';
+                $state['votes'] = [];
+                $state['current_player_id'] = null;
+                $state['timer_start'] = time();
+            }
+        } elseif (in_array($state['phase'] ?? '', ['tie_reveal', 'tie_voting'], true) && count($state['tie_candidates']) < 2) {
+            $state['phase'] = 'voting';
+            $state['votes'] = [];
+            $state['tie_candidates'] = [];
+            $state['tie_revealed_players'] = [];
+            $state['tie_revealed_count'] = 0;
+            $state['current_player_id'] = null;
+            $state['timer_start'] = time();
+        }
+
+        $encoded = json_encode($state, JSON_UNESCAPED_UNICODE);
+        $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")->execute([$encoded, $roomId]);
+        $roomSnapshot['game_state'] = $encoded;
+
+        logRoomLifecycle('bunker_roster_adjusted', [
+            'room_id' => $roomId,
+            'actor_user_id' => $userId,
+            'phase' => $state['phase'] ?? null,
+            'current_player_id' => $state['current_player_id'] ?? null,
+            'remaining_players' => $remainingPlayersCount,
+        ], 'Bunker state adjusted after participant left');
+    } elseif ($gameType === 'wordclash_party') {
+        if (($state['phase'] ?? '') === 'game_over' || !empty($state['game_over'])) {
+            return;
+        }
+
+        $uStr = (string) $userId;
+        $players = array_values(array_filter(
+            array_map('strval', $state['players'] ?? []),
+            static fn($uid) => $uid !== $uStr
+        ));
+        unset($state['guesses'][$uStr], $state['guessed'][$uStr]);
+        $state['players'] = $players;
+
+        if ($remainingPlayersCount < 2 || count($players) < 2) {
+            $pdo->prepare("UPDATE rooms SET game_type = 'lobby', status = 'waiting', game_state = NULL WHERE id = ?")
+                ->execute([$roomId]);
+            $roomSnapshot['game_type'] = 'lobby';
+            $roomSnapshot['status'] = 'waiting';
+            $roomSnapshot['game_state'] = null;
+
+            logRoomLifecycle('wordclash_party_match_aborted', [
+                'room_id' => $roomId,
+                'actor_user_id' => $userId,
+                'reason' => 'insufficient_players',
+                'remaining_players' => $remainingPlayersCount,
+            ], 'Wordclash Party match aborted after participant left');
+            return;
+        }
+
+        if ((string) ($state['leader_id'] ?? '') === $uStr) {
+            $state['leader_id'] = $players[0];
+            if (in_array($state['phase'] ?? '', ['leader_choose', 'playing'], true)) {
+                $state['phase'] = 'leader_choose';
+                $state['secret_word'] = '';
+                $state['guesses'] = [];
+                $state['guessed'] = [];
+                $state['round_results'] = [];
+                $state['round_started_at'] = null;
+            }
+        }
+
+        $encoded = json_encode($state, JSON_UNESCAPED_UNICODE);
+        $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")->execute([$encoded, $roomId]);
+        $roomSnapshot['game_state'] = $encoded;
+
+        logRoomLifecycle('wordclash_party_roster_adjusted', [
+            'room_id' => $roomId,
+            'actor_user_id' => $userId,
+            'leader_id' => $state['leader_id'] ?? null,
+            'phase' => $state['phase'] ?? null,
+            'remaining_players' => $remainingPlayersCount,
+        ], 'Wordclash Party state adjusted after participant left');
     }
 }
 

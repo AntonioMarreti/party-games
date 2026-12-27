@@ -545,6 +545,16 @@ async function loadLocalRooms() {
             </div>`;
         });
         container.innerHTML = html;
+    } else {
+        const message = roomSafeHtml(res?.message || 'Не удалось найти игры рядом');
+        container.innerHTML = `
+            <div class="text-center py-4 rounded-4 shadow-sm position-relative" style="background: var(--bg-glass); backdrop-filter: blur(10px); border: 1px solid var(--border-glass);">
+                 <div class="mb-2 text-danger opacity-75"><i class="bi bi-wifi-off" style="font-size: 36px;"></i></div>
+                 <div class="fw-bold" style="color: var(--text-main)">Поиск недоступен</div>
+                 <div class="text-muted small mb-3">${message}</div>
+                 <button class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="loadPublicRooms()">Показать всё</button>
+            </div>
+        `;
     }
 }
 
@@ -858,7 +868,14 @@ async function createScheduledGame() {
     const editId = document.getElementById('scheduled-game-edit-id')?.value || '';
     const gameType = document.getElementById('scheduled-game-type')?.value || window.selectedGameId || '';
     const title = document.getElementById('scheduled-game-title')?.value || '';
-    const startsAt = document.getElementById('scheduled-game-starts')?.value || '';
+    const startsAtRaw = document.getElementById('scheduled-game-starts')?.value || '';
+    let startsAt = startsAtRaw;
+    if (startsAtRaw) {
+        const parsedStart = new Date(startsAtRaw);
+        if (!Number.isNaN(parsedStart.getTime())) {
+            startsAt = parsedStart.toISOString();
+        }
+    }
     const minPlayers = document.getElementById('scheduled-game-min-players')?.value || 2;
     const maxPlayers = document.getElementById('scheduled-game-max-players')?.value || 8;
     const description = document.getElementById('scheduled-game-description')?.value || '';

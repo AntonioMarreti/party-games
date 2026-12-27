@@ -16,6 +16,9 @@ function action_create_room($pdo, $user, $data)
     try {
         $pdo->beginTransaction();
 
+        $userLockStmt = $pdo->prepare("SELECT id FROM users WHERE id = ? FOR UPDATE");
+        $userLockStmt->execute([$user['id']]);
+
         $existingStmt = $pdo->prepare("
             SELECT r.*, rp.is_host
             FROM room_players rp
@@ -192,6 +195,11 @@ function lockRoomForRosterMutation($pdo, $userId)
     return $stmt->fetch();
 }
 
+function isRoomRosterFrozen($room)
+{
+    return ($room['status'] ?? '') === 'playing';
+}
+
 function isDurakRosterFrozen($room)
 {
     return ($room['game_type'] ?? '') === 'durak'
@@ -213,9 +221,9 @@ function action_kick_player($pdo, $user, $data)
             $pdo->rollBack();
             sendError('Not host');
         }
-        if (isDurakRosterFrozen($room)) {
+        if (isRoomRosterFrozen($room)) {
             $pdo->rollBack();
-            sendError('Durak roster is frozen while the match is active');
+            sendError('Нельзя менять состав комнаты во время активной игры');
         }
 
         $targetId = (int) ($data['target_id'] ?? 0);
@@ -269,9 +277,9 @@ function action_add_bot($pdo, $user, $data)
             $pdo->rollBack();
             sendError('Not host');
         }
-        if (isDurakRosterFrozen($room)) {
+        if (isRoomRosterFrozen($room)) {
             $pdo->rollBack();
-            sendError('Durak roster is frozen while the match is active');
+            sendError('Нельзя менять состав комнаты во время активной игры');
         }
 
         // Check limit
@@ -353,9 +361,9 @@ function action_remove_bot($pdo, $user, $data)
             $pdo->rollBack();
             sendError('Not host');
         }
-        if (isDurakRosterFrozen($room)) {
+        if (isRoomRosterFrozen($room)) {
             $pdo->rollBack();
-            sendError('Durak roster is frozen while the match is active');
+            sendError('Нельзя менять состав комнаты во время активной игры');
         }
 
         $targetId = $data['target_id'] ?? 0;

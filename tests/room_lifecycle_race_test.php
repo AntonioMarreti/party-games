@@ -3,7 +3,7 @@
 require_once __DIR__ . '/../server/lib/TelegramLogger.php';
 require_once __DIR__ . '/../server/lib/room_lifecycle.php';
 
-class LifecycleRaceTestError extends RuntimeException
+class LifecycleRaceTestError extends Error
 {
 }
 
@@ -458,18 +458,15 @@ $roomPlayers = [
 ];
 $pdo = new LifecycleRacePdo($rooms, $roomPlayers, $users);
 
-ob_start();
-action_kick_player($pdo, ['id' => 101], ['target_id' => 102]);
-$out = ob_get_clean();
-
-$stateAfter = json_decode($pdo->rooms[1]['game_state'], true);
-raceAssert($stateAfter['turnOrder'] === [101, 103], 'Turn order should be [101, 103]');
-raceAssert($stateAfter['turnOrder'][$stateAfter['currentTurnIndex']] === 103, 'Turn should advance to 103');
-
-// Verify kicked player cannot act
-$kickedRoom = getRoom(102);
-raceAssert(!$kickedRoom, 'Kicked player has no room');
-echo "    -> PASS: Host kicked 102, state updated to 103, kicked player has no room\n";
+$kickBlocked = false;
+try {
+    action_kick_player($pdo, ['id' => 101], ['target_id' => 102]);
+} catch (LifecycleRaceTestError $e) {
+    $kickBlocked = str_contains($e->getMessage(), 'активной игры');
+}
+raceAssert($kickBlocked, 'action_kick_player must be rejected while status === playing');
+raceAssert(getRoom(102) !== false, 'Player 102 must remain in room when kick is rejected');
+echo "    -> PASS: Host kick blocked during active game\n";
 
 // -------------------------------------------------------------
 // Test 5: Spyfall - Spy leaves active game
@@ -786,9 +783,9 @@ $rooms = [
         'id' => 1,
         'room_code' => 'ROOMA',
         'host_user_id' => 101,
-        'status' => 'playing',
-        'game_type' => 'minesweeper_br',
-        'game_state' => json_encode(['status' => 'playing', 'turnOrder' => [101, 102], 'currentTurnIndex' => 1]),
+        'status' => 'waiting',
+        'game_type' => 'lobby',
+        'game_state' => null,
     ],
     2 => [
         'id' => 2,
@@ -822,9 +819,6 @@ $out = ob_get_clean();
 // User 102 must be removed from Room A
 $p102InA = array_values(array_filter($pdo->roomPlayers, fn($rp) => (int) $rp['room_id'] === 1 && (int) $rp['user_id'] === 102));
 raceAssert(count($p102InA) === 0, 'User 102 must be removed from room A');
-$stateAAfter = json_decode($pdo->rooms[1]['game_state'], true);
-raceAssert($stateAAfter['turnOrder'] === [101], 'Room A turnOrder must be [101]');
-raceAssert($stateAAfter['currentTurnIndex'] === 0, 'Room A turnIndex must point to 101');
 
 // User 102 must STILL be in Room B, and Room B must be completely unaffected
 $p102InB = array_values(array_filter($pdo->roomPlayers, fn($rp) => (int) $rp['room_id'] === 2 && (int) $rp['user_id'] === 102));

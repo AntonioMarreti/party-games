@@ -165,13 +165,51 @@ function isBunkerGameScreenActive() {
 }
 
 function bunkerCurrentBotNeedsTick(state, res) {
-    if (!state || state.phase !== 'round' || state.turn_phase !== 'reveal') return false;
-    var currentPlayerId = String(state.current_player_id || '');
-    if (!currentPlayerId) return false;
+    if (!state) return false;
     var players = res?.players || res?.room?.players || [];
-    return players.some(function (player) {
-        return String(player?.id || player?.user_id || '') === currentPlayerId && Number(player?.is_bot || 0) === 1;
+    if (!Array.isArray(players) || players.length === 0) return false;
+
+    var kicked = new Set((state.kicked_players || []).map(String));
+    var aliveBots = players.filter(function (player) {
+        var pid = String(player?.id || player?.user_id || '');
+        return pid !== '' && Number(player?.is_bot || 0) === 1 && !kicked.has(pid);
     });
+    if (aliveBots.length === 0) return false;
+
+    if (state.phase === 'round' && (state.turn_phase === 'reveal' || state.turn_phase === 'discussion')) {
+        var currentPlayerId = String(state.current_player_id || '');
+        if (!currentPlayerId) return false;
+        return aliveBots.some(function (player) {
+            return String(player?.id || player?.user_id || '') === currentPlayerId;
+        });
+    }
+
+    if (state.phase === 'vote_query') {
+        var answers = state.vote_query_result || {};
+        return aliveBots.some(function (player) {
+            var pid = String(player?.id || player?.user_id || '');
+            return !Object.prototype.hasOwnProperty.call(answers, pid);
+        });
+    }
+
+    if (state.phase === 'voting' || state.phase === 'tie_voting') {
+        var votes = state.votes || {};
+        return aliveBots.some(function (player) {
+            var pid = String(player?.id || player?.user_id || '');
+            return !Object.prototype.hasOwnProperty.call(votes, pid);
+        });
+    }
+
+    if (state.phase === 'tie_reveal') {
+        var candidates = new Set((state.tie_candidates || []).map(String));
+        var revealed = new Set((state.tie_revealed_players || []).map(String));
+        return aliveBots.some(function (player) {
+            var pid = String(player?.id || player?.user_id || '');
+            return candidates.has(pid) && !revealed.has(pid);
+        });
+    }
+
+    return false;
 }
 
 function canRunBunkerTick(snapshot = bunkerTickSnapshot) {

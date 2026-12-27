@@ -46,7 +46,13 @@ function scheduled_parse_datetime($value)
         throw new RuntimeException('Укажите время старта');
     }
 
-    $timestamp = strtotime($raw);
+    try {
+        $dt = new DateTimeImmutable($raw, new DateTimeZone(date_default_timezone_get()));
+        $timestamp = $dt->getTimestamp();
+    } catch (Throwable $e) {
+        $timestamp = false;
+    }
+
     if ($timestamp === false) {
         throw new RuntimeException('Некорректное время старта');
     }
@@ -61,6 +67,37 @@ function scheduled_parse_datetime($value)
     }
 
     return date('Y-m-d H:i:s', $timestamp);
+}
+
+function scheduled_format_starts_at_iso($value)
+{
+    $raw = trim((string) ($value ?? ''));
+    if ($raw === '') {
+        return $raw;
+    }
+
+    try {
+        $dt = new DateTimeImmutable($raw, new DateTimeZone(date_default_timezone_get()));
+        return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    } catch (Throwable $e) {
+        return $raw;
+    }
+}
+
+function scheduled_normalize_games_timestamps($games)
+{
+    if (!is_array($games)) {
+        return [];
+    }
+
+    foreach ($games as &$game) {
+        if (is_array($game) && !empty($game['starts_at'])) {
+            $game['starts_at'] = scheduled_format_starts_at_iso($game['starts_at']);
+        }
+    }
+    unset($game);
+
+    return $games;
 }
 
 function scheduled_cleanup_expired($pdo)
@@ -484,7 +521,10 @@ function action_get_scheduled_games($pdo, $user, $data)
         $params = [$user['id']];
         if ($targetId > 0) $params[] = $targetId;
         $stmt->execute($params);
-        scheduled_send_ok(['games' => $stmt->fetchAll(), 'subscriptions_available' => false]);
+        scheduled_send_ok([
+            'games' => scheduled_normalize_games_timestamps($stmt->fetchAll()),
+            'subscriptions_available' => false,
+        ]);
     }
 
     $stmt = $pdo->prepare("
@@ -526,7 +566,7 @@ function action_get_scheduled_games($pdo, $user, $data)
     $params = [$user['id'], $user['id']];
     if ($targetId > 0) $params[] = $targetId;
     $stmt->execute($params);
-    scheduled_send_ok(['games' => $stmt->fetchAll()]);
+    scheduled_send_ok(['games' => scheduled_normalize_games_timestamps($stmt->fetchAll())]);
 }
 
 function action_reschedule_scheduled_game($pdo, $user, $data)
@@ -545,8 +585,9 @@ function action_reschedule_scheduled_game($pdo, $user, $data)
         }
 
         $startsAt = scheduled_parse_datetime($data['starts_at'] ?? '');
+        $didReschedule = ($startsAt !== $game['starts_at']);
 
-        if ($startsAt !== $game['starts_at']) {
+        if ($didReschedule) {
             $stmt = $pdo->prepare("
                 UPDATE scheduled_games
                 SET starts_at = ?
@@ -563,13 +604,16 @@ function action_reschedule_scheduled_game($pdo, $user, $data)
             if (scheduled_table_exists($pdo, 'scheduled_game_subscriptions')) {
                 $pdo->prepare("UPDATE scheduled_game_subscriptions SET reminder_sent_at = NULL WHERE scheduled_game_id = ?")->execute([(int)$game['id']]);
             }
+        }
 
+        $pdo->commit();
+
+        if ($didReschedule) {
             $title = htmlspecialchars(trim((string)($game['title'] ?? '')) ?: 'Открытая игра', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $timeFormatted = date('d.m.Y H:i', strtotime($startsAt));
             scheduled_notify_subscribers($pdo, (int)$game['id'], "Время игры «{$title}» изменилось. Новый старт: {$timeFormatted}.", "Открыть игру", scheduled_deep_link_url((int)$game['id']), "Время игры изменилось");
         }
 
-        $pdo->commit();
         scheduled_log_event('reschedule_scheduled_game', [
             'scheduled_game_id' => (int) $game['id'],
             'host_user_id' => (int) ($user['id'] ?? 0),
@@ -908,7 +952,16 @@ function action_send_scheduled_game_manual_reminder($pdo, $user, $data)
             throw new RuntimeException('У записавшихся игроков нет доступного Telegram-контакта');
         }
 
-        // Keep the game row locked until delivery is known to serialize manual sends.
+        // Reserve the cooldown slot inside the transaction, then release DB locks before external Telegram I/O.
+        $insertReminderStmt = $pdo->prepare("
+            INSERT INTO scheduled_game_manual_reminders
+                (scheduled_game_id, actor_user_id, sent_count)
+            VALUES (?, ?, 0)
+        ");
+        $insertReminderStmt->execute([(int) $game['id'], (int) $user['id']]);
+        $manualReminderId = (int) $pdo->lastInsertId();
+        $pdo->commit();
+
         $message = scheduled_manual_reminder_message($game);
         $buttonUrl = scheduled_deep_link_url((int) $game['id']);
         $sentCount = 0;
@@ -934,17 +987,13 @@ function action_send_scheduled_game_manual_reminder($pdo, $user, $data)
         }
 
         if ($sentCount === 0) {
+            $pdo->prepare("DELETE FROM scheduled_game_manual_reminders WHERE id = ?")
+                ->execute([$manualReminderId]);
             throw new RuntimeException('Не удалось отправить напоминание. Попробуйте ещё раз.');
         }
 
-        $insertReminderStmt = $pdo->prepare("
-            INSERT INTO scheduled_game_manual_reminders
-                (scheduled_game_id, actor_user_id, sent_count)
-            VALUES (?, ?, ?)
-        ");
-        $insertReminderStmt->execute([(int) $game['id'], (int) $user['id'], $sentCount]);
-        $manualReminderId = (int) $pdo->lastInsertId();
-        $pdo->commit();
+        $pdo->prepare("UPDATE scheduled_game_manual_reminders SET sent_count = ? WHERE id = ?")
+            ->execute([$sentCount, $manualReminderId]);
 
         scheduled_log_event('manual_reminder_sent', [
             'scheduled_game_id' => (int) $game['id'],

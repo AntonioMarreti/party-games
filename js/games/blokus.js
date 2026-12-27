@@ -400,10 +400,10 @@ async function checkBotTurn() {
                 const bot = new BlokusBot(blokusState.serverState, currentColor, activePlayer.bot_difficulty || 'medium');
                 const bestMove = bot.findBestMove();
 
+                let res;
                 if (bestMove) {
-
                     // Send to Server
-                    await apiRequest({
+                    res = await apiRequest({
                         action: 'game_action',
                         game_action: 'place_piece',
                         piece_id: bestMove.pieceId,
@@ -412,11 +412,16 @@ async function checkBotTurn() {
                         y: bestMove.y
                     });
                 } else {
-
-                    await apiRequest({
+                    res = await apiRequest({
                         action: 'game_action',
                         game_action: 'pass_turn'
                     });
+                }
+
+                if (res?.status !== 'ok') {
+                    console.warn("[Bot] Move rejected:", res?.message || res);
+                    blokusState.lastBotTurnIndex = -1;
+                    return;
                 }
 
                 // We do NOT clear the lock here on success, because we want to wait for the

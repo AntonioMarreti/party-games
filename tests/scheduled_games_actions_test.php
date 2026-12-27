@@ -15,7 +15,11 @@ class TelegramLogger {
     public static array $errors = [];
     public static array $methods = [];
     public static $lastError = null;
+    public static $activePdo = null;
     public static function sendRequest($method, $params) {
+        if (self::$activePdo !== null && self::$activePdo->inTransaction()) {
+            throw new RuntimeException('External Telegram notification must not run inside SQL transaction');
+        }
         self::$sent[] = $params;
         self::$methods[] = $method;
         $result = array_shift(self::$results);
@@ -96,10 +100,20 @@ class ScheduledTestPdo {
             return [];
         }
         if (str_starts_with($sql, 'INSERT INTO scheduled_game_manual_reminders')) {
-            check(count(TelegramLogger::$sent) > 0, 'Cooldown must be created after delivery');
-            check(TelegramLogger::$results === [], 'Cooldown must wait for every delivery attempt');
-            check($params[2] > 0, 'Cooldown must require delivered messages');
-            $this->manual[] = $params; return [];
+            check($this->inTransaction(), 'Manual reminder reservation must run inside transaction');
+            $this->manual[100] = ['id' => 100, 'scheduled_game_id' => $params[0], 'actor_user_id' => $params[1], 'sent_count' => 0];
+            return [];
+        }
+        if (str_starts_with($sql, 'UPDATE scheduled_game_manual_reminders SET sent_count = ? WHERE id = ?')) {
+            check(!$this->inTransaction(), 'Manual reminder sent_count update runs after commit');
+            check($params[0] > 0, 'Cooldown must require delivered messages');
+            if (isset($this->manual[$params[1]])) $this->manual[$params[1]]['sent_count'] = $params[0];
+            return [];
+        }
+        if (str_starts_with($sql, 'DELETE FROM scheduled_game_manual_reminders WHERE id = ?')) {
+            check(!$this->inTransaction(), 'Failed manual reminder cleanup runs after commit');
+            unset($this->manual[$params[0]]);
+            return [];
         }
         throw new RuntimeException('Unhandled test SQL: ' . $sql);
     }
@@ -108,8 +122,10 @@ function game($id = 1, $offset = 600, $status = 'scheduled') {
     return ['id' => $id, 'host_id' => 1, 'game_type' => 'durak', 'title' => 'Test', 'starts_at' => date('Y-m-d H:i:s', time()+$offset), 'status' => $status, 'room_id' => null, 'room_code' => 'TEST', 'min_players' => 4, 'max_players' => 4];
 }
 function invoke($action, $pdo, $userId = 1, $data = ['scheduled_game_id' => 1]) {
+    TelegramLogger::$activePdo = $pdo;
     try { $action($pdo, ['id' => $userId], $data); }
     catch (ScheduledTestResponse $response) { return $response->payload; }
+    finally { TelegramLogger::$activePdo = null; }
     throw new RuntimeException('Action did not produce a response');
 }
 if (($argv[1] ?? '') === 'missing-schema') {
@@ -250,4 +266,15 @@ foreach (['reschedule','open','cancel'] as $event) {
         }
     }
 }
+// TZ round-trip: ISO-8601 UTC input + ISO-8601 UTC output from get_scheduled_games
+$isoInput = gmdate('Y-m-d\TH:i:s.000\Z', time() + 1800);
+$parsedDb = scheduled_parse_datetime($isoInput);
+$formattedIso = scheduled_format_starts_at_iso($parsedDb);
+check(str_ends_with($formattedIso, 'Z'), 'Scheduled starts_at must serialize to UTC ISO-8601');
+check(abs(strtotime($formattedIso) - strtotime($isoInput)) <= 1, 'ISO-8601 UTC round-trip preserves exact epoch');
+$pdoTz = new ScheduledTestPdo();
+$pdoTz->games[1] = game(1, 1800);
+$listTz = invoke('action_get_scheduled_games', $pdoTz, 1, []);
+check(str_ends_with($listTz['games'][0]['starts_at'], 'Z'), 'get_scheduled_games returns UTC ISO-8601 starts_at');
+
 echo "PASS scheduled actions: P1 guarantees, rich manual/event notifications, fallback, isolation, escaping\n";
