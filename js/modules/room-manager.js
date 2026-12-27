@@ -284,15 +284,14 @@ async function leaveRoom() {
     window.showConfirmation(title, text, async () => {
         isLeavingProcess = true;
         stopPolling();
+        if (typeof window.abortActiveCheckState === 'function') {
+            window.abortActiveCheckState();
+        }
         if (typeof window.cleanupBlokusLifecycle === 'function') {
             window.cleanupBlokusLifecycle();
         }
 
         try {
-            if (amIHost && typeof window.apiRequest === 'function') {
-                await window.apiRequest({ action: 'stop_game' });
-            }
-
             const res = await window.apiRequest({ action: 'leave_room' });
 
             if (res.status === 'ok') {

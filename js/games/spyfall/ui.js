@@ -3,6 +3,7 @@
 let spyfallTimerInterval = null;
 let spyfallEndTimeInFlight = false;
 let spyfallLastEndTimeAttempt = 0;
+let spyfallNonHostGraceSec = 2;
 
 function clearSpyfallTimer() {
     if (spyfallTimerInterval) {
@@ -11,6 +12,10 @@ function clearSpyfallTimer() {
     }
     spyfallEndTimeInFlight = false;
     spyfallLastEndTimeAttempt = 0;
+}
+
+if (typeof window !== 'undefined') {
+    window.clearSpyfallTimer = clearSpyfallTimer;
 }
 
 function getSpyfallNowSeconds() {
@@ -199,6 +204,7 @@ function updateSpyfallData(state, res, wrapper, myId) {
         // Timer Logic
         if (state.end_time) {
             if (spyfallTimerInterval) clearInterval(spyfallTimerInterval);
+            spyfallNonHostGraceSec = 2 + Math.floor(Math.random() * 3);
             const updateTimer = () => {
                 const timerEl = document.getElementById('spyfall-timer');
                 if (!timerEl) { clearSpyfallTimer(); return; }
@@ -208,9 +214,12 @@ function updateSpyfallData(state, res, wrapper, myId) {
                 if (left <= 0) {
                     timerEl.innerText = "00:00";
                     timerEl.classList.add('danger');
-                    if (res.is_host && !spyfallEndTimeInFlight) {
+                    const isHostClient = Boolean(res.is_host);
+                    const canTriggerEndTime = isHostClient ? (left <= 0) : (left <= -spyfallNonHostGraceSec);
+                    const retryCooldownMs = isHostClient ? 1000 : 3000;
+                    if (canTriggerEndTime && !spyfallEndTimeInFlight) {
                         const nowMs = Date.now();
-                        if (nowMs - spyfallLastEndTimeAttempt >= 1000) {
+                        if (nowMs - spyfallLastEndTimeAttempt >= retryCooldownMs) {
                             spyfallLastEndTimeAttempt = nowMs;
                             spyfallEndTimeInFlight = true;
                             const finishPromise = (typeof window.apiRequest === 'function')

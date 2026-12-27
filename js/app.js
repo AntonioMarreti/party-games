@@ -821,7 +821,9 @@ function stopGameBackgroundWorkExcept(activeGameType = null, reason = 'lifecycle
     const lifecycles = [
         ['bunker', 'stopBunkerTick'],
         ['wordclash_party', 'stopWordClashPartyTick'],
-        ['brainbattle', 'stopBrainBattleAutoTick']
+        ['brainbattle', 'stopBrainBattleAutoTick'],
+        ['spyfall', 'clearSpyfallTimer'],
+        ['minesweeper', 'stopMsTimer']
     ];
 
     lifecycles.forEach(([gameType, stopName]) => {
@@ -896,20 +898,49 @@ window.addEventListener('tabChanged', (e) => {
 });
 
 let checkStatePromise = null;
+let checkStateAbortController = null;
+let checkStateSeq = 0;
+
+function abortActiveCheckState() {
+    checkStateSeq++;
+    if (checkStateAbortController) {
+        try {
+            checkStateAbortController.abort();
+        } catch (e) {}
+        checkStateAbortController = null;
+    }
+    checkStatePromise = null;
+}
+
+window.abortActiveCheckState = abortActiveCheckState;
 
 window.checkState = async function (options = {}) {
     if (document.hidden && options.allowWhenHidden !== true) return;
     const isLeaving = window.RoomManager ? window.RoomManager.getIsLeavingProcess() : false;
     if (isLeaving) return;
+    if (options.isRecovery || options.force) {
+        abortActiveCheckState();
+    }
     if (options.realtime && checkStatePromise) {
         await checkStatePromise;
         if (!options.valid() || document.hidden || window.__pgSuspendPolling) return;
     }
-    if (checkStatePromise && !options.isRecovery) return checkStatePromise;
+    if (checkStatePromise && !options.isRecovery && !options.force) return checkStatePromise;
+
+    const reqSeq = ++checkStateSeq;
+    const abortController = (typeof AbortController === 'function') ? new AbortController() : null;
+    checkStateAbortController = abortController;
 
     const promise = (async () => {
         try {
-            const res = await apiRequest({ action: 'get_state' }, { timeoutMs: options.timeoutMs, startup: options.startup });
+            const res = await apiRequest(
+                { action: 'get_state' },
+                { timeoutMs: options.timeoutMs, startup: options.startup, signal: abortController ? abortController.signal : undefined }
+            );
+
+        if (reqSeq !== checkStateSeq || res?.status === 'aborted' || res?.is_aborted) {
+            return { status: 'aborted', is_aborted: true };
+        }
 
         if (window.RoomManager && window.RoomManager.getIsLeavingProcess()) return;
 
@@ -933,7 +964,10 @@ window.checkState = async function (options = {}) {
             if (window.AuthManager && typeof window.AuthManager.recoverSession === 'function') {
                 const recoveryRes = await window.AuthManager.recoverSession();
                 if (recoveryRes && recoveryRes.recovered) {
-                    return { status: 'recovered' };
+                    if (recoveryRes.state) {
+                        return recoveryRes.state;
+                    }
+                    return window.checkState({ allowWhenHidden: true, isRecovery: true });
                 }
             } else {
                 if (window.AuthManager && typeof window.AuthManager.clearAuthSession === 'function') {
@@ -1002,6 +1036,10 @@ window.checkState = async function (options = {}) {
             const renderFnName = gameConfig?.renderFunction || `render_${gameType}`;
 
             if (!shouldRenderGame) {
+                const gameArea = document.getElementById('game-area');
+                if (gameArea && gameArea.innerHTML !== '') {
+                    gameArea.innerHTML = '';
+                }
                 if (!isScreenActive('room') && !isMenuScreen) showScreen('room');
                 if (window.renderLobby) renderLobby(res);
             } else {
@@ -1080,14 +1118,15 @@ window.checkState = async function (options = {}) {
         }
         return res;
     } finally {
-        if (!options.isRecovery) {
+        if (checkStateAbortController === abortController) {
+            checkStateAbortController = null;
+        }
+        if (checkStatePromise === promise) {
             checkStatePromise = null;
         }
     }
     })();
-    if (!options.isRecovery) {
-        checkStatePromise = promise;
-    }
+    checkStatePromise = promise;
     return promise;
 }
 
@@ -1124,12 +1163,18 @@ async function loadGameScripts(files) {
                 document.head.appendChild(link);
             } else {
                 const oldScript = document.querySelector(`script[src^="${cleanPath}"]`);
-                if (oldScript && !file.includes('?')) return resolve();
+                if (oldScript && oldScript.dataset.loaded === '1' && !file.includes('?')) return resolve();
                 if (oldScript) oldScript.remove();
                 const script = document.createElement('script');
                 script.src = `${file}${file.includes('?') ? '' : '?v=' + new Date().getTime()}`;
-                script.onload = resolve;
-                script.onerror = reject;
+                script.onload = () => {
+                    script.dataset.loaded = '1';
+                    resolve();
+                };
+                script.onerror = (err) => {
+                    script.remove();
+                    reject(err);
+                };
                 document.head.appendChild(script);
             }
         });
@@ -1140,6 +1185,7 @@ let visibilitySyncPromise = null;
 
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+        abortActiveCheckState();
         if (window.RoomManager) window.RoomManager.stopPolling();
         stopGameBackgroundWorkExcept(null, 'document_hidden');
     } else {
@@ -1153,7 +1199,7 @@ document.addEventListener('visibilitychange', () => {
         }
 
         if (hasToken && !visibilitySyncPromise && typeof checkState === 'function') {
-            visibilitySyncPromise = Promise.resolve(checkState({ visibilityResume: true }))
+            visibilitySyncPromise = Promise.resolve(checkState({ visibilityResume: true, force: true }))
                 .finally(() => {
                     visibilitySyncPromise = null;
                 });

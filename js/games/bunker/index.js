@@ -212,6 +212,8 @@ function bunkerCurrentBotNeedsTick(state, res) {
     return false;
 }
 
+var bunkerTickIntervalIsHost = null;
+
 function canRunBunkerTick(snapshot = bunkerTickSnapshot) {
     var res = snapshot?.res;
     var state = snapshot?.state;
@@ -220,7 +222,6 @@ function canRunBunkerTick(snapshot = bunkerTickSnapshot) {
         && !document.hidden
         && res?.room?.game_type === 'bunker'
         && res?.room?.status === 'playing'
-        && Number(res?.is_host || 0) === 1
         && isBunkerGameScreenActive()
         && bunkerCurrentBotNeedsTick(state, res)
     );
@@ -231,6 +232,7 @@ function stopBunkerTick(reason = 'stop') {
         clearInterval(window.bunkerTickInterval);
         window.bunkerTickInterval = null;
     }
+    bunkerTickIntervalIsHost = null;
     bunkerTickSnapshot = null;
     if (window.DEBUG_BUNKER_TICK === true) {
         console.debug('[Bunker tick] stopped', reason);
@@ -267,8 +269,15 @@ function startBunkerTick() {
         stopBunkerTick('not_required');
         return;
     }
-    if (window.bunkerTickInterval) return;
-    window.bunkerTickInterval = setInterval(runBunkerTick, 2000);
+    var isHostNow = Number(bunkerTickSnapshot?.res?.is_host || 0) === 1;
+    if (window.bunkerTickInterval) {
+        if (bunkerTickIntervalIsHost === isHostNow) return;
+        clearInterval(window.bunkerTickInterval);
+        window.bunkerTickInterval = null;
+    }
+    bunkerTickIntervalIsHost = isHostNow;
+    var intervalMs = isHostNow ? 2000 : (3500 + Math.floor(Math.random() * 1500));
+    window.bunkerTickInterval = setInterval(runBunkerTick, intervalMs);
 }
 
 function syncBunkerTickLifecycle(state, res) {

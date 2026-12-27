@@ -20,6 +20,8 @@
         return players.some(player => Number(player?.is_bot || 0) === 1);
     }
 
+    let wcpTickIntervalIsHost = null;
+
     function canRunWordClashPartyTick(snapshot = wcpTickSnapshot) {
         const res = snapshot?.res;
         const state = snapshot?.state;
@@ -28,7 +30,6 @@
             && !document.hidden
             && res?.room?.game_type === 'wordclash_party'
             && res?.room?.status === 'playing'
-            && isHost(res)
             && wordClashPartyHasBots(res)
             && ['leader_choose', 'playing'].includes(state?.phase)
             && isWordClashPartyScreenActive()
@@ -40,6 +41,7 @@
             clearInterval(window.wcpTickInterval);
             window.wcpTickInterval = null;
         }
+        wcpTickIntervalIsHost = null;
         wcpTickSnapshot = null;
         if (window.DEBUG_WCP_TICK === true) {
             console.debug('[WordClash Party tick] stopped', reason);
@@ -68,8 +70,15 @@
             stopWordClashPartyTick('not_required');
             return;
         }
-        if (window.wcpTickInterval) return;
-        window.wcpTickInterval = setInterval(runWordClashPartyTick, 3000);
+        const isHostNow = isHost(wcpTickSnapshot?.res);
+        if (window.wcpTickInterval) {
+            if (wcpTickIntervalIsHost === isHostNow) return;
+            clearInterval(window.wcpTickInterval);
+            window.wcpTickInterval = null;
+        }
+        wcpTickIntervalIsHost = isHostNow;
+        const intervalMs = isHostNow ? 3000 : (4500 + Math.floor(Math.random() * 1500));
+        window.wcpTickInterval = setInterval(runWordClashPartyTick, intervalMs);
     }
 
     function syncWordClashPartyTickLifecycle(state, res) {

@@ -130,8 +130,7 @@ async function initApp(tg) {
         // 1. Auth/Network Error -> Login (or auto re-login via TMA)
         if (!res || res.status === 'error' || res.status === 'auth_error') {
             const hasSavedToken = !!(getAuthToken() || localStorage.getItem('pg_token'));
-            if (res && res.status === 'error' && res.is_timeout && hasSavedToken) {
-
+            if (res && res.status === 'error' && hasSavedToken) {
                 if (window.showScreen) window.showScreen('lobby');
                 screenShown = true;
                 return;
@@ -478,10 +477,9 @@ async function recoverSession(options = {}) {
 
     recoveryPromise = (async () => {
         try {
-            clearAuthSession();
-
             const tgCtx = getTelegramAuthContext();
             if (!tgCtx.isAvailable) {
+                clearAuthSession();
                 if (window.RoomManager && typeof window.RoomManager.stopPolling === 'function') {
                     window.RoomManager.stopPolling();
                 }
@@ -502,7 +500,7 @@ async function recoverSession(options = {}) {
                 initData: tgCtx.initData,
                 platform: 'tma',
                 device
-            }, { timeoutMs: 8000 });
+            }, { timeoutMs: 8000, skipAuthRecovery: true });
 
             if (res && res.status === 'ok' && res.token) {
                 console.log('[Auth] TMA session recovery succeeded');
@@ -520,37 +518,38 @@ async function recoverSession(options = {}) {
                     window.logAuthClientEvent('tma_session_recovery_success', { source: tgCtx.source });
                 }
 
+                let stateRes = null;
                 if (typeof window.checkState === 'function') {
-                    await window.checkState({ allowWhenHidden: true, isRecovery: true });
+                    stateRes = await window.checkState({ allowWhenHidden: true, isRecovery: true });
                 }
 
-                return { status: 'ok', recovered: true, token: res.token };
-            } else {
-                console.warn('[Auth] TMA session recovery failed:', res?.message);
-                if (typeof window.logAuthClientEvent === 'function') {
-                    window.logAuthClientEvent('tma_session_recovery_failed', {
-                        status: res?.status || 'error',
-                        message: res?.message || 'unknown'
-                    });
-                }
-
-                if (window.RoomManager && typeof window.RoomManager.stopPolling === 'function') {
-                    window.RoomManager.stopPolling();
-                }
-                if (window.showScreen) {
-                    window.showScreen('login');
-                }
-                return { status: 'auth_error', recovered: false, reason: 'login_tma_rejected' };
+                return { status: 'ok', recovered: true, token: res.token, state: stateRes };
             }
-        } catch (e) {
-            console.error('[Auth] Error during session recovery:', e);
+
+            if (res && (res.is_timeout || res.is_network_error || res.is_aborted)) {
+                console.warn('[Auth] TMA session recovery transient network error, keeping saved token:', res?.message);
+                return { status: 'error', recovered: false, is_network_error: true, reason: 'network_error' };
+            }
+
+            console.warn('[Auth] TMA session recovery failed:', res?.message);
+            if (typeof window.logAuthClientEvent === 'function') {
+                window.logAuthClientEvent('tma_session_recovery_failed', {
+                    status: res?.status || 'error',
+                    message: res?.message || 'unknown'
+                });
+            }
+
+            clearAuthSession();
             if (window.RoomManager && typeof window.RoomManager.stopPolling === 'function') {
                 window.RoomManager.stopPolling();
             }
             if (window.showScreen) {
                 window.showScreen('login');
             }
-            return { status: 'error', recovered: false, reason: e.message };
+            return { status: 'auth_error', recovered: false, reason: 'login_tma_rejected' };
+        } catch (e) {
+            console.error('[Auth] Error during session recovery (keeping saved token):', e);
+            return { status: 'error', recovered: false, is_network_error: true, reason: e.message };
         } finally {
             recoveryPromise = null;
         }

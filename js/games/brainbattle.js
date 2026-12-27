@@ -420,11 +420,15 @@
     }
 
     function startBrainBattleAutoTick(snapshot) {
-        if (document.hidden || !snapshot?.isHost || snapshot?.gameType !== 'brainbattle') {
+        if (document.hidden || snapshot?.gameType !== 'brainbattle') {
             stopBrainBattleAutoTick('start_guard');
             return;
         }
-        if (brainBattleAutoTickInterval && brainBattleAutoTickRoomKey === snapshot.roomKey) {
+        if (
+            brainBattleAutoTickInterval
+            && brainBattleAutoTickRoomKey === snapshot.roomKey
+            && Boolean(brainBattleAutoTickSnapshot?.isHost) === Boolean(snapshot.isHost)
+        ) {
             brainBattleAutoTickSnapshot = snapshot;
             debugBrainBattleAutoTick('already_running', {
                 phase: snapshot.phase,
@@ -441,11 +445,14 @@
             });
         }
 
+        const intervalMs = snapshot.isHost
+            ? BRAINBATTLE_AUTO_TICK_MS
+            : (BRAINBATTLE_AUTO_TICK_MS + 1500 + Math.floor(Math.random() * 1500));
         brainBattleAutoTickRoomKey = snapshot.roomKey;
         brainBattleAutoTickSnapshot = snapshot;
-        brainBattleAutoTickInterval = window.setInterval(runBrainBattleAutoTick, BRAINBATTLE_AUTO_TICK_MS);
+        brainBattleAutoTickInterval = window.setInterval(runBrainBattleAutoTick, intervalMs);
         debugBrainBattleAutoTick('start', {
-            interval_ms: BRAINBATTLE_AUTO_TICK_MS,
+            interval_ms: intervalMs,
             phase: snapshot.phase,
             room_key: snapshot.roomKey,
             room_id: snapshot.roomId,
@@ -477,7 +484,6 @@
             || !snapshot
             || snapshot.phase !== 'playing'
             || snapshot.gameType !== 'brainbattle'
-            || !snapshot.isHost
         ) {
             stopBrainBattleAutoTick('runtime_guard', {
                 document_hidden: document.hidden,

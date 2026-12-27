@@ -453,22 +453,32 @@ function renderMsResults(container, state, players, summary = null) {
 // ───────────────────── HELPERS ─────────────────────
 
 window.startMsTimer = function(state) {
-    if (window._msTimerInterval) return;
     const startTime = state.startTime || Date.now();
+    if (window._msTimerInterval && window._msTimerStartTime === startTime) return;
+    if (window._msTimerInterval) {
+        clearInterval(window._msTimerInterval);
+        window._msTimerInterval = null;
+    }
+    window._msTimerStartTime = startTime;
     window._msTimerInterval = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        const el = document.getElementById('ms-timer');
+        if (!el) {
+            window.stopMsTimer();
+            return;
+        }
+        const elapsed = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
         const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
         const secs = String(elapsed % 60).padStart(2, '0');
         const val = `${mins}:${secs}`;
         window._msTimerVal = val;
-        const el = document.getElementById('ms-timer');
-        if (el) el.innerText = val;
+        el.innerText = val;
     }, 1000);
 };
 
 window.stopMsTimer = function() {
     clearInterval(window._msTimerInterval);
     window._msTimerInterval = null;
+    window._msTimerStartTime = null;
 };
 
 window.showMsHowToPlay = function() {

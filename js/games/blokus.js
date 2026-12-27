@@ -340,7 +340,7 @@ function render_blokus(res) {
 }
 
 async function checkBotTurn() {
-    if (!window.isHost) return;
+    if (document.hidden) return;
     const s = blokusState.serverState;
     if (!s || s.status !== 'playing') return;
 
@@ -384,9 +384,16 @@ async function checkBotTurn() {
         blokusState.lastBotTurnIndex = s.currentTurnIndex;
 
         // Slight delay to simulate thinking and allow UI to render "Bot Turn"
+        // Non-host clients wait slightly longer with jitter so host acts first when active
+        const botDelayMs = window.isHost
+            ? (1000 + Math.random() * 1000)
+            : (3000 + Math.random() * 2000);
         setTimeout(async () => {
             // Re-check state availability
-            if (!blokusState.serverState) return;
+            if (document.hidden || !blokusState.serverState) {
+                blokusState.lastBotTurnIndex = -1;
+                return;
+            }
 
             // Double check we are still on the same turn (game didn't advance while waiting)
             if (blokusState.serverState.currentTurnIndex !== blokusState.lastBotTurnIndex) return;
@@ -435,7 +442,7 @@ async function checkBotTurn() {
                 // Let's reset it so we retry on next poll (approx 1s later)
                 blokusState.lastBotTurnIndex = -1;
             }
-        }, 1000 + Math.random() * 1000); // 1-2s thinking time
+        }, botDelayMs); // Host: 1-2s, non-host fallback: 3-5s
     }
 }
 

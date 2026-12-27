@@ -124,13 +124,30 @@ async function apiRequest(data, options = {}) {
         }
     }
 
+    const actionName = (data instanceof FormData) ? data.get('action') : data?.action;
     const controller = new AbortController();
-    let timeoutMs = options.timeoutMs ?? getApiTimeoutMs(data?.action);
+    let timedOut = false;
+    let externallyAborted = false;
+    const onExternalAbort = () => {
+        externallyAborted = true;
+        controller.abort();
+    };
+    if (options.signal) {
+        if (options.signal.aborted) {
+            onExternalAbort();
+        } else {
+            options.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+    }
+    let timeoutMs = options.timeoutMs ?? getApiTimeoutMs(actionName);
     // Make startup or anonymous public rooms load short and non-blocking
-    if (data?.action === 'get_public_rooms' && (options.startup === true || !authToken)) {
+    if (actionName === 'get_public_rooms' && (options.startup === true || !authToken)) {
         timeoutMs = Math.min(timeoutMs, 8000);
     }
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs);
 
     try {
         const localBefore = Date.now();
@@ -140,6 +157,7 @@ async function apiRequest(data, options = {}) {
             signal: controller.signal
         });
         clearTimeout(timeoutId);
+        if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
 
         if (!response.ok) throw new Error(`Server Error: ${response.status}`);
 
@@ -152,7 +170,7 @@ async function apiRequest(data, options = {}) {
         }
 
         const res = await response.json();
-        if (data?.action === 'get_state') {
+        if (actionName === 'get_state') {
             consecutiveGetStateTimeouts = 0;
         }
 
@@ -171,46 +189,78 @@ async function apiRequest(data, options = {}) {
             }
         }
 
+        // Auto-recover session on auth_error (excluding login_tma/get_state, single retry)
+        if (
+            res
+            && res.status === 'auth_error'
+            && actionName !== 'login_tma'
+            && actionName !== 'get_state'
+            && !options._authRetried
+            && !options.skipAuthRecovery
+            && window.AuthManager
+            && typeof window.AuthManager.recoverSession === 'function'
+        ) {
+            const recoveryRes = await window.AuthManager.recoverSession();
+            if (recoveryRes && recoveryRes.recovered) {
+                if (data instanceof FormData) {
+                    if (authToken) data.set('token', authToken);
+                    else data.delete('token');
+                }
+                return apiRequest(data, { ...options, _authRetried: true });
+            }
+        }
+
         return res;
     } catch (e) {
         clearTimeout(timeoutId);
+        if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+
+        if (e.name === 'AbortError' && externallyAborted && !timedOut) {
+            return { status: 'aborted', is_aborted: true, is_timeout: false };
+        }
+
         console.error("API Error:", e);
 
         let errorMsg = e.message;
         if (e.name === 'AbortError') {
-            errorMsg = `Превышено время ожидания сервера (операция: ${data?.action || 'неизвестно'})`;
-            console.error("🔥 TIMEOUT ACTION:", data?.action);
+            errorMsg = `Превышено время ожидания сервера (операция: ${actionName || 'неизвестно'})`;
+            console.error("🔥 TIMEOUT ACTION:", actionName);
             if (window.logClientError) {
-                if (data?.action === 'get_state') {
+                if (actionName === 'get_state') {
                     consecutiveGetStateTimeouts++;
                     if (consecutiveGetStateTimeouts >= 3) {
                         window.logClientError("API Timeout", `Action: get_state, Timeout: ${timeoutMs}ms, Consecutive: ${consecutiveGetStateTimeouts}`);
                     }
                 } else {
-                    window.logClientError("API Timeout", `Action: ${data?.action || 'unknown'}, Timeout: ${timeoutMs}ms`);
+                    window.logClientError("API Timeout", `Action: ${actionName || 'unknown'}, Timeout: ${timeoutMs}ms`);
                 }
             }
             if (options.startup && typeof window.logAuthClientEvent === 'function') {
-                window.logAuthClientEvent('auth_startup_api_timeout', { action: data?.action || 'unknown' });
+                window.logAuthClientEvent('auth_startup_api_timeout', { action: actionName || 'unknown' });
             }
         }
 
         let isSilent = false;
-        if (data && typeof data.action === 'string') {
-            if (data.action.includes('get_state')) isSilent = true;
-            if (data.action === 'game_action') isSilent = true;
-            if (data.action === 'update_session_info') isSilent = true;
-            if (data.action === 'get_public_rooms') isSilent = true;
-            if (data.action === 'get_local_rooms') isSilent = true;
-            if (data.action === 'get_stats') isSilent = true;
-            if (data.action === 'login_tma') isSilent = true;
-            if (data.action === 'get_favorites') isSilent = true;
+        if (typeof actionName === 'string') {
+            if (actionName.includes('get_state')) isSilent = true;
+            if (actionName === 'game_action') isSilent = true;
+            if (actionName === 'update_session_info') isSilent = true;
+            if (actionName === 'get_public_rooms') isSilent = true;
+            if (actionName === 'get_local_rooms') isSilent = true;
+            if (actionName === 'get_stats') isSilent = true;
+            if (actionName === 'login_tma') isSilent = true;
+            if (actionName === 'get_favorites') isSilent = true;
         }
 
         if (!isSilent) {
             if (window.showAlert) window.showAlert("Ошибка сети/сервера", errorMsg, 'error');
         }
-        return { status: 'error', message: errorMsg, is_timeout: e.name === 'AbortError' };
+        return {
+            status: 'error',
+            message: errorMsg,
+            is_timeout: e.name === 'AbortError',
+            is_network_error: e.name !== 'AbortError'
+        };
     }
 }
 

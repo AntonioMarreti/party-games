@@ -69,17 +69,27 @@ async function loadGameScript(gameType) {
             }
 
             // Check if already loaded
-            if (document.querySelector(`script[src^="${src}"]`)) {
-                resolve();
-                return;
+            const existingScript = document.querySelector(`script[src^="${src}"]`);
+            if (existingScript) {
+                if (existingScript.dataset.loaded === '1') {
+                    resolve();
+                    return;
+                }
+                existingScript.remove();
             }
 
             const script = document.createElement('script');
             script.src = `${src}?v=${window.appVersion || Date.now()}`;
             script.async = false; // Important: Load in order!
 
-            script.onload = () => resolve();
-            script.onerror = (e) => reject(new Error(`Failed to load ${src}`));
+            script.onload = () => {
+                script.dataset.loaded = '1';
+                resolve();
+            };
+            script.onerror = (e) => {
+                script.remove();
+                reject(new Error(`Failed to load ${src}`));
+            };
             document.body.appendChild(script);
         });
     };
@@ -1293,6 +1303,9 @@ async function startGame(gameName) {
 
     isStartGamePending = true;
     window.__pgSuspendPolling = true;
+    if (typeof window.abortActiveCheckState === 'function') {
+        window.abortActiveCheckState();
+    }
     try {
         const res = await window.apiRequest({ action: 'start_game', game_name: gameName });
         if (res.status === 'ok') {
@@ -1315,6 +1328,9 @@ async function finishGameSession() {
     if (!window.showConfirmation) return;
 
     window.showConfirmation('Завершить игру', 'Завершить игру и вернуться в лобби?', async () => {
+        if (typeof window.abortActiveCheckState === 'function') {
+            window.abortActiveCheckState();
+        }
         const res = await window.apiRequest({ action: 'finish_game_session' });
         if (res.status === 'ok') {
             if (window.checkState) await window.checkState();
@@ -1343,6 +1359,9 @@ async function submitGameResults(playersData) {
 }
 
 async function sendGameAction(type, additionalData = {}) {
+    if (typeof window.abortActiveCheckState === 'function') {
+        window.abortActiveCheckState();
+    }
     const res = await window.apiRequest({ action: 'game_action', type: type, ...additionalData });
 
     if (res.status === 'error') {

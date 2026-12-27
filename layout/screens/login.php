@@ -51,11 +51,15 @@
 
             <!-- TMA Login (Hidden by default, shown via JS if initData present) -->
             <div id="login-methods-tma" style="display:none;">
-                <button class="btn-premium-tg" onclick="window.location.reload()">
-                    <i class="bi bi-arrow-clockwise"></i>
-                    <span>Попробовать снова</span>
+                <button class="btn-premium-tg" onclick="window.Telegram?.WebApp?.close ? window.Telegram.WebApp.close() : window.location.reload()">
+                    <i class="bi bi-arrow-repeat"></i>
+                    <span>Перезапустить Mini App</span>
                 </button>
-                <p class="mt-3 text-white-50" style="font-size: 12px;">Похоже, возникла проблема с загрузкой данных Telegram.</p>
+                <button class="btn-link-subtle mt-2" onclick="window.location.reload()"
+                    style="background:none; border:none; color:rgba(255,255,255,0.55); font-size:13px; cursor:pointer; text-decoration:underline; width:100%;">
+                    Попробовать снова
+                </button>
+                <p class="mt-3 text-white-50" style="font-size: 12px;">Сессия Telegram устарела. Закройте и откройте Mini App заново.</p>
             </div>
 
             <div id="dev-login-panel" class="mt-3 text-start" style="display:none; background: rgba(0,0,0,0.24); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 12px;">

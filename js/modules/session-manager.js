@@ -138,9 +138,26 @@ function updateSessionCounter(delta) {
     if (parts) counter.textContent = `${Math.max(0, parseInt(parts[1]) + delta)} из ${parts[2]}`;
 }
 
+function parseSessionDate(dateStr) {
+    if (!dateStr) return null;
+    if (dateStr instanceof Date) {
+        return Number.isNaN(dateStr.getTime()) ? null : dateStr;
+    }
+    const raw = String(dateStr).trim();
+    if (!raw) return null;
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw)
+        ? raw.replace(' ', 'T')
+        : raw;
+    let date = new Date(normalized);
+    if (Number.isNaN(date.getTime()) && normalized !== raw) {
+        date = new Date(raw);
+    }
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function formatRelativeDate(dateStr) {
-    if (!dateStr) return '—';
-    const date = new Date(dateStr);
+    const date = parseSessionDate(dateStr);
+    if (!date) return '—';
     const now = new Date();
     const diffMs = now - date;
     const diffMin = Math.floor(diffMs / 60000);
@@ -162,7 +179,7 @@ function escapeHtml(str) {
 
 // ─── Export ───────────────────────────────────────────────────────────────────
 
-window.SessionManager = { loadSessions, revokeSession, revokeAll, updateTtl };
+window.SessionManager = { loadSessions, revokeSession, revokeAll, updateTtl, formatRelativeDate };
 
 // ─── Native Back Button Integration ───────────────────────────────────────────
 

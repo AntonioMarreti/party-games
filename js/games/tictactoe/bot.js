@@ -3,7 +3,7 @@
 window.TicTacToeBot = {
     isThinking: false,
     check(state, players, isHost) {
-        if (!isHost || state.phase !== 'playing' || this.isThinking) return;
+        if (document.hidden || state.phase !== 'playing' || this.isThinking) return;
 
         const currentTurnId = String(state.current_turn);
         const activeBot = players.find(p => String(p.id) === currentTurnId && p.is_bot);
@@ -17,14 +17,19 @@ window.TicTacToeBot = {
             const botSymbol = (String(players[0].id) === String(activeBot.id)) ? 'X' : 'O';
             const difficulty = activeBot.bot_difficulty || 'easy';
 
-            this.makeMove(state, botSymbol, difficulty);
+            this.makeMove(state, botSymbol, difficulty, Boolean(isHost));
         }
     },
 
-    makeMove(state, botSymbol, difficulty) {
+    makeMove(state, botSymbol, difficulty, isHost = true) {
         console.log(`[TicTacToeBot] Planning move... (${difficulty})`);
-        // Delay for realism
+        // Delay for realism; non-host clients use jittered backoff so host stays primary
+        const delayMs = isHost ? 800 : (2500 + Math.floor(Math.random() * 1500));
         setTimeout(() => {
+            if (document.hidden) {
+                this.isThinking = false;
+                return;
+            }
             let index = -1;
             const board = state.board;
             const opponentSymbol = botSymbol === 'X' ? 'O' : 'X';
@@ -56,7 +61,7 @@ window.TicTacToeBot = {
             } else {
                 this.isThinking = false;
             }
-        }, 800);
+        }, delayMs);
     },
 
     getRandomMove(board) {
