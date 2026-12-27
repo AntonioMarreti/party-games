@@ -33,6 +33,7 @@ class BackgammonEngine {
         this.headMoved = 0;
         this.isFirstTurn = { white: true, black: true };
         this.winner = null;
+        this.winType = null;
         this.version = 0;
         this.rollId = 0;
         this.startRollId = 0;
@@ -756,6 +757,7 @@ class BackgammonEngine {
             ? { white: Boolean(serverState.isFirstTurn.white), black: Boolean(serverState.isFirstTurn.black) }
             : { white: true, black: true };
         this.winner = serverState.winner || null;
+        this.winType = serverState.winType || null;
         this.startingRolls = serverState.startingRolls
             ? { white: serverState.startingRolls.white ?? null, black: serverState.startingRolls.black ?? null }
             : { white: null, black: null };

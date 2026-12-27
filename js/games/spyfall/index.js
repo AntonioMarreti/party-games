@@ -23,6 +23,26 @@ window.spyfallUpdateSettings = function (timeLimit) {
     sendGameAction('update_settings', { time_limit: timeLimit });
 };
 
+window.spyfallTogglePack = function (packId) {
+    const res = window.lastSpyfallResponse;
+    if (!res || !res.is_host || !res.room?.game_state) return;
+    try {
+        const state = JSON.parse(res.room.game_state);
+        const current = Array.isArray(state.selected_packs) ? [...state.selected_packs] : ['base'];
+        const idx = current.indexOf(packId);
+        if (idx >= 0) {
+            if (current.length <= 1) return; // keep at least one pack selected
+            current.splice(idx, 1);
+        } else {
+            current.push(packId);
+        }
+        if (window.triggerHaptic) triggerHaptic('selection');
+        sendGameAction('update_settings', { packs: JSON.stringify(current) });
+    } catch (e) {
+        console.error('Spyfall toggle pack error:', e);
+    }
+};
+
 window.spyfallOptClick = function (btn, val) {
     // Immediate feedback
     const container = btn.parentElement;

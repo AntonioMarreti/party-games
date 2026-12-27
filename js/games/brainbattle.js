@@ -55,7 +55,9 @@
         countdownActive: false,
         submittedRoundId: '',
         reviewMode: false,
-        reviewDevMode: false
+        reviewDevMode: false,
+        finishedRoundIds: new Set(),
+        selectedGames: []
     };
 
     window.addEventListener('screenChanged', event => {
@@ -190,7 +192,16 @@
                 wrapper.addEventListener('change', (event) => {
                     const target = event.target;
                     if (!target?.classList) return;
-                    if (target.classList.contains('bb-checkbox') || target.classList.contains('bb-game-checkbox')) {
+                    if (target.classList.contains('bb-game-checkbox')) {
+                        brainBattleViewState.selectedGames = Array.from(
+                            wrapper.querySelectorAll('.bb-game-checkbox:checked')
+                        ).map(cb => cb.value);
+                        bbUpdateSetupSummary();
+                    } else if (target.classList.contains('bb-checkbox')) {
+                        const deepEl = document.getElementById('bb-deep-settings');
+                        if (!deepEl || deepEl.classList.contains('d-none')) {
+                            brainBattleViewState.selectedGames = [];
+                        }
                         bbUpdateSetupSummary();
                     }
                 });
@@ -222,6 +233,7 @@
             else if (state.phase === 'playing') {
                 setBrainBattleFinalScrollMode(false);
                 brainBattleViewState.reviewMode = false;
+                brainBattleViewState.reviewDevMode = false;
                 wrapper.classList.remove('bb-setup-mode');
                 wrapper.dataset.rendered = ''; // Сбрасываем флаг сетапа
                 bbSyncViewRound(state);
@@ -251,6 +263,14 @@
                 stopBrainBattleAutoTick('game_over');
                 wrapper.classList.remove('bb-setup-mode');
                 bbResetViewRound();
+                const finishedIds = new Set();
+                if (state.round_id) finishedIds.add(String(state.round_id));
+                if (Array.isArray(state.round_history)) {
+                    state.round_history.forEach((round) => {
+                        if (round?.round_id) finishedIds.add(String(round.round_id));
+                    });
+                }
+                brainBattleViewState.finishedRoundIds = finishedIds;
                 const viewType = brainBattleViewState.reviewMode ? 'review' : 'final';
                 const viewSignature = brainBattleViewState.reviewMode
                     ? getBrainBattleReviewViewSignature(state)
@@ -640,6 +660,8 @@
     function formatTaskValue(value) {
         if (value === null || typeof value === 'undefined' || value === '') return '—';
         const stringValue = String(value);
+        const normalized = stringValue.trim().toLowerCase();
+        if (normalized === 'null' || normalized === 'undefined') return '—';
         return stringValue.startsWith('bi-')
             ? `<i class="bi ${escapeHtml(stringValue)}"></i>`
             : escapeHtml(stringValue);
@@ -757,7 +779,10 @@
         const currentView = brainBattleViewState.currentView;
 
         if ((currentView === 'final' || currentView === 'review') && incomingPhase === 'playing') {
-            return true;
+            if (incomingRoundId && brainBattleViewState.finishedRoundIds?.has(incomingRoundId)) {
+                return true;
+            }
+            return false;
         }
 
         if ((currentView === 'waiting' || currentView === 'round') && incomingPhase === 'playing') {
@@ -904,6 +929,7 @@
 
         history.forEach((round) => {
             const results = round.round_results || {};
+            const isBlindTimerRound = String(round.game_type || '') === 'blind_timer';
             const entries = Object.entries(results).map(([userId, data]) => ({
                 userId: String(userId),
                 score: Number(data.score || 0),
@@ -918,7 +944,7 @@
                 playerStats.bestRoundScore = Math.max(playerStats.bestRoundScore, entry.score);
                 if (entry.correct) {
                     playerStats.correct += 1;
-                    if (playerStats.fastest === null || entry.time < playerStats.fastest) {
+                    if (!isBlindTimerRound && (playerStats.fastest === null || entry.time < playerStats.fastest)) {
                         playerStats.fastest = entry.time;
                     }
                 }
@@ -1093,6 +1119,14 @@
         const library = bbEnsureLibrarySync();
         if (!deep || !library) return;
 
+        const existingCheckboxes = deep.querySelectorAll('.bb-game-checkbox');
+        if (existingCheckboxes.length > 0) {
+            brainBattleViewState.selectedGames = Array.from(existingCheckboxes)
+                .filter(cb => cb.checked)
+                .map(cb => cb.value);
+        }
+        const selectedGamesSet = new Set(brainBattleViewState.selectedGames || []);
+
         const gameNames = bbGetSetupGameNames();
         const categoryNames = Object.fromEntries(Object.entries(bbGetSetupCategoryMeta()).map(([key, value]) => [key, value.label]));
 
@@ -1103,9 +1137,10 @@
                 <div class="small text-muted fw-bold">${games.length} игр</div>
             </div>`;
             games.forEach((game) => {
+                const checkedAttr = selectedGamesSet.has(game) ? ' checked' : '';
                 html += `
                 <label class="bb-category-item py-1">
-                    <input type="checkbox" class="bb-game-checkbox" value="${game}">
+                    <input type="checkbox" class="bb-game-checkbox" value="${game}"${checkedAttr}>
                     <span class="fw-bold text-body small ms-2">${gameNames[game] || game}</span>
                 </label>`;
             });
@@ -1118,11 +1153,14 @@
         const summaryLine = document.getElementById('bb-setup-summary-line');
 
         const selectedCategories = Array.from(document.querySelectorAll('.bb-checkbox:checked')).map(cb => cb.value);
-        const selectedGames = Array.from(document.querySelectorAll('.bb-game-checkbox:checked')).map(cb => cb.value);
+        const domSelectedGames = Array.from(document.querySelectorAll('.bb-game-checkbox:checked')).map(cb => cb.value);
         const deepVisible = !document.getElementById('bb-deep-settings')?.classList.contains('d-none');
         const library = bbEnsureLibrarySync();
         const rounds = Number(roundsInput?.value || 0);
-        const gamesCount = deepVisible ? selectedGames.length : bbCountLibraryGames(library, selectedCategories);
+        const presetSelectedCount = (brainBattleViewState.selectedGames || []).length;
+        const gamesCount = deepVisible
+            ? domSelectedGames.length
+            : (presetSelectedCount > 0 ? presetSelectedCount : bbCountLibraryGames(library, selectedCategories));
 
         if (summaryLine) {
             summaryLine.textContent = `${rounds} раундов • ${selectedCategories.length} категорий • ${gamesCount} мини-игр`;
@@ -1146,7 +1184,8 @@
             cb.checked = categoriesSet.has(cb.value);
         });
 
-        const selectedGamesSet = new Set(preset.selectedGames || []);
+        brainBattleViewState.selectedGames = Array.isArray(preset.selectedGames) ? [...preset.selectedGames] : [];
+        const selectedGamesSet = new Set(brainBattleViewState.selectedGames);
         document.querySelectorAll('.bb-game-checkbox').forEach(cb => {
             cb.checked = selectedGamesSet.has(cb.value);
         });
@@ -1455,7 +1494,9 @@
                 </div>
                 <div class="text-end">
                     <div class="small text-uppercase fw-bold text-muted">Правильный ответ</div>
-                    <div class="fw-bold text-primary">${formatTaskValue(round.correct_val)}</div>
+                    <div class="fw-bold text-primary">${formatTaskValue(
+                        round.correct_val ?? (round.game_type === 'blind_timer' && round.target ? `${(Number(round.target) / 1000).toFixed(0)} с` : null)
+                    )}</div>
                 </div>
             </div>
             <div class="bb-audit-meta mb-3">
@@ -2555,18 +2596,19 @@
         
         // Если открыты расширенные настройки и выбраны игры - приоритет им
         const isDeepActive = !document.getElementById('bb-deep-settings').classList.contains('d-none');
-        
+        const activeSelectedGames = isDeepActive ? selectedGames : (brainBattleViewState.selectedGames || []);
+
         if (isDeepActive && selectedGames.length === 0) {
             return showAlert("Внимание", "Выберите хотя бы одну игру из списка!", 'warning');
         }
-        if (!isDeepActive && categories.length === 0) {
+        if (!isDeepActive && activeSelectedGames.length === 0 && categories.length === 0) {
             return showAlert("Внимание", "Выберите категорию!", 'warning');
         }
 
         sendGameAction('setup_game', { 
             rounds: rounds, 
             categories: JSON.stringify(categories),
-            selected_games: JSON.stringify(isDeepActive ? selectedGames : [])
+            selected_games: JSON.stringify(activeSelectedGames)
         });
     }
 
@@ -2590,7 +2632,7 @@
         }
 
         cleanupBrainBattleRound();
-        const response = await sendGameAction('submit_result', { round_id: roundId, time_ms: time, answer: answer });
+        const response = await sendGameAction('submit_result', { round_id: roundId, time_ms: time, answer: answer ?? '' });
         if (response?.status === 'ok' && response.round_id === roundId &&
             typeof response.correct === 'boolean' && brainBattleViewState.currentRoundId === roundId) {
             bbPlaySound(response.correct ? 'success_bright' : 'error_soft');
@@ -2690,6 +2732,12 @@
             },
             'return-to-room': function () {
                 clearBrainBattleScreenModes();
+                if (typeof window.backToLobby === 'function') {
+                    return window.backToLobby();
+                }
+                if (typeof window.leaveRoom === 'function') {
+                    return window.leaveRoom();
+                }
                 if (typeof window.checkState === 'function') {
                     window.checkState();
                 }

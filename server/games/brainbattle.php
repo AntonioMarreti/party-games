@@ -763,17 +763,20 @@ function bbBuildMatchSummaryPayload($state, $players)
 
             if ($correct) {
                 $statsByPlayer[$playerId]['correct_answers']++;
-                if ($statsByPlayer[$playerId]['fastest_correct_ms'] === null || $timeMs < $statsByPlayer[$playerId]['fastest_correct_ms']) {
-                    $statsByPlayer[$playerId]['fastest_correct_ms'] = $timeMs;
-                }
+                $roundGameType = (string) ($round['game_type'] ?? '');
+                if ($roundGameType !== 'blind_timer') {
+                    if ($statsByPlayer[$playerId]['fastest_correct_ms'] === null || $timeMs < $statsByPlayer[$playerId]['fastest_correct_ms']) {
+                        $statsByPlayer[$playerId]['fastest_correct_ms'] = $timeMs;
+                    }
 
-                if ($fastestAnswer === null || $timeMs < $fastestAnswer['time_ms']) {
-                    $fastestAnswer = [
-                        'name' => $statsByPlayer[$playerId]['name'],
-                        'time_ms' => $timeMs,
-                        'round_number' => (int) ($round['round_number'] ?? 0),
-                        'game_type' => (string) ($round['game_type'] ?? '')
-                    ];
+                    if ($fastestAnswer === null || $timeMs < $fastestAnswer['time_ms']) {
+                        $fastestAnswer = [
+                            'name' => $statsByPlayer[$playerId]['name'],
+                            'time_ms' => $timeMs,
+                            'round_number' => (int) ($round['round_number'] ?? 0),
+                            'game_type' => $roundGameType
+                        ];
+                    }
                 }
             } else {
                 $statsByPlayer[$playerId]['wrong_answers']++;
@@ -1208,9 +1211,26 @@ function generateTaskData($type, $skipExternalGeneration = false, $excludedSigna
         elseif ($op === '*')
             $ans = $a * $b;
 
-        $opts = [$ans, $ans + rand(1, 5), $ans - rand(1, 5), $ans + 10];
-        if ($op === '*')
-            $opts = [$ans, $ans + $a, $ans - $b, $ans + rand(2, 10)];
+        $candidates = ($op === '*')
+            ? [$ans + $a, $ans - $b, $ans + rand(2, 10), $ans - $a, $ans + $b]
+            : [$ans + rand(1, 5), $ans - rand(1, 5), $ans + 10, $ans - 10];
+        $opts = [$ans];
+        foreach ($candidates as $cand) {
+            if (count($opts) >= 4) {
+                break;
+            }
+            if (!in_array($cand, $opts, true)) {
+                $opts[] = $cand;
+            }
+        }
+        $offset = 1;
+        while (count($opts) < 4) {
+            $cand = $ans + $offset;
+            if (!in_array($cand, $opts, true)) {
+                $opts[] = $cand;
+            }
+            $offset = $offset > 0 ? -$offset : (-$offset + 1);
+        }
 
         shuffle($opts);
         return ['type' => $type, 'title' => 'Математика', 'question' => "$a $op $b", 'options' => $opts, 'correct_val' => $ans];
@@ -2123,9 +2143,23 @@ function generateTaskData($type, $skipExternalGeneration = false, $excludedSigna
             $grid[] = $others[1];
         shuffle($grid);
 
-        $opts = [$count, $count + 1, $count - 1, rand(8, 12)];
-        sort($opts);
-        $opts = array_unique($opts);
+        $opts = [$count];
+        $candidates = [$count + 1, $count - 1, rand(8, 12), $count + 2, max(1, $count - 2), $count + 3];
+        foreach ($candidates as $cand) {
+            if (count($opts) >= 4) {
+                break;
+            }
+            if ($cand >= 1 && !in_array($cand, $opts, true)) {
+                $opts[] = $cand;
+            }
+        }
+        $fallback = 1;
+        while (count($opts) < 4) {
+            if (!in_array($fallback, $opts, true)) {
+                $opts[] = $fallback;
+            }
+            $fallback++;
+        }
         shuffle($opts);
 
         return [
@@ -2483,16 +2517,19 @@ function processBots($pdo, $roomId, &$state)
         $isCorrect = false;
         $timeMs = rand(2000, 8000); // Random speed 2s - 8s
 
+        $botBlindDisplay = null;
         if ($gameType === 'blind_timer') {
-            // Special case logic for blind timer
-            // Difficulty 1 => huge error, 10 => small error
-            $diff = $brain->getPersona()->difficulty;
-            $target = $roundData['target'];
-            $errorMargin = rand(0, 1000) * (11 - $diff); // 1=>10000ms err max, 10=>1000ms err max
-            if (rand(0, 1))
-                $errorMargin *= -1;
+            // Special case logic for blind timer: timeMs stores accuracy delta (error in ms)
+            // Difficulty 1 => larger error, 10 => smaller error
+            $diff = max(1, min(10, (int) $brain->getPersona()->difficulty));
+            $target = (int) ($roundData['target'] ?? 5000);
+            $maxError = max(250, (11 - $diff) * 350);
+            $errorMs = rand(50, $maxError);
+            $signedOffset = rand(0, 1) ? $errorMs : -$errorMs;
+            $stoppedMs = max(0, $target + $signedOffset);
 
-            $timeMs = abs($target + $errorMargin); // "Time" here is the stop time
+            $timeMs = $errorMs;
+            $botBlindDisplay = number_format($stoppedMs / 1000, 3, '.', '') . ' с';
             $isCorrect = true; // Always "correct" submission, score depends on accuracy
         } elseif ($correctIndex !== -1) {
             // Standard Quiz/Option games
@@ -2514,16 +2551,13 @@ function processBots($pdo, $roomId, &$state)
             }
         }
 
-        if ($isCorrect && $gameType === 'blind_timer') {
-            $timeMs = abs(($state['round_data']['target'] ?? 0) - $timeMs); // Delta
-        }
         $scoreBreakdown = bbBuildScoreBreakdown($gameType, $timeMs, $isCorrect);
         $score = (int) $scoreBreakdown['final_score'];
 
         // Record Result
         $botAnswer = null;
         if ($gameType === 'blind_timer') {
-            $botAnswer = (string) $timeMs;
+            $botAnswer = $botBlindDisplay ?? (number_format($timeMs / 1000, 3, '.', '') . ' с');
         } elseif ($correctIndex !== -1 && isset($options[$chosenIndex])) {
             $botAnswer = $options[$chosenIndex];
         } elseif ($gameType === 'reaction_test') {

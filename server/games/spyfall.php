@@ -53,8 +53,17 @@ function handleGameAction($pdo, $room, $user, $postData)
         if (isset($postData['time_limit'])) {
             $state['time_limit'] = (int) $postData['time_limit'];
         }
-        if (isset($postData['packs']) && is_array($postData['packs'])) {
-            $state['selected_packs'] = array_map('basename', $postData['packs']);
+        if (isset($postData['packs'])) {
+            $rawPacks = $postData['packs'];
+            if (is_string($rawPacks)) {
+                $decoded = json_decode($rawPacks, true);
+                if (is_array($decoded)) {
+                    $rawPacks = $decoded;
+                }
+            }
+            if (is_array($rawPacks) && count($rawPacks) > 0) {
+                $state['selected_packs'] = array_values(array_unique(array_map('basename', $rawPacks)));
+            }
         }
         updateGameState($room['id'], $state);
         return ['status' => 'ok'];
@@ -97,11 +106,11 @@ function handleGameAction($pdo, $room, $user, $postData)
 
         // Pick Spy
         $spyIndex = array_rand($players);
-        $state['spy_id'] = $players[$spyIndex];
+        $state['spy_id'] = (string) $players[$spyIndex];
 
         $state['roles'] = [];
         foreach ($players as $pid) {
-            if ($pid === $state['spy_id']) {
+            if ((string) $pid === $state['spy_id']) {
                 $state['roles'][(string) $pid] = 'Шпион';
             } else {
                 $state['roles'][(string) $pid] = array_pop($rolesAvailable) ?? 'Местный житель';
@@ -165,17 +174,17 @@ function handleGameAction($pdo, $room, $user, $postData)
 
     if ($type === 'vote_spy' && $state['phase'] === 'playing') {
         $targetId = $postData['target_id'] ?? null;
-        if ($targetId) {
-            $state['votes'][(string) $user['id']] = (string) $targetId;
+        if ($targetId !== null && $targetId !== '') {
+            if ((string) $targetId === (string) $user['id']) {
+                return ['status' => 'error', 'message' => 'Нельзя голосовать за самого себя'];
+            }
 
-            // Check if all players (except the voted one or spy) have voted for the same person?
-            // Usually spyfall voting requires a unanimous vote. We will simplified: 
-            // If majority of players vote for someone, the game ends.
+            $state['votes'][(string) $user['id']] = (string) $targetId;
 
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM room_players WHERE room_id = ?");
             $stmt->execute([$room['id']]);
-            $totalPlayers = $stmt->fetchColumn();
-            $requiredVotes = ceil($totalPlayers / 2); // Simple majority for MVP
+            $totalPlayers = (int) $stmt->fetchColumn();
+            $requiredVotes = (int) floor($totalPlayers / 2) + 1; // Strict majority
 
             $counts = array_count_values($state['votes']);
             arsort($counts);

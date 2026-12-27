@@ -19,6 +19,7 @@ function getInitialState()
         'headMoved' => 0,
         'isFirstTurn' => ['white' => true, 'black' => true],
         'winner' => null,
+        'winType' => null,
         'version' => 0,
         'rollId' => 0,
         'startRollId' => 0,
@@ -498,6 +499,32 @@ function bgAdvanceTurn(&$state)
     $state['version'] = (int) $state['version'] + 1;
 }
 
+function bgDetermineWinType($state, $winner)
+{
+    if ($winner !== 'white' && $winner !== 'black') {
+        return null;
+    }
+
+    $loser = $winner === 'white' ? 'black' : 'white';
+    $loserOff = $loser === 'white' ? (int) ($state['whiteOff'] ?? 0) : (int) ($state['blackOff'] ?? 0);
+    if ($loserOff > 0) {
+        return 'oin';
+    }
+
+    $board = $state['board'] ?? [];
+    for ($i = 0; $i < 24; $i++) {
+        $cell = $board[$i] ?? null;
+        if ($cell && ($cell['player'] ?? null) === $loser && (int) ($cell['count'] ?? 0) > 0) {
+            // Koks: loser bore off 0 checkers and still has checkers in winner's home or own starting quadrant
+            if (bgProgressFor($winner, $i) >= 18 || bgProgressFor($loser, $i) < 6) {
+                return 'koks';
+            }
+        }
+    }
+
+    return 'mars';
+}
+
 function bgApplyMove(&$state, $player, $fromIndex, $targetIndex, $autoAdvance = true)
 {
     $state['movesLeft'] = array_values($state['movesLeft'] ?? []);
@@ -538,12 +565,14 @@ function bgApplyMove(&$state, $player, $fromIndex, $targetIndex, $autoAdvance = 
             if ((int) $state['whiteOff'] === 15) {
                 $state['status'] = 'finished';
                 $state['winner'] = 'white';
+                $state['winType'] = bgDetermineWinType($state, 'white');
             }
         } else {
             $state['blackOff'] = (int) $state['blackOff'] + 1;
             if ((int) $state['blackOff'] === 15) {
                 $state['status'] = 'finished';
                 $state['winner'] = 'black';
+                $state['winType'] = bgDetermineWinType($state, 'black');
             }
         }
     } else {
@@ -1233,6 +1262,9 @@ function bgRecordFinalStatsIfNeeded($pdo, $room, &$state)
     }
 
     $winner = $state['winner'] ?? null;
+    if ($winner && empty($state['winType'])) {
+        $state['winType'] = bgDetermineWinType($state, $winner);
+    }
     $playersData = [];
     foreach ($players as $index => $player) {
         $color = $index === 0 ? 'white' : 'black';

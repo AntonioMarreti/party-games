@@ -1612,6 +1612,12 @@ function renderBgFinishModalContent(engine, res, myColor) {
     });
     const isWin = engine.winner === myColor;
     const title = isWin ? 'Вы выиграли!' : `Победили ${engine.winner === 'white' ? 'белые' : 'черные'}`;
+    const winTypeLabels = {
+        koks: 'Кокс (×3)',
+        mars: 'Марс (×2)',
+        oin: 'Оин (×1)'
+    };
+    const winTypeLabel = engine.winType && winTypeLabels[engine.winType] ? winTypeLabels[engine.winType] : '';
 
     return `
         <div class="bg-menu-content bg-finish-modal-card" onclick="event.stopPropagation()">
@@ -1620,6 +1626,7 @@ function renderBgFinishModalContent(engine, res, myColor) {
                     <i class="bi ${isWin ? 'bi-trophy-fill' : 'bi-flag-fill'}"></i>
                 </div>
                 <div class="bg-finish-title">${bgEscapeHtml(title)}</div>
+                ${winTypeLabel ? `<div class="bg-finish-win-type fw-bold text-primary small mb-1">${bgEscapeHtml(winTypeLabel)}</div>` : ''}
                 <div class="bg-finish-score">Снято: белые ${engine.whiteOff}/15 · черные ${engine.blackOff}/15</div>
             </div>
             ${summary ? window.GameSummaryProvider.render(summary, {
@@ -2354,6 +2361,7 @@ window.bgRestartGame = async function () {
                 window._bgEngine = new BackgammonEngine();
             }
             window._bgEngine.reset();
+            window._bgLastAnimatedMoveVersion = 0;
             window._bgEngine.syncState(res.state);
             if (window._bgLastRes?.room) {
                 window._bgLastRes.room.game_state = res.state;

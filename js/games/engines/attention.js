@@ -273,11 +273,13 @@ window.BB_MECHANICS.thimbles = function (wrapper, task) {
     }, 400);
 
     let ballLogicPos = task.initial_ball;
+    let thimblesReadyAt = null;
 
     function runSwaps(idx) {
         if (window.bbIsRoundActive && !window.bbIsRoundActive(roundId)) return;
         if (idx >= task.swaps.length) {
             thimblesReady = true;
+            thimblesReadyAt = performance.now();
             if (window.bbResetTimer) window.bbResetTimer();
             if (statusEl) {
                 statusEl.innerText = 'ГДЕ ШАРИК?';
@@ -331,6 +333,7 @@ window.BB_MECHANICS.thimbles = function (wrapper, task) {
     window.brainBattleRoundState.thimblesCupClick = function(domId) {
         if (!thimblesReady) return;
         thimblesReady = false;
+        const elapsedMs = thimblesReadyAt !== null ? Math.max(0, performance.now() - thimblesReadyAt) : null;
 
         setCupTransform(domId, cupX[domId], -80, 400);
 
@@ -348,7 +351,7 @@ window.BB_MECHANICS.thimbles = function (wrapper, task) {
         }
 
         window.bbSetTimeout(() => {
-            window.bbSubmit(clickedLogicPos.toString());
+            window.bbSubmit(clickedLogicPos.toString(), null, elapsedMs);
         }, 1500);
     };
 };

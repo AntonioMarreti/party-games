@@ -4,6 +4,8 @@ let spyfallTimerInterval = null;
 let spyfallEndTimeInFlight = false;
 let spyfallLastEndTimeAttempt = 0;
 let spyfallNonHostGraceSec = 2;
+const spyfallPackLocationsCache = {};
+const spyfallPackFetchPromises = {};
 
 function clearSpyfallTimer() {
     if (spyfallTimerInterval) {
@@ -188,8 +190,17 @@ function updateSpyfallData(state, res, wrapper, myId) {
         clearSpyfallTimer();
         const packsContainer = document.getElementById('spyfall-packs-container');
         if (packsContainer && state.available_packs) {
-            packsContainer.innerHTML = state.available_packs.map(p => `
-                <div class="spyfall-pack-card ${state.selected_packs.includes(p.id) ? 'selected' : ''}">
+            const selectedPacks = Array.isArray(state.selected_packs) ? state.selected_packs : [];
+            const isHostClient = Boolean(res.is_host);
+            const packsSig = JSON.stringify([isHostClient, selectedPacks, state.available_packs.map(p => p.id)]);
+            if (packsContainer.dataset.packsSig !== packsSig) {
+                packsContainer.dataset.packsSig = packsSig;
+                packsContainer.innerHTML = state.available_packs.map(p => {
+                    const safeId = String(p.id || '').replace(/'/g, "\\'");
+                    const clickAttr = isHostClient ? ` onclick="window.spyfallTogglePack('${safeId}')"` : '';
+                    const cursorStyle = isHostClient ? ' style="cursor:pointer;"' : '';
+                    return `
+                <div class="spyfall-pack-card ${selectedPacks.includes(p.id) ? 'selected' : ''}"${clickAttr}${cursorStyle}>
                     <div class="spyfall-pack-icon"><i class="bi bi-box-seam"></i></div>
                     <div>
                         <div class="fw-bold">${p.name}</div>
@@ -197,7 +208,9 @@ function updateSpyfallData(state, res, wrapper, myId) {
                     </div>
                     <div class="spyfall-pack-check"><i class="bi bi-check-lg text-white"></i></div>
                 </div>
-            `).join('');
+            `;
+                }).join('');
+            }
         }
     }
     else if (state.phase === 'playing') {
@@ -253,7 +266,7 @@ function updateSpyfallData(state, res, wrapper, myId) {
             spyfallTimerInterval = setInterval(updateTimer, 1000);
         }
 
-        const isSpy = state.spy_id === myId;
+        const isSpy = String(state.spy_id) === String(myId);
         const myRole = state.roles[myId];
 
         // My Role Card
@@ -268,24 +281,46 @@ function updateSpyfallData(state, res, wrapper, myId) {
                 `;
                 document.getElementById('spyfall-spy-controls').style.display = 'block';
 
-                // Fetch and render locations for spy guessing
-                fetch('server/games/packs/spyfall/base.json')
-                    .then(r => r.json())
-                    .then(data => {
-                        const locsEl = document.getElementById('spyfall-locations');
-                        const modalLocsEl = document.getElementById('spy-guess-locations');
-                        if (data.locations) {
-                            const allLocs = Object.keys(data.locations).sort();
-
-                            if (locsEl && locsEl.innerHTML === '') {
-                                locsEl.innerHTML = allLocs.map(l => `<div class="spyfall-location-pill" onclick="this.classList.toggle('crossed')">${l}</div>`).join('');
-                            }
-
-                            if (modalLocsEl && modalLocsEl.innerHTML === '') {
-                                modalLocsEl.innerHTML = allLocs.map(l => `<button class="glass-btn glass-btn-primary py-2 px-3" style="font-size:12px;" onclick="window.spyfallGuessLocation('${l}')">${l}</button>`).join('');
-                            }
-                        }
-                    }).catch(e => console.error(e));
+                // Load and cache locations for selected packs
+                const packIds = Array.isArray(state.selected_packs) && state.selected_packs.length > 0
+                    ? state.selected_packs
+                    : ['base'];
+                const renderSpyLocations = (allLocs) => {
+                    const locsEl = document.getElementById('spyfall-locations');
+                    const modalLocsEl = document.getElementById('spy-guess-locations');
+                    if (locsEl && locsEl.innerHTML === '') {
+                        locsEl.innerHTML = allLocs.map(l => `<div class="spyfall-location-pill" onclick="this.classList.toggle('crossed')">${l}</div>`).join('');
+                    }
+                    if (modalLocsEl && modalLocsEl.innerHTML === '') {
+                        modalLocsEl.innerHTML = allLocs.map(l => `<button class="glass-btn glass-btn-primary py-2 px-3" style="font-size:12px;" onclick="window.spyfallGuessLocation('${String(l).replace(/'/g, "\\'")}')">${l}</button>`).join('');
+                    }
+                };
+                const loadPack = (packId) => {
+                    if (Array.isArray(spyfallPackLocationsCache[packId])) {
+                        return Promise.resolve(spyfallPackLocationsCache[packId]);
+                    }
+                    if (!spyfallPackFetchPromises[packId]) {
+                        spyfallPackFetchPromises[packId] = fetch(`server/games/packs/spyfall/${encodeURIComponent(packId)}.json`)
+                            .then(r => r.json())
+                            .then(data => {
+                                const locs = data && data.locations ? Object.keys(data.locations) : [];
+                                spyfallPackLocationsCache[packId] = locs;
+                                return locs;
+                            })
+                            .catch(e => {
+                                delete spyfallPackFetchPromises[packId];
+                                console.error(e);
+                                return [];
+                            });
+                    }
+                    return spyfallPackFetchPromises[packId];
+                };
+                Promise.all(packIds.map(loadPack)).then(lists => {
+                    const allLocs = Array.from(new Set(lists.flat())).sort();
+                    if (allLocs.length > 0) {
+                        renderSpyLocations(allLocs);
+                    }
+                });
 
             } else {
                 cardBack.className = 'role-card-back';

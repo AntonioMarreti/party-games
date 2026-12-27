@@ -142,14 +142,25 @@ window.BB_MECHANICS.timing_safe = function (wrapper, task) {
     let pos = 0;
     let dir = 1;
     const speed = task.speed || 3;
+    let lastFrameTime = null;
 
     let frameHandle = null;
-    const anim = () => {
+    const anim = (now) => {
         if (window.bbIsRoundActive && !window.bbIsRoundActive(roundId)) return;
         const cursor = document.getElementById('safe-cursor');
         if (!cursor) return;
-        pos += dir * speed;
-        if (pos > 98 || pos < 0) dir *= -1;
+        const timestamp = typeof now === 'number' ? now : performance.now();
+        const dtMs = lastFrameTime === null ? (1000 / 60) : Math.min(50, Math.max(0, timestamp - lastFrameTime));
+        lastFrameTime = timestamp;
+
+        pos += dir * speed * (dtMs / (1000 / 60));
+        if (pos >= 98) {
+            pos = 98;
+            dir = -1;
+        } else if (pos <= 0) {
+            pos = 0;
+            dir = 1;
+        }
         cursor.style.left = pos + '%';
         frameHandle = window.bbRequestAnimationFrame ? window.bbRequestAnimationFrame(anim) : requestAnimationFrame(anim);
     };

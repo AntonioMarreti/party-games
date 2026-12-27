@@ -176,7 +176,7 @@ window.BB_MECHANICS.blind_timer = function (wrapper, task) {
             btn.style.opacity = '0.5';
 
             window.bbSetTimeout(() => {
-                window.bbSubmit(null, null, diff, true);
+                window.bbSubmit(`${timeSec.toFixed(3)} с`, null, diff, true);
             }, 1200);
         }
     };
