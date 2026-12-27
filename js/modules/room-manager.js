@@ -1606,6 +1606,103 @@ function openQrModal() {
     }
 }
 
+let _copyRoomCodeFeedbackTimer = null;
+
+async function copyTextWithFallback(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (err) {
+            // Fallback below when clipboard API is blocked or unavailable
+        }
+    }
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    } catch (err) {
+        return false;
+    }
+}
+
+async function copyRoomCodeOnly(event) {
+    if (event) event.stopPropagation();
+
+    const code = String(
+        window.currentRoomCode ||
+        document.getElementById('room-code-display')?.textContent ||
+        document.getElementById('modal-room-code-text')?.textContent ||
+        ''
+    ).trim();
+    if (!code || code === '...') return;
+
+    const copied = await copyTextWithFallback(code);
+    if (!copied) {
+        if (window.showAlert) {
+            window.showAlert('Код комнаты', `Скопируйте код вручную: ${code}`, 'info');
+        }
+        return;
+    }
+
+    if (window.Telegram?.WebApp?.HapticFeedback?.impactOccurred) {
+        window.Telegram.WebApp.HapticFeedback.impactOccurred('light');
+    } else if (window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred) {
+        window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+    }
+
+    const lobbyBtn = document.getElementById('btn-copy-room-code-lobby');
+    const lobbyHint = document.getElementById('room-code-copy-hint');
+    const lobbyIcon = document.getElementById('room-code-copy-icon');
+
+    const modalBtn = document.getElementById('btn-copy-room-code-modal');
+    const modalLabel = document.getElementById('modal-room-code-copy-label');
+    const modalIcon = document.getElementById('modal-room-code-copy-icon');
+
+    if (lobbyBtn) lobbyBtn.classList.add('is-copied');
+    if (lobbyHint) lobbyHint.textContent = 'Код скопирован!';
+    if (lobbyIcon) {
+        lobbyIcon.classList.remove('bi-copy');
+        lobbyIcon.classList.add('bi-check-lg');
+    }
+
+    if (modalBtn) modalBtn.classList.add('is-copied');
+    if (modalLabel) modalLabel.textContent = 'Код скопирован!';
+    if (modalIcon) {
+        modalIcon.classList.remove('bi-copy');
+        modalIcon.classList.add('bi-check-lg');
+    }
+
+    if (_copyRoomCodeFeedbackTimer) {
+        clearTimeout(_copyRoomCodeFeedbackTimer);
+    }
+    _copyRoomCodeFeedbackTimer = setTimeout(() => {
+        if (lobbyBtn) lobbyBtn.classList.remove('is-copied');
+        if (lobbyHint) lobbyHint.textContent = 'Шаг 1 · Код комнаты';
+        if (lobbyIcon) {
+            lobbyIcon.classList.remove('bi-check-lg');
+            lobbyIcon.classList.add('bi-copy');
+        }
+
+        if (modalBtn) modalBtn.classList.remove('is-copied');
+        if (modalLabel) modalLabel.textContent = 'Скопировать код';
+        if (modalIcon) {
+            modalIcon.classList.remove('bi-check-lg');
+            modalIcon.classList.add('bi-copy');
+        }
+        _copyRoomCodeFeedbackTimer = null;
+    }, 1500);
+}
+
 async function copyInviteLink() {
     const inviteLink = getRoomInviteLink(window.currentRoomCode);
     try {
@@ -2002,6 +2099,7 @@ window.RoomManager = {
 
     // NEW
     openQrModal,
+    copyRoomCodeOnly,
     copyInviteLink,
     scanQrCode,
 
@@ -2045,6 +2143,7 @@ window.renderPlayerList = renderPlayerList;
 // New Aliases
 window.getRoomInviteLink = getRoomInviteLink;
 window.openQrModal = openQrModal;
+window.copyRoomCodeOnly = copyRoomCodeOnly;
 window.copyInviteLink = copyInviteLink;
 window.scanQrCode = scanQrCode;
 window.loadLocalRooms = loadLocalRooms;

@@ -2,8 +2,8 @@
 <div id="screen-sessions" class="screen">
     <div class="room-content-wrapper">
         <div class="d-flex align-items-center mb-4">
-            <button class="btn-back me-3" onclick="window.showScreen('settings')"
-                style="color: var(--primary-color) !important; background: var(--bg-card); border: 1px solid var(--primary-color);">
+            <button type="button" class="btn-back me-3" onclick="window.showScreen('settings')" aria-label="Назад"
+                style="width: 44px; height: 44px; min-width: 44px; min-height: 44px; color: var(--primary-color) !important; background: var(--bg-card); border: 1px solid var(--primary-color);">
                 <i class="bi bi-chevron-left"></i>
             </button>
             <div class="flex-grow-1">
@@ -16,7 +16,7 @@
         <div id="sessions-list" class="sessions-list mb-3"></div>
 
         <!-- Revoke All Button (shown if >1 sessions) -->
-        <button class="btn w-100 btn-outline-danger mb-4" style="border-radius:14px; font-weight:600;"
+        <button type="button" class="btn w-100 btn-outline-danger mb-4" style="min-height: 46px; border-radius:14px; font-weight:600;"
             onclick="window.SessionManager.revokeAll()">
             <i class="bi bi-slash-circle me-2"></i>Закрыть все остальные сеансы
         </button>

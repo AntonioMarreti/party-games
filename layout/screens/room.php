@@ -13,10 +13,16 @@
 
         <!-- Карточка с кодом комнаты -->
         <div class="room-code-card">
-            <div class="room-code-info" onclick="openQrModal()" role="button" tabindex="0" title="Нажмите, чтобы показать QR и ссылку">
-                <span class="room-code-label">Шаг 1 · Код комнаты</span>
-                <span class="room-code-value" id="room-code-display">...</span>
-            </div>
+            <button type="button" class="btn-unstyled room-code-info" id="btn-copy-room-code-lobby"
+                onclick="copyRoomCodeOnly(event)" aria-label="Скопировать код комнаты" title="Скопировать код">
+                <span class="room-code-label" id="room-code-copy-hint">Шаг 1 · Код комнаты</span>
+                <span class="room-code-value-row">
+                    <span class="room-code-value" id="room-code-display">...</span>
+                    <span class="room-code-copy-badge" aria-hidden="true">
+                        <i class="bi bi-copy" id="room-code-copy-icon"></i>
+                    </span>
+                </span>
+            </button>
             <div class="room-code-actions">
                 <button type="button" class="btn room-action-btn" onclick="openQrModal()" aria-label="Поделиться или QR-код" title="QR-код и ссылка">
                     <i class="bi bi-qr-code-scan"></i>

@@ -33,7 +33,10 @@ $paletteDefinitions = [
                 </div>
                 <div class="palette-hero-footer">
                     <span class="palette-hero-name" id="palette-hero-name">Янтарный сапфир</span>
-                    <i class="bi bi-check-circle-fill palette-hero-check" aria-hidden="true"></i>
+                    <span class="palette-hero-active-pill">
+                        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                        <span>Активна</span>
+                    </span>
                 </div>
             </section>
 
@@ -64,9 +67,8 @@ $paletteDefinitions = [
             </section>
         </div>
 
-        <footer class="palette-picker-footer">
-            <button type="button" class="palette-action palette-action-secondary" id="palette-cancel-button" onclick="ThemeManager.cancelPalettePreview()">Назад</button>
-            <button type="button" class="palette-action palette-action-primary" id="palette-apply-button" onclick="ThemeManager.commitPalettePreview()" disabled>Применить</button>
+        <footer class="palette-picker-footer palette-picker-footer-single">
+            <button type="button" class="palette-action palette-action-primary" id="palette-done-button" onclick="ThemeManager.commitPalettePreview()">Готово</button>
         </footer>
     </div>
 </div>

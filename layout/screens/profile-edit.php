@@ -1,8 +1,8 @@
 <div id="screen-profile-edit" class="screen">
     <div class="room-content-wrapper">
         <div class="d-flex align-items-center justify-content-between mb-3 pt-2">
-            <button class="btn-back" onclick="closeProfileEditor()"
-                style="width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--text-main); background: var(--bg-secondary); border: none;">
+            <button type="button" class="btn-back" onclick="closeProfileEditor()" aria-label="Назад"
+                style="width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--text-main); background: var(--bg-secondary); border: none;">
                 <i class="bi bi-chevron-left fs-5"></i>
             </button>
             <h5 class="fw-bold m-0 flex-grow-1 text-center pe-5">Профиль</h5>
@@ -15,24 +15,27 @@
                 style="width: 70px; height: 70px; border-radius: 50%; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.1); border: 2px solid var(--bg-app);">
                 <!-- Preview injected here -->
             </div>
-            <div class="flex-grow-1">
-                <label class="small text-muted fw-bold text-uppercase mb-1" style="font-size: 10px;">Ваше имя</label>
-                <input type="text"
-                    class="form-control form-control-sm border-0 bg-transparent p-0 fw-bold fs-5 text-truncate"
-                    style="color: var(--text-main); box-shadow: none;" id="profile-name-input" placeholder="Имя">
+            <div class="flex-grow-1 min-w-0">
+                <label for="profile-name-input" class="profile-edit-name-label">Ваше имя</label>
+                <div class="profile-edit-name-wrap">
+                    <input type="text"
+                        class="form-control profile-edit-name-input"
+                        id="profile-name-input" placeholder="Введите имя">
+                    <i class="bi bi-pencil-fill profile-edit-name-icon" aria-hidden="true"></i>
+                </div>
             </div>
         </div>
 
         <div class="mb-2">
             <!-- Tabs -->
-            <div class="d-flex p-1 rounded-3 mb-3" style="background: var(--bg-secondary);">
-                <button class="btn flex-grow-1 rounded-3 py-2 fw-bold text-muted small" style="font-size: 13px;"
+            <div class="d-flex p-1 rounded-3 mb-3 profile-avatar-tabs" style="background: var(--bg-secondary);">
+                <button type="button" class="btn flex-grow-1 rounded-3 fw-bold text-muted profile-avatar-tab-btn"
                     id="tab-btn-emoji" onclick="switchAvatarTab('emoji')">Эмодзи</button>
-                <button class="btn flex-grow-1 rounded-3 py-2 fw-bold text-muted small" style="font-size: 13px;"
+                <button type="button" class="btn flex-grow-1 rounded-3 fw-bold text-muted profile-avatar-tab-btn"
                     id="tab-btn-photo" onclick="switchAvatarTab('photo')">Фото</button>
-                <button class="btn flex-grow-1 rounded-3 py-2 fw-bold text-muted small" style="font-size: 13px;"
+                <button type="button" class="btn flex-grow-1 rounded-3 fw-bold text-muted profile-avatar-tab-btn"
                     id="tab-btn-draw" onclick="switchAvatarTab('draw')">Рисовать</button>
-                <button class="btn flex-grow-1 rounded-3 py-2 fw-bold text-muted small" style="font-size: 13px;"
+                <button type="button" class="btn flex-grow-1 rounded-3 fw-bold text-muted profile-avatar-tab-btn"
                     id="tab-btn-ai" onclick="switchAvatarTab('ai')">AI</button>
             </div>
 
@@ -40,18 +43,18 @@
             <div id="tab-pane-emoji" class="avatar-tab-pane">
                 <div class="p-3 rounded-4" style="background: var(--bg-card); border: 1px solid var(--border-glass);">
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="small text-muted fw-bold text-uppercase" style="font-size: 11px;">Фон</span>
+                        <span class="small text-muted fw-bold text-uppercase" style="font-size: 12px;">Фон</span>
                     </div>
                     <!-- Compact Color Grid -->
                     <div class="color-grid rounded-3 mb-3" id="color-grid"
-                        style="gap: 6px; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));"></div>
+                        style="gap: 8px; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));"></div>
 
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="small text-muted fw-bold text-uppercase" style="font-size: 11px;">Смайл</span>
+                        <span class="small text-muted fw-bold text-uppercase" style="font-size: 12px;">Смайл</span>
                     </div>
                     <!-- Emoji Picker Container -->
                     <div id="emoji-picker-container" class="emoji-grid-scrollable no-scrollbar"
-                        style="max-height: 180px; overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;">
+                        style="max-height: 180px; overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;">
                         <!-- Populated by JS -->
                     </div>
                 </div>
@@ -210,7 +213,8 @@
             onclick="saveProfile()">
             Сохранить
         </button>
-        <button class="btn btn-link w-100 mt-2 text-muted text-decoration-none"
+        <button type="button" class="btn btn-link w-100 mt-2 text-muted text-decoration-none"
+            style="min-height: 44px; display: inline-flex; align-items: center; justify-content: center;"
             onclick="pendingAvatar=null; updatePreview();">
             Сбросить аватар
         </button>

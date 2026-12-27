@@ -444,8 +444,8 @@ function renderDailyTaskModalRow(task) {
         statusHtml = `
             <button type="button" class="btn-unstyled daily-task-modal-status daily-task-modal-status-claim ${isLoading ? 'is-loading' : ''}"
                 onclick="event.stopPropagation(); claimDailyTaskReward(${taskId}, '${code}')"
-                aria-label="Получить ${reward} XP">
-                ${isLoading ? '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>' : claimIcon}
+                aria-label="Забрать ${reward} XP">
+                ${isLoading ? '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>' : `Забрать +${reward} XP`}
             </button>
         `;
     } else if (isClaimed) {
@@ -1301,17 +1301,26 @@ function renderFriends(friends, requests = []) {
             return;
         }
         friends.forEach(f => {
+            const metaText = f.username
+                ? `@${escapeProfileHtml(String(f.username).replace(/^@/, ''))}`
+                : (f.level ? `Уровень ${Number(f.level)}` : 'Друг');
             const div = document.createElement('div');
-            div.className = 'd-flex align-items-center justify-content-between p-2 mb-2 border-bottom';
+            div.className = 'friend-user-row';
+            div.onclick = () => openUserProfile(f.id);
             div.innerHTML = `
-                <div class="d-flex align-items-center gap-2" style="cursor:pointer;" onclick="openUserProfile(${f.id})">
-                     ${typeof window.renderAvatar === 'function' ? window.renderAvatar(f, 'md') : ''}
-                     <div>
-                        <div class="fw-bold">${getSafeUserDisplayName(f)}</div>
-                        <div style="font-size:10px; color: #888;">ID: ${f.id}</div>
-                     </div>
+                <div class="friend-user-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f, 'md') : ''}</div>
+                <div class="friend-user-main">
+                    <div class="friend-user-name">${getSafeUserDisplayName(f)}</div>
+                    <div class="friend-user-meta">${metaText}</div>
                 </div>
-                <button class="btn btn-sm text-danger" onclick="removeFriend(${f.id}, event)" title="Удалить друга"><i class="bi bi-x-lg"></i></button>
+                <div class="friend-user-action d-flex align-items-center gap-2">
+                    <button type="button" class="btn-unstyled friend-action-invite" onclick="inviteFriendToPlay(${f.id}, event)" aria-label="Позвать играть" title="Позвать играть">
+                        <i class="bi bi-controller"></i>
+                    </button>
+                    <button type="button" class="btn-unstyled friend-action-danger" onclick="removeFriend(${f.id}, event)" aria-label="Удалить друга" title="Удалить друга">
+                        <i class="bi bi-person-dash"></i>
+                    </button>
+                </div>
             `;
             listContainer.appendChild(div);
         });
@@ -1359,6 +1368,9 @@ function renderFriendList(friends, query = '') {
     }
 
     friends.forEach(f => {
+        const metaText = f.username
+            ? `@${escapeProfileHtml(String(f.username).replace(/^@/, ''))}`
+            : (f.level ? `Уровень ${Number(f.level)}` : 'Друг');
         const div = document.createElement('div');
         div.className = 'friend-user-row';
         div.onclick = () => openUserProfile(f.id);
@@ -1366,13 +1378,13 @@ function renderFriendList(friends, query = '') {
             <div class="friend-user-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f, 'md') : ''}</div>
             <div class="friend-user-main">
                 <div class="friend-user-name">${getSafeUserDisplayName(f)}</div>
-                <div class="friend-user-meta">Друг</div>
+                <div class="friend-user-meta">${metaText}</div>
             </div>
             <div class="friend-user-action d-flex align-items-center gap-2">
-                <button class="btn-unstyled friend-action-invite" onclick="inviteFriendToPlay(${f.id}, event)" aria-label="Позвать играть" title="Позвать играть">
+                <button type="button" class="btn-unstyled friend-action-invite" onclick="inviteFriendToPlay(${f.id}, event)" aria-label="Позвать играть" title="Позвать играть">
                     <i class="bi bi-controller"></i>
                 </button>
-                <button class="btn-unstyled friend-action-danger" onclick="removeFriend(${f.id}, event)" aria-label="Удалить друга" title="Удалить друга">
+                <button type="button" class="btn-unstyled friend-action-danger" onclick="removeFriend(${f.id}, event)" aria-label="Удалить друга" title="Удалить друга">
                     <i class="bi bi-person-dash"></i>
                 </button>
             </div>
@@ -1406,13 +1418,16 @@ async function searchUsersToAddAction() {
     const input = document.getElementById('friend-add-search-input');
     const query = input ? input.value.trim() : '';
     const resultsArea = document.getElementById('friend-add-search-results');
+    const emptyHint = document.getElementById('friend-add-empty-hint');
     const list = document.getElementById('friend-add-search-list');
 
     if (query.length < 2) {
         if (resultsArea) resultsArea.style.display = 'none';
+        if (emptyHint) emptyHint.style.display = 'flex';
         return;
     }
 
+    if (emptyHint) emptyHint.style.display = 'none';
     if (list) list.innerHTML = '<div class="spinner-border spinner-border-sm text-primary"></div>';
     if (resultsArea) resultsArea.style.display = 'block';
 

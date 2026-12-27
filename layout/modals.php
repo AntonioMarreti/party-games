@@ -359,9 +359,14 @@
                         style="padding: 12px; border-radius: 20px; border: 2px solid #F8F9FA; background: white; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.05));">
                     </div>
                 </div>
-                <h2 class="fw-bold mb-4"
-                    style="font-size: 32px; color: var(--primary-color); letter-spacing: 1.5px; font-family: 'Outfit', sans-serif;"
-                    id="modal-room-code-text">...</h2>
+                <button type="button" class="btn-unstyled qr-modal-code-pill mb-4" id="btn-copy-room-code-modal"
+                    onclick="copyRoomCodeOnly(event)" aria-label="Скопировать код комнаты" title="Скопировать код">
+                    <span class="qr-modal-code-value" id="modal-room-code-text">...</span>
+                    <span class="qr-modal-code-copy-hint">
+                        <i class="bi bi-copy" id="modal-room-code-copy-icon" aria-hidden="true"></i>
+                        <span id="modal-room-code-copy-label">Скопировать код</span>
+                    </span>
+                </button>
                 <div class="d-grid gap-2">
                     <button type="button"
                         class="btn btn-primary py-3 rounded-4 fw-bold shadow-sm d-flex align-items-center justify-content-center"

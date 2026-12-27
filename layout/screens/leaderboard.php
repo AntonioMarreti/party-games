@@ -10,11 +10,11 @@
         <ul class="nav nav-pills nav-fill mb-3 rounded-pill p-1 shadow-sm mx-3"
             style="background: var(--bg-secondary);">
             <li class="nav-item">
-                <a class="nav-link active rounded-pill" id="btn-lb-global" data-bs-toggle="pill" href="#tab-lb-global"
+                <a class="nav-link active rounded-pill d-flex align-items-center justify-content-center" style="min-height: 44px;" id="btn-lb-global" data-bs-toggle="pill" href="#tab-lb-global"
                     onclick="loadLeaderboardList('global')">Глобальный</a>
             </li>
             <li class="nav-item">
-                <a class="nav-link rounded-pill" id="btn-lb-friends" data-bs-toggle="pill" href="#tab-lb-friends"
+                <a class="nav-link rounded-pill d-flex align-items-center justify-content-center" style="min-height: 44px;" id="btn-lb-friends" data-bs-toggle="pill" href="#tab-lb-friends"
                     onclick="loadLeaderboardList('friends')">Друзья</a>
             </li>
         </ul>

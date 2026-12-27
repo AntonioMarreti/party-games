@@ -29,10 +29,11 @@
             <!-- My Friends Tab -->
             <div id="tab-friends-my" class="friends-tab-pane active w-100" style="display: block;">
                 <div class="friend-search-shell mb-3">
+                    <label for="friends-search-input" class="friend-search-label">Фильтр по друзьям</label>
                     <div class="friend-search-input-wrap">
-                        <span class="friend-search-icon bi bi-search"></span>
+                        <span class="friend-search-icon bi bi-search" aria-hidden="true"></span>
                         <input type="text" id="friends-search-input" class="friend-search-field"
-                            placeholder="Фильтр по друзьям"
+                            placeholder="Имя или @username"
                             autocomplete="off"
                             oninput="debounceFilterFriends()">
                     </div>
@@ -50,8 +51,9 @@
             <!-- Find Friends Tab -->
             <div id="tab-friends-find" class="friends-tab-pane w-100" style="display: none;">
                 <div class="friend-search-shell mb-3">
+                    <label for="friend-add-search-input" class="friend-search-label">Найти игрока</label>
                     <div class="friend-search-input-wrap">
-                        <span class="friend-search-icon bi bi-search"></span>
+                        <span class="friend-search-icon bi bi-search" aria-hidden="true"></span>
                         <input type="text" id="friend-add-search-input" class="friend-search-field"
                             placeholder="Введите @username или имя"
                             autocomplete="off"
@@ -61,6 +63,13 @@
                 </div>
                 <div class="small text-muted mb-3 px-1">
                     Минимум 2 символа для поиска. Нажмите на строку для просмотра профиля.
+                </div>
+                <div id="friend-add-empty-hint" class="friend-find-empty-hint">
+                    <div class="friend-find-empty-icon" aria-hidden="true">
+                        <i class="bi bi-person-plus"></i>
+                    </div>
+                    <div class="friend-find-empty-title">Найдите друзей по имени или @username</div>
+                    <p class="friend-find-empty-text">Введите минимум 2 символа в поле выше, чтобы отправить заявку и играть вместе.</p>
                 </div>
                 <div id="friend-add-search-results" class="friend-add-results" style="display:none;">
                     <div id="friend-add-search-list"></div>

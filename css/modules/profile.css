@@ -634,8 +634,10 @@ body.dark-mode .stat-label {
 #screen-friends .friend-action-danger,
 #screen-friends .friend-action-add,
 #screen-friends .friend-action-accept {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 50%;
     border: 1px solid var(--divider);
     background: transparent;
@@ -673,10 +675,10 @@ body.dark-mode .stat-label {
 #screen-friends .friend-action-invite,
 #screen-friends .friend-action-invite-cta {
     position: relative;
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    min-height: 34px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 50% !important;
     border: none !important;
     background: var(--primary-color) !important;
@@ -754,14 +756,75 @@ body.dark-mode .stat-label {
     border: none !important;
     font-size: 13px !important;
     font-weight: 700 !important;
-    padding: 7px 16px !important;
+    padding: 10px 16px !important;
     color: var(--text-muted) !important;
     background: transparent !important;
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
-    min-height: 38px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+
+#screen-friends .friend-req-subtoggle .badge {
+    font-size: 12px !important;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#screen-friends .friend-search-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+    padding-left: 4px;
+}
+
+#screen-friends .friend-search-field {
+    min-height: 44px;
+}
+
+#screen-friends .friend-find-empty-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+    padding: 28px 20px;
+    border-radius: 20px;
+    background: var(--bg-card);
+    border: 1px dashed var(--border-main);
+}
+
+#screen-friends .friend-find-empty-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-secondary));
+    color: var(--primary-color);
+    font-size: 24px;
+}
+
+#screen-friends .friend-find-empty-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-main);
+}
+
+#screen-friends .friend-find-empty-text {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.45;
+    max-width: 280px;
 }
 
 #screen-friends .friend-req-subtoggle .btn.active {
@@ -1032,7 +1095,7 @@ body.large-font .settings-row-subtitle {
 .profile-header-modern {
     background: var(--header-gradient);
     color: white;
-    padding: calc(18px + var(--app-safe-top)) 20px 34px !important;
+    padding: calc(12px + var(--app-safe-top)) 20px 28px !important;
     border-bottom-left-radius: 26px !important;
     border-bottom-right-radius: 26px !important;
     box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--primary-color), transparent 50%);
@@ -1051,14 +1114,14 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 }
 
 .profile-avatar-xl {
-    width: 76px;
-    height: 76px;
-    min-width: 76px;
-    min-height: 76px;
-    max-width: 76px;
-    max-height: 76px;
+    width: 68px;
+    height: 68px;
+    min-width: 68px;
+    min-height: 68px;
+    max-width: 68px;
+    max-height: 68px;
     aspect-ratio: 1 / 1;
-    margin: 0 auto 10px;
+    margin: 0 auto 8px;
     position: relative;
     display: flex;
     align-items: center;
@@ -1186,7 +1249,7 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 }
 
 .stat-box .label {
-    font-size: 10px !important;
+    font-size: 12px !important;
     font-weight: 700;
     letter-spacing: 0.3px;
 }
@@ -1317,11 +1380,11 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 
 .profile-daily-reward-chip {
     flex: 0 0 auto;
-    padding: 4px 7px;
+    padding: 4px 8px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary-color), transparent 90%);
     color: var(--primary-color);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 900;
     white-space: nowrap;
     line-height: 1;
@@ -1435,8 +1498,10 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 
 .profile-daily-status {
     flex: 0 0 auto;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1595,8 +1660,8 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     }
 
     .profile-daily-reward-chip {
-        padding: 4px 6px;
-        font-size: 10px;
+        padding: 4px 8px;
+        font-size: 12px;
     }
 
     .profile-daily-row {
@@ -1605,8 +1670,8 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     }
 
     .profile-daily-status {
-        width: 34px;
-        height: 34px;
+        width: 44px;
+        height: 44px;
     }
 }
 
@@ -1658,18 +1723,18 @@ body.dark-mode .menu-btn-item i.bi-chevron-right {
 }
 
 .profile-menu-row {
-    min-height: 58px;
+    min-height: 50px;
     gap: 12px;
     margin: 0;
     width: 100%;
-    padding: 11px 6px;
+    padding: 8px 6px;
     border-radius: 16px;
 }
 
 .profile-menu-row.clickable {
     margin: 0;
     width: 100%;
-    padding: 11px 6px;
+    padding: 8px 6px;
 }
 
 .profile-menu-row:not(:last-child) {
@@ -1994,6 +2059,10 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
     flex: 1 1 auto;
 }
 
+#screen-settings .settings-item {
+    min-height: 52px;
+}
+
 #screen-settings .form-switch {
     min-width: 52px;
     justify-content: flex-end;
@@ -2003,17 +2072,30 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
     -webkit-appearance: none;
     appearance: none;
     box-sizing: border-box;
-    width: 44px !important;
-    height: 26px !important;
-    flex: 0 0 44px;
+    width: 48px !important;
+    height: 44px !important;
+    flex: 0 0 48px;
     margin: 0 !important;
     align-self: center;
     border: none !important;
-    background-color: rgba(120, 120, 128, 0.16) !important;
+    background-color: transparent !important;
     background-image: none !important;
     box-shadow: none !important;
     position: relative;
     cursor: pointer;
+}
+
+#screen-settings .settings-switch::before {
+    content: '';
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    background-color: rgba(120, 120, 128, 0.22);
+    position: absolute;
+    top: 50%;
+    left: 2px;
+    transform: translateY(-50%);
+    transition: background-color 0.2s ease;
 }
 
 #screen-settings .settings-switch::after {
@@ -2024,23 +2106,82 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
     background: #FFFFFF;
     position: absolute;
     top: 50%;
-    left: 2px;
+    left: 4px;
     transform: translateY(-50%);
     box-shadow: 0 2px 4px rgba(0,0,0,0.15), 0 0 1px rgba(0,0,0,0.1);
     transition: transform 0.2s ease;
 }
 
 #screen-settings .settings-switch:checked {
-    background-color: var(--app-accent) !important;
+    background-color: transparent !important;
     border-color: transparent !important;
+}
+
+#screen-settings .settings-switch:checked::before {
+    background-color: var(--app-accent);
 }
 
 #screen-settings .settings-switch:checked::after {
     transform: translate(18px, -50%);
 }
 
-#screen-settings .settings-switch:focus-visible {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent), transparent 78%) !important;
+#screen-settings .settings-switch:focus-visible::before {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent), transparent 78%);
+}
+
+/* === PROFILE EDIT ENHANCEMENTS === */
+.profile-edit-name-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+
+.profile-edit-name-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.profile-edit-name-input {
+    min-height: 46px;
+    padding: 10px 38px 10px 14px !important;
+    border-radius: 14px !important;
+    border: 1.5px solid var(--border-main) !important;
+    background: var(--bg-app) !important;
+    color: var(--text-main) !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    box-shadow: none !important;
+}
+
+.profile-edit-name-input:focus {
+    border-color: var(--primary-color) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 18%, transparent) !important;
+}
+
+.profile-edit-name-icon {
+    position: absolute;
+    right: 12px;
+    color: var(--text-muted);
+    font-size: 14px;
+    pointer-events: none;
+}
+
+.profile-avatar-tab-btn {
+    min-height: 44px;
+    font-size: 13px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 6px !important;
+}
+
+#screen-profile-edit #color-grid > *,
+#screen-profile-edit #emoji-picker-container > * {
+    min-width: 44px;
+    min-height: 44px;
 }
 
 :is(#screen-settings, #screen-game-tools) .settings-row-icon {
@@ -2641,6 +2782,24 @@ body.palette-picker-open {
     line-height: 1.2;
 }
 
+.palette-hero-active-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--app-accent), transparent 88%);
+    color: var(--app-accent);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.palette-picker-footer-single {
+    grid-template-columns: 1fr;
+}
+
 .palette-hero-check {
     flex: 0 0 auto;
     width: 24px;
@@ -2812,6 +2971,10 @@ body.palette-picker-open {
     border-top: 1px solid color-mix(in srgb, var(--app-border), var(--app-text) 9%);
     background: color-mix(in srgb, var(--app-surface), var(--app-bg) 12%);
     box-shadow: 0 -10px 28px color-mix(in srgb, var(--app-text), transparent 92%);
+}
+
+#screen-palettes .palette-picker-footer.palette-picker-footer-single {
+    grid-template-columns: 1fr;
 }
 
 .palette-action {

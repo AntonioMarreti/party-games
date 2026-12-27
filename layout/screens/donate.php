@@ -3,7 +3,10 @@
 <div id="screen-donate" class="screen" style="display: none;">
     <div class="header-bg">
         <div class="d-flex align-items-center">
-            <button class="btn btn-link text-white p-0 me-3" onclick="showScreen('lobby'); switchTab('profile');">
+            <button type="button" class="btn btn-link text-white p-0 me-2 d-inline-flex align-items-center justify-content-center"
+                style="min-width: 44px; min-height: 44px; margin-left: -8px;"
+                aria-label="Назад"
+                onclick="showScreen('lobby'); switchTab('profile');">
                 <i class="bi bi-chevron-left fs-3"></i>
             </button>
             <h4 class="fw-bold m-0">Поддержать</h4>
@@ -20,45 +23,46 @@
             </h6>
 
             <div class="donation-grid" style="grid-template-columns: repeat(4, 1fr); gap: 8px;">
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(10, this)">
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(10, this)">
                     <div class="preset-amount fs-5 fw-bold">10</div>
-                </div>
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(25, this)">
+                </button>
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(25, this)">
                     <div class="preset-amount fs-5 fw-bold">25</div>
-                </div>
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(50, this)">
+                </button>
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(50, this)">
                     <div class="preset-amount fs-5 fw-bold">50</div>
-                </div>
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(100, this)">
+                </button>
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(100, this)">
                     <div class="preset-amount fs-5 fw-bold">100</div>
-                </div>
+                </button>
                 <!-- Row 2 -->
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(250, this)">
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(250, this)">
                     <div class="preset-amount fs-5 fw-bold">250</div>
-                </div>
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(500, this)">
+                </button>
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(500, this)">
                     <div class="preset-amount fs-5 fw-bold">500</div>
-                </div>
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(1000, this)">
+                </button>
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(1000, this)">
                     <div class="preset-amount fs-5 fw-bold">1k</div>
-                </div>
-                <div class="donation-preset p-2 rounded-3 text-center" onclick="selectDonationPreset(2500, this)">
+                </button>
+                <button type="button" class="btn-unstyled donation-preset p-2 rounded-3 text-center d-flex align-items-center justify-content-center" style="min-height: 46px;" onclick="selectDonationPreset(2500, this)">
                     <div class="preset-amount fs-5 fw-bold">2.5k</div>
-                </div>
+                </button>
             </div>
         </div>
 
         <!-- Custom Amount Input -->
         <div class="settings-group mb-3 p-3 rounded-4 shadow-sm border-0" style="background: var(--bg-content);">
-            <h6 class="fw-bold text-uppercase small mb-3 opacity-75 d-flex align-items-center">
-                <i class="bi bi-pencil-square me-2 text-primary"></i> Своя сумма
-            </h6>
+            <label for="custom-donation-input" class="form-label fw-bold text-uppercase small mb-3 opacity-75 d-flex align-items-center">
+                <i class="bi bi-pencil-square me-2 text-primary" aria-hidden="true"></i> Своя сумма (Telegram Stars)
+            </label>
 
             <div class="stepper-container d-flex align-items-center justify-content-between p-2 rounded-3"
-                style="background: var(--bg-app); border: 1px solid var(--border-color); height: 60px;">
+                style="background: var(--bg-app); border: 1px solid var(--border-color); min-height: 60px;">
 
-                <button class="btn btn-link text-decoration-none text-primary"
-                    style="width: 46px; height: 100%; display: flex; align-items: center; justify-content: center;"
+                <button type="button" class="btn btn-link text-decoration-none text-primary"
+                    style="min-width: 48px; min-height: 48px; display: flex; align-items: center; justify-content: center;"
+                    aria-label="Уменьшить на 10 звёзд"
                     onclick="adjustDonation(-10)">
                     <i class="bi bi-dash-lg" style="font-size: 1.2rem;"></i>
                 </button>
@@ -71,8 +75,9 @@
                         onfocus="this.select()">
                 </div>
 
-                <button class="btn btn-link text-decoration-none text-primary"
-                    style="width: 46px; height: 100%; display: flex; align-items: center; justify-content: center;"
+                <button type="button" class="btn btn-link text-decoration-none text-primary"
+                    style="min-width: 48px; min-height: 48px; display: flex; align-items: center; justify-content: center;"
+                    aria-label="Увеличить на 10 звёзд"
                     onclick="adjustDonation(10)">
                     <i class="bi bi-plus-lg" style="font-size: 1.2rem;"></i>
                 </button>

@@ -1753,7 +1753,7 @@ body:has(#userProfileModal.active) .modal-backdrop {
 
 .daily-tasks-summary-label {
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.4px;
@@ -1768,11 +1768,11 @@ body:has(#userProfileModal.active) .modal-backdrop {
 
 .daily-tasks-summary-chip {
     flex: 0 0 auto;
-    padding: 5px 8px;
+    padding: 5px 10px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary-color), transparent 90%);
     color: var(--primary-color);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 900;
     white-space: nowrap;
 }
@@ -2433,15 +2433,15 @@ body.dark-mode #modal-detailed-stats .rewards-achievement-filter.is-active {
 .daily-task-modal-meta {
     margin-top: 3px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1.25;
 }
 
 .daily-task-modal-status {
     flex: 0 0 auto;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2469,6 +2469,13 @@ body.dark-mode #modal-detailed-stats .rewards-achievement-filter.is-active {
 }
 
 .daily-task-modal-status-claim {
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 800;
     background: var(--primary-color) !important;
     color: var(--text-on-accent, #fff) !important;
     box-shadow: 0 8px 18px color-mix(in srgb, var(--primary-color), transparent 72%);

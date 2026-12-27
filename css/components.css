@@ -1380,7 +1380,8 @@ body.dark-mode .glass-btn-danger:hover {
 
 /* TTL selector buttons */
 .ttl-btn {
-    padding: 7px 14px;
+    min-height: 44px;
+    padding: 10px 16px;
     border-radius: 20px;
     border: 1.5px solid var(--border-main);
     background: var(--bg-secondary);

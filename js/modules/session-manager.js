@@ -49,14 +49,14 @@ function renderSessionCard(session) {
     const isCurrent = session.is_current == 1;
 
     const currentBadge = isCurrent
-        ? `<span class="badge ms-2" style="background:var(--primary-color); font-size:10px; font-weight:600; letter-spacing:.3px;">ТЕКУЩИЙ</span>`
+        ? `<span class="badge ms-2" style="background:var(--primary-color); font-size:12px; font-weight:600; letter-spacing:.3px;">ТЕКУЩИЙ</span>`
         : '';
 
     const revokeBtn = isCurrent
         ? '' // can't close current session
-        : `<button class="btn btn-sm btn-outline-danger session-revoke-btn"
+        : `<button type="button" class="btn btn-sm btn-outline-danger session-revoke-btn"
                onclick="window.SessionManager.revokeSession(${session.id})"
-               style="font-size: 12px; padding: 4px 12px; border-radius: 8px;">
+               style="min-height: 44px; min-width: 84px; font-size: 13px; font-weight: 600; padding: 0 14px; border-radius: 12px;">
                Закрыть
            </button>`;
 
@@ -71,7 +71,7 @@ function renderSessionCard(session) {
                 ${currentBadge}
             </div>
             <div class="session-device text-muted small">${escapeHtml(session.device || 'Неизвестное устройство')}</div>
-            <div class="session-dates text-muted" style="font-size:11px; margin-top:2px;">
+            <div class="session-dates text-muted" style="font-size:12px; margin-top:2px;">
                 <span>Вход: ${createdDate}</span>
                 <span class="mx-1">·</span>
                 <span>Активен: ${lastDate}</span>

@@ -333,9 +333,13 @@ function beginPalettePreview() {
 
 function previewPalette(paletteId) {
     if (!getPaletteTile(paletteId)) return;
-    if (!palettePreviewActive) beginPalettePreview();
+    themePreferences.palette = paletteId;
+    saveThemePreferences();
+    palettePreviewActive = false;
+    originalPalette = paletteId;
     draftPalette = paletteId;
-    applyThemeDOM(draftPalette);
+    applyThemeDOM(paletteId);
+    updateCurrentPaletteUI(paletteId);
     renderPalettePreviewUI();
     triggerHaptic('selection');
 }
@@ -353,8 +357,7 @@ function cancelPalettePreview(navigate = true) {
 }
 
 function commitPalettePreview() {
-    if (!palettePreviewActive || !draftPalette || draftPalette === originalPalette) return;
-    const paletteToCommit = draftPalette;
+    const paletteToCommit = draftPalette || themePreferences.palette;
     themePreferences.palette = paletteToCommit;
     saveThemePreferences();
     palettePreviewActive = false;
