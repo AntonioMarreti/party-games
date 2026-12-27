@@ -349,18 +349,19 @@ function bgFormatLastMoveSummary(lastMove, myColor) {
     return `${fromNum}→${toLabel}${diceStr}`;
 }
 
-function bgComputeDiceStates(dice, movesLeft) {
+function bgComputeDiceStates(dice, movesLeft, dieColor = 'white') {
     const allDice = Array.isArray(dice) ? dice.map(Number) : [];
     const remaining = Array.isArray(movesLeft) ? movesLeft.map(Number) : [];
     const remainingPool = remaining.slice();
+    const color = dieColor === 'black' ? 'black' : 'white';
 
     return allDice.map(value => {
         const poolIdx = remainingPool.indexOf(value);
         if (poolIdx !== -1) {
             remainingPool.splice(poolIdx, 1);
-            return { value, used: false };
+            return { value, used: false, color };
         }
-        return { value, used: true };
+        return { value, used: true, color };
     });
 }
 
@@ -710,13 +711,17 @@ window.render_backgammon = function (res, options = {}) {
         Boolean(engine.startingRolls?.[engine.lastStartRollBy]);
 
     if (shouldAnimateIncomingRoll && rollKey) {
+        const rollerColor = (engine.lastRollBy === 'black' || engine.lastRollBy === 'white')
+            ? engine.lastRollBy
+            : (engine.turn === 'black' ? 'black' : 'white');
         queuedItems.push({
             type: 'roll',
             mode: 'playing',
             rollKey,
             values: [Number(engine.dice[0]), Number(engine.dice[1])],
             fromSide: engine.lastRollBy === myColor ? 'me' : 'opponent',
-            diceStates: bgComputeDiceStates(engine.dice, engine.movesLeft)
+            dieColors: [rollerColor, rollerColor],
+            diceStates: bgComputeDiceStates(engine.dice, engine.movesLeft, rollerColor)
         });
     } else if (shouldAnimateIncomingStartRoll && startRollKey) {
         const rollerColor = engine.lastStartRollBy;
@@ -963,6 +968,8 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
     const opponentOff = opponentColor === 'white' ? Number(engine.whiteOff || 0) : Number(engine.blackOff || 0);
     const myPips = typeof engine.getPipCount === 'function' ? engine.getPipCount(myColor) : 0;
     const opponentPips = typeof engine.getPipCount === 'function' ? engine.getPipCount(opponentColor) : 0;
+    const myInBearOff = myOff > 0 || (myPips <= 90 && typeof engine.canBearOff === 'function' && engine.canBearOff(myColor));
+    const oppInBearOff = opponentOff > 0 || (opponentPips <= 90 && typeof engine.canBearOff === 'function' && engine.canBearOff(opponentColor));
 
     const opponentNameSafe = bgEscapeHtml(bgPlayerDisplayName(opponent, 'Соперник'));
     const meRawName = bgPlayerDisplayName(me, 'Вы');
@@ -970,7 +977,37 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 
     const lastMove = engine.lastMove || window._bgLastMove;
     const lastMoveSummary = bgFormatLastMoveSummary(lastMove, myColor);
-    const diceStates = bgComputeDiceStates(engine.dice, engine.movesLeft);
+    const hasDraftSteps = Boolean(window._bgDraftTurn && Array.isArray(window._bgDraftTurn.steps) && window._bgDraftTurn.steps.length > 0);
+    const showOpponentLastMove = Boolean(lastMove && lastMove.player === opponentColor && !hasDraftSteps);
+    const oppLastMoveSources = new Set();
+    const oppLastMoveTargets = new Set();
+    if (showOpponentLastMove && lastMove.to !== 'pass') {
+        const moveSteps = Array.isArray(lastMove.steps) && lastMove.steps.length > 0
+            ? lastMove.steps
+            : [{ from: lastMove.from, to: lastMove.to }];
+        for (const s of moveSteps) {
+            if (typeof s.from === 'number' && Number.isFinite(s.from)) {
+                oppLastMoveSources.add(s.from);
+            }
+            if (typeof s.to === 'number' && Number.isFinite(s.to)) {
+                oppLastMoveTargets.add(s.to);
+            }
+        }
+    }
+    const lastMoveHighlights = { oppLastMoveSources, oppLastMoveTargets };
+
+    const activeDiceColor = (engine.turn === 'black' || engine.turn === 'white')
+        ? engine.turn
+        : (engine.lastRollBy === 'black' ? 'black' : 'white');
+    const diceStates = bgComputeDiceStates(engine.dice, engine.movesLeft, activeDiceColor);
+    const dicePillsHtml = (engine.status === 'playing' && diceStates.length > 0)
+        ? `<div class="bg-player-dice-strip" aria-label="Кости текущего хода">
+            ${diceStates.map(d => `<span class="bg-mini-die is-${d.color} ${d.used ? 'is-used' : 'is-active'}">${d.value}</span>`).join('')}
+           </div>`
+        : '';
+    const opponentLastMovePillHtml = (showOpponentLastMove && lastMoveSummary)
+        ? `<span class="bg-last-move-pill" title="Последний ход соперника: ${bgEscapeHtml(lastMoveSummary)}">Ход: ${bgEscapeHtml(lastMoveSummary)}</span>`
+        : '';
 
     // 1. Update Top Header (Opponent Card + Utility Buttons)
     if (navHeader) {
@@ -990,12 +1027,13 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                             </span>
                         </div>
                         <div class="bg-player-score">
-                            <span>Снято: <b>${opponentOff}/15</b></span>
-                            <span class="bg-meta-sep">·</span>
-                            <span class="bg-pips-text">${opponentPips} п.</span>
+                            <span class="bg-pips-text">До финиша: <b>${opponentPips}</b></span>
+                            ${oppInBearOff ? `<span class="bg-meta-sep">·</span><span>Снято: <b>${opponentOff}/15</b></span>` : ''}
                             ${!isMyTurn && engine.status === 'playing' ? '<span class="bg-meta-sep">·</span><span class="bg-turn-tag">Ходит</span>' : ''}
                         </div>
                     </div>
+                    ${opponentLastMovePillHtml}
+                    ${!isMyTurn && engine.status === 'playing' ? dicePillsHtml : ''}
                 </div>
 
                 <div class="bg-header-actions">
@@ -1032,10 +1070,10 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                     <div class="bg-board" id="bg-board-surface" onclick="bgBoardSurfaceClick(event)">
                         <div class="bg-board-half bg-half-left">
                             <div class="bg-row top-row d-flex">
-                                ${renderPoints(engine, tlIndices, true).join('')}
+                                ${renderPoints(engine, tlIndices, true, lastMoveHighlights).join('')}
                             </div>
                             <div class="bg-row bottom-row d-flex">
-                                ${renderPoints(engine, blIndices, false).join('')}
+                                ${renderPoints(engine, blIndices, false, lastMoveHighlights).join('')}
                             </div>
                         </div>
 
@@ -1046,10 +1084,10 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 
                         <div class="bg-board-half bg-half-right">
                             <div class="bg-row top-row d-flex">
-                                ${renderPoints(engine, trIndices, true).join('')}
+                                ${renderPoints(engine, trIndices, true, lastMoveHighlights).join('')}
                             </div>
                             <div class="bg-row bottom-row d-flex">
-                                ${renderPoints(engine, brIndices, false).join('')}
+                                ${renderPoints(engine, brIndices, false, lastMoveHighlights).join('')}
                             </div>
                         </div>
 
@@ -1063,6 +1101,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                             isTieRoll,
                             iWonStartingRoll,
                             diceStates,
+                            activeDiceColor,
                             myColorName,
                             opponentColorName
                         })}
@@ -1073,7 +1112,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 
                     <div class="bg-bearoff-tray">
                         <div class="bg-tray-slot bg-tray-opponent" data-bg-tray-color="${opponentColor}" title="Снятые шашки соперника: ${opponentOff} из 15">
-                            <div class="bg-tray-label">${opponentOff}/15</div>
+                            ${opponentOff > 0 ? `<div class="bg-tray-label">${opponentOff}/15</div>` : ''}
                             <div class="bg-tray-stack">
                                 ${renderTrayCheckers(opponentOff, opponentColor)}
                             </div>
@@ -1093,7 +1132,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                                     <i class="bi bi-box-arrow-right"></i>
                                     <span>+${bgEscapeHtml(bearOffDiceUsed)}</span>
                                 </div>
-                            ` : `<div class="bg-tray-label">${myOff}/15</div>`}
+                            ` : (myOff > 0 ? `<div class="bg-tray-label">${myOff}/15</div>` : '')}
                         </div>
                     </div>
                 </div>
@@ -1110,12 +1149,6 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 
     // 3. Update Bottom Player Section (My Info + Remaining Dice Chips)
     if (playerSection) {
-        const dicePillsHtml = diceStates.length > 0
-            ? `<div class="bg-player-dice-strip" aria-label="Кости текущего хода">
-                ${diceStates.map(d => `<span class="bg-mini-die ${d.used ? 'is-used' : 'is-active'}">${d.value}</span>`).join('')}
-               </div>`
-            : '';
-
         playerSection.innerHTML = `
             <div class="bg-player-card footer-island ${isMyTurn && engine.status === 'playing' ? 'bg-turn-active' : ''}">
                 <div class="bg-avatar-wrap">
@@ -1130,13 +1163,12 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                         </span>
                     </div>
                     <div class="bg-player-score">
-                        <span>Снято: <b>${myOff}/15</b></span>
-                        <span class="bg-meta-sep">·</span>
-                        <span>${myPips} п.</span>
+                        <span class="bg-pips-text">До финиша: <b>${myPips}</b></span>
+                        ${myInBearOff ? `<span class="bg-meta-sep">·</span><span>Снято: <b>${myOff}/15</b></span>` : ''}
                         ${isMyTurn && engine.status === 'playing' ? '<span class="bg-meta-sep">·</span><b class="bg-turn-tag-me">Ваш ход</b>' : ''}
                     </div>
                 </div>
-                ${dicePillsHtml}
+                ${isMyTurn && engine.status === 'playing' ? dicePillsHtml : ''}
             </div>
         `;
     }
@@ -1210,9 +1242,13 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
         window._bgLastAnimatedRollKey = renderOpts.rollKey;
         const rolledValues = [Number(engine.dice[0]), Number(engine.dice[1])];
         const fromSide = engine.lastRollBy === myColor ? 'me' : 'opponent';
+        const rollerColor = (engine.lastRollBy === 'black' || engine.lastRollBy === 'white')
+            ? engine.lastRollBy
+            : activeDiceColor;
         bgPlay3DDiceLanding(wrapper, rolledValues, {
             fromSide,
             mode: 'playing',
+            dieColors: [rollerColor, rollerColor],
             keepSettledWebGL: true,
             settledDiceStates: diceStates
         });
@@ -1239,7 +1275,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 function renderTrayCheckers(offCount, color) {
     const count = Math.max(0, Math.min(15, Number(offCount || 0)));
     if (count === 0) {
-        return `<div class="bg-tray-empty">0</div>`;
+        return '';
     }
     let html = '';
     for (let i = 0; i < count; i++) {
@@ -1257,7 +1293,8 @@ function renderCenterBoardSurface({
     bothRolled,
     isTieRoll,
     iWonStartingRoll,
-    diceStates
+    diceStates,
+    activeDiceColor
 }) {
     if (isStarting) {
         const myRoll = engine.startingRolls?.[myColor];
@@ -1299,11 +1336,14 @@ function renderCenterBoardSurface({
         `;
     }
 
+    const dieOwnerColor = activeDiceColor === 'black' ? 'black' : (activeDiceColor === 'white' ? 'white' : (engine.turn === 'black' ? 'black' : 'white'));
+
     if (window._bgIsRolling) {
+        const rollColor = (engine.turn === 'black' || engine.turn === 'white') ? engine.turn : myColor;
         return `
             <div class="bg-dice-surface rolling visible">
-                <div class="bg-die die-${window._bgRollingFaces[0]}">${getDiceDots(window._bgRollingFaces[0])}</div>
-                <div class="bg-die die-${window._bgRollingFaces[1]}">${getDiceDots(window._bgRollingFaces[1])}</div>
+                <div class="bg-die is-${rollColor} die-${window._bgRollingFaces[0]}">${getDiceDots(window._bgRollingFaces[0])}</div>
+                <div class="bg-die is-${rollColor} die-${window._bgRollingFaces[1]}">${getDiceDots(window._bgRollingFaces[1])}</div>
             </div>
         `;
     }
@@ -1319,8 +1359,9 @@ function renderCenterBoardSurface({
                     const yOff = isDoubles
                         ? (idx % 2 === 0 ? '-2px' : '2px')
                         : (idx === 0 ? '-3px' : '3px');
+                    const dieColorClass = (d.color || dieOwnerColor) === 'black' ? 'is-black' : 'is-white';
                     return `
-                    <div class="bg-die die-${d.value} ${d.used ? 'bg-die--used' : 'bg-die--active'}" style="--die-tilt:${tilt};--die-y:${yOff};">
+                    <div class="bg-die ${dieColorClass} die-${d.value} ${d.used ? 'bg-die--used' : 'bg-die--active'}" style="--die-tilt:${tilt};--die-y:${yOff};">
                         ${getDiceDots(d.value)}
                     </div>`;
                 }).join('')}
@@ -3055,10 +3096,12 @@ window.bgRollDice = async function () {
     const wrapper = typeof document.querySelector === 'function' ? document.querySelector('.bg-wrapper') : null;
     bgSetBottomRollButtonRolling(wrapper, true);
 
+    const myRollColor = window._bgMyColor === 'black' ? 'black' : 'white';
     const rollCtrl = bgStartContinuousDiceRoll(wrapper, {
         count: 2,
         fromSide: 'me',
         mode: 'playing',
+        dieColors: [myRollColor, myRollColor],
         keepStageUntilClear: true,
         skipDeferredFlush: true
     });
@@ -3212,12 +3255,14 @@ function bgRenderCheckersStackHtml(cell, isTop) {
     return { piecesHTML, stackCount: total, denseStackClass };
 }
 
-function renderPoints(engine, indices, isTop) {
+function renderPoints(engine, indices, isTop, lastMoveHighlights = null) {
     const arr = [];
     const selectedPt = window._bgSelectedPoint;
     const legalMoveDetails = selectedPt !== null ? engine.getLegalMoveDetails(selectedPt) : new Map();
     const legalMoves = Array.from(legalMoveDetails.keys());
     const movablePoints = engine.turn === window._bgMyColor ? engine.getMovablePoints() : [];
+    const oppLastMoveSources = lastMoveHighlights?.oppLastMoveSources || null;
+    const oppLastMoveTargets = lastMoveHighlights?.oppLastMoveTargets || null;
 
     // Collect intermediate waypoints for multi-die moves so user sees the path
     const waypointSet = new Set();
@@ -3241,6 +3286,8 @@ function renderPoints(engine, indices, isTop) {
         const isWaypoint = !isLegalTarget && waypointSet.has(i);
         const isMovableSource = movablePoints.includes(i);
         const isMyHead = i === myHeadIdx;
+        const isLastMoveSource = Boolean(oppLastMoveSources && oppLastMoveSources.has(i));
+        const isLastMoveTarget = Boolean(oppLastMoveTargets && oppLastMoveTargets.has(i));
 
         const { piecesHTML, stackCount, denseStackClass } = bgRenderCheckersStackHtml(cell, isTop);
 
@@ -3256,7 +3303,7 @@ function renderPoints(engine, indices, isTop) {
         ` : (isWaypoint ? `<div class="bg-waypoint-marker"></div>` : '');
 
         arr.push(`
-        <div class="bg-point-wrapper ${selectionClass} ${isMovableSource ? 'bg-movable-point' : ''} ${isLegalTarget ? 'bg-is-target-point' : ''} ${isMyHead ? 'bg-head-point' : ''}"
+        <div class="bg-point-wrapper ${selectionClass} ${isMovableSource ? 'bg-movable-point' : ''} ${isLegalTarget ? 'bg-is-target-point' : ''} ${isMyHead ? 'bg-head-point' : ''} ${isLastMoveSource ? 'bg-last-move-source' : ''} ${isLastMoveTarget ? 'bg-recent-move' : ''}"
              onclick="bgPointClick(${i})"
              data-id="${i}"
              data-bg-point="${i}"
@@ -3300,7 +3347,7 @@ function bgPatchVisualMovePoints(wrapper, visualEngine, step, myColor) {
             const labelEl = trayEl.querySelector?.('.bg-tray-label');
             if (!stackEl) return false;
             stackEl.innerHTML = renderTrayCheckers(offCount, step.player);
-            if (labelEl) labelEl.textContent = `${offCount}/15`;
+            if (labelEl) labelEl.textContent = offCount > 0 ? `${offCount}/15` : '';
             return true;
         }
         const idx = Number(attr);
@@ -3563,6 +3610,7 @@ async function bgRunVisualQueue(container, preVisualSnapshot, finalCtx) {
                     await bgPlay3DDiceLanding(wrapper, item.values, {
                         fromSide: item.fromSide,
                         mode: 'playing',
+                        dieColors: item.dieColors,
                         keepSettledWebGL: true,
                         settledDiceStates: item.diceStates,
                         skipDeferredFlush: true,

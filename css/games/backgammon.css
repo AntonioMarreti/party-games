@@ -89,17 +89,17 @@
 }
 
 .bg-last-move-pill {
-    margin-left: 0;
+    margin-left: auto;
     min-width: 0;
-    max-width: 112px;
-    padding: 1px 6px;
+    max-width: 124px;
+    padding: 2px 7px;
     border-radius: 999px;
     background: rgba(245, 158, 11, 0.16);
     border: 1px solid rgba(245, 158, 11, 0.36);
     color: #fde68a;
     font-size: 10px;
     font-weight: 800;
-    line-height: 1.2;
+    line-height: 1.25;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -334,15 +334,28 @@
     font-weight: 800;
     background: #f8fafc;
     color: #0f172a;
+    border: 1px solid rgba(148, 163, 184, 0.45);
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+}
+
+.bg-mini-die.is-black {
+    background: linear-gradient(155deg, #334155 0%, #0f172a 100%);
+    color: #f8fafc;
+    border-color: rgba(148, 163, 184, 0.4);
 }
 
 .bg-mini-die.is-used {
     opacity: 0.34;
     background: rgba(148, 163, 184, 0.35);
     color: #cbd5e1;
+    border-color: transparent;
     text-decoration: line-through;
     box-shadow: none;
+}
+
+.bg-mini-die.is-black.is-used {
+    background: rgba(30, 41, 59, 0.55);
+    color: #94a3b8;
 }
 
 /* === 2. BOARD STAGE & FRAME === */
@@ -926,6 +939,21 @@
     transition-property: transform, opacity, filter;
     transition-duration: 180ms;
     transition-timing-function: var(--bg-ease-out);
+}
+
+.bg-die.is-black {
+    background-color: #1e293b;
+    background-image: linear-gradient(155deg, #3f4f66 0%, #1e293b 58%, #0f172a 100%);
+    border-color: rgba(148, 163, 184, 0.38);
+    box-shadow:
+        0 6px 12px rgba(2, 6, 23, 0.44),
+        0 2px 4px rgba(2, 6, 23, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        inset 0 -2.5px 4px rgba(0, 0, 0, 0.45);
+}
+
+.bg-die.is-black .die-dot.active::after {
+    background: #f8fafc;
 }
 
 .bg-dice-surface.is-doubles .bg-die {
@@ -1553,9 +1581,25 @@
         max-width: none;
     }
 
-    .bg-player-dice-strip,
+    .bg-player-card {
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+
+    .bg-player-dice-strip {
+        gap: 3px;
+    }
+
+    .bg-mini-die {
+        width: 19px;
+        height: 19px;
+        border-radius: 5px;
+        font-size: 10px;
+    }
+
     .bg-last-move-pill {
-        display: none;
+        max-width: 100%;
+        font-size: 9.5px;
     }
 
     .bg-controls {
