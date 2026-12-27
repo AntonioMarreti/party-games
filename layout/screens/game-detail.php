@@ -10,7 +10,7 @@
             <button id="game-detail-close-btn" class="btn d-flex align-items-center justify-content-center shadow-lg"
                 onclick="closeGameShowcase()"
                 aria-label="Назад"
-                style="width:40px; height:40px; border-radius:50%; background:rgba(0,0,0,0.5); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); border:1px solid rgba(255,255,255,0.3); color:white; padding: 0; flex-shrink: 0; min-width: 40px;">
+                style="width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,0.5); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); border:1px solid rgba(255,255,255,0.3); color:white; padding: 0; flex-shrink: 0; min-width: 44px;">
                 <i class="bi bi-chevron-left" style="font-size: 18px; line-height: 1; margin-left: -2px;"></i>
             </button>
         </div>

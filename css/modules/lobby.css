@@ -718,9 +718,13 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .history-content {
-    margin-top: -16px;
+    margin-top: 4px;
     position: relative;
     z-index: 1;
+}
+
+#history-content-list {
+    gap: 16px !important;
 }
 
 .history-state-card,
@@ -735,12 +739,23 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
     padding: 36px 22px;
 }
 
+.history-empty-cta {
+    min-height: 46px;
+    min-width: 168px;
+    padding: 11px 26px;
+    font-size: 15px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .history-game-card {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 12px;
     min-height: 70px;
-    padding: 9px 12px;
+    padding: 14px;
     color: var(--text-main);
 }
 
@@ -788,9 +803,9 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .history-game-date {
-    margin-top: 2px;
+    margin-top: 3px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1.25;
     overflow: hidden;
@@ -799,12 +814,12 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .history-game-result {
-    margin-top: 2px;
+    margin-top: 3px;
     color: var(--text-main);
-    font-size: 11.5px;
+    font-size: 12.5px;
     font-weight: 700;
     line-height: 1.25;
-    opacity: 0.82;
+    opacity: 0.85;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -823,13 +838,13 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding-left: 50px;
+    gap: 10px;
+    padding-left: 0;
 }
 
 .history-game-xp {
     color: var(--status-success);
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 900;
     line-height: 1;
     white-space: nowrap;
@@ -837,30 +852,38 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .history-details-btn {
+    flex: 1;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    margin-left: auto;
-    color: var(--text-muted);
-    font-size: 11px;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: var(--bg-secondary, rgba(15, 23, 42, 0.05)) !important;
+    border: 1px solid var(--border-main, rgba(15, 23, 42, 0.1)) !important;
+    color: var(--text-main) !important;
+    font-size: 13.5px;
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
 }
 
 .history-replay-btn {
+    flex: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 26px;
-    padding: 3px 11px;
-    border-radius: 999px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
     background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-app)) !important;
-    border: 1px solid color-mix(in srgb, var(--primary-color) 25%, transparent) !important;
+    border: 1.5px solid color-mix(in srgb, var(--primary-color) 34%, transparent) !important;
     color: var(--primary-color) !important;
     box-shadow: none !important;
-    font-size: 11px;
+    font-size: 13.5px;
     font-weight: 700;
+    white-space: nowrap;
 }
 
 #history-details-sheet,
@@ -1328,7 +1351,7 @@ body:has(#userProfileModal.active) #screen-history {
 
 .game-catalog-toprow {
     display: grid;
-    grid-template-columns: 38px 1fr auto;
+    grid-template-columns: 44px 1fr auto;
     align-items: center;
     gap: 12px;
     width: 100%;
@@ -1367,13 +1390,13 @@ body:has(#userProfileModal.active) #screen-history {
 }
 
 .btn-catalog-back {
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     border: 1px solid var(--border-main);
     background: var(--bg-card, #ffffff);
     color: var(--text-main);
-    font-size: 16px;
+    font-size: 18px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1387,7 +1410,7 @@ body:has(#userProfileModal.active) #screen-history {
 }
 
 .game-catalog-search {
-    height: 40px;
+    height: 46px;
     margin: 0 20px;
     display: flex;
     align-items: center;
@@ -1444,17 +1467,17 @@ body:has(#userProfileModal.active) #screen-history {
 }
 
 .catalog-filter-pill {
-    min-height: 32px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 6px 14px;
+    padding: 8px 16px;
     border-radius: 999px;
     border: 1px solid var(--border-main);
     background: var(--bg-card, #ffffff);
     color: var(--text-main);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
@@ -1572,11 +1595,11 @@ body:has(#userProfileModal.active) #screen-history {
 }
 
 .catalog-game-category {
-    padding: 3px 7px;
+    padding: 4px 8px;
     border-radius: 6px;
     background: var(--bg-secondary);
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1;
     overflow: hidden;
@@ -1587,7 +1610,7 @@ body:has(#userProfileModal.active) #screen-history {
 
 .catalog-game-desc {
     margin-top: 4px;
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--text-muted);
     line-height: 1.35;
     display: -webkit-box;
@@ -1608,20 +1631,20 @@ body:has(#userProfileModal.active) #screen-history {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 8px;
+    padding: 4px 9px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary-color) 6%, var(--bg-app));
     border: 1px solid color-mix(in srgb, var(--primary-color) 14%, transparent);
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
 }
 
 .catalog-game-like {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1629,24 +1652,12 @@ body:has(#userProfileModal.active) #screen-history {
     background: var(--bg-secondary);
     border: 1px solid var(--border-main);
     flex-shrink: 0;
-    font-size: 15px;
+    font-size: 17px;
     transition: transform 0.15s ease;
 }
 
 .catalog-game-like:active {
     transform: scale(0.85);
-}
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: #f4f5f9;
-    border: 1px solid var(--border-main);
-    font-size: 18px;
-    padding: 0;
-    flex-shrink: 0;
-    cursor: pointer;
-    transition: transform 0.2s, background-color 0.2s, border-color 0.2s;
 }
 
 .catalog-game-like i {
@@ -1760,13 +1771,33 @@ body:has(#userProfileModal.active) #screen-history {
     width: 100%;
 }
 
+.rooms-search-field {
+    margin-top: 8px;
+    width: 100%;
+}
+
+.rooms-search-label {
+    display: block;
+    margin: 0 0 4px 2px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: rgba(255, 255, 255, 0.88);
+    letter-spacing: 0.01em;
+}
+
+.thermal-safe #tab-games .rooms-search-label {
+    color: var(--text-muted);
+}
+
 .rooms-search-wrap {
-    margin-top: 12px;
+    margin-top: 0;
     display: flex;
     align-items: center;
     gap: 10px;
     width: 100%;
-    height: 40px;
+    min-height: 46px;
+    height: 46px;
     padding: 0 14px;
     border-radius: 13px;
     background: rgba(255, 255, 255, 0.16) !important;
@@ -1818,15 +1849,15 @@ body:has(#userProfileModal.active) #screen-history {
 
 #tab-games .rooms-header {
     margin-bottom: 0 !important;
-    padding-bottom: 18px !important;
+    padding-bottom: 12px !important;
 }
 
 .rooms-content-wrapper {
-    padding-top: 14px !important;
+    padding-top: 10px !important;
 }
 
 .rooms-content-wrapper .rooms-mode-switch {
-    margin-bottom: 14px !important;
+    margin-bottom: 10px !important;
 }
 
 .search-bar::placeholder {
@@ -2183,11 +2214,11 @@ body.dark-mode .player-score {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin: 2px auto 0;
-    min-height: 20px;
+    margin: 3px auto 0;
+    min-height: 22px;
     padding: 2px 8px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1;
     color: white;
@@ -2245,13 +2276,13 @@ body.dark-mode .player-score {
 
 .host-kick-btn {
     position: absolute;
-    top: -4px;
-    right: -4px;
-    width: 20px;
-    height: 20px;
+    top: -12px;
+    right: -12px;
+    width: 44px;
+    height: 44px;
     box-sizing: border-box;
     border-radius: 50%;
-    background: var(--status-error, #ef4444);
+    background: transparent;
     color: #fff;
     display: flex;
     align-items: center;
@@ -2260,16 +2291,32 @@ body.dark-mode .player-score {
     line-height: 1;
     z-index: 10;
     cursor: pointer;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+    transition: transform 0.15s ease;
+}
+
+.host-kick-btn i {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--status-error, #ef4444);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 2px solid var(--bg-card, #ffffff);
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
-    transition: transform 0.15s ease, background 0.15s ease;
+    line-height: 1;
 }
 
 .host-kick-btn:active {
     transform: scale(0.9);
 }
 
-body.dark-mode .host-kick-btn {
+body.dark-mode .host-kick-btn i,
+body.tg-dark-theme .host-kick-btn i {
     border-color: var(--bg-main, #111827);
 }
 
@@ -2555,7 +2602,7 @@ body.dark-mode .lb-rank.top-3 {
 }
 
 .game-detail-stat-label {
-    font-size: 10.5px;
+    font-size: 12px;
     color: var(--text-muted);
     font-weight: 600;
     margin-top: 2px;

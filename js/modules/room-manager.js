@@ -454,7 +454,7 @@ async function loadPublicRooms() {
                  <div class="rooms-empty-title">Не удалось обновить</div>
                  <div class="rooms-empty-text">Комнату всё равно можно создать или открыть по ссылке.</div>
                  <div class="rooms-empty-actions">
-                    <button class="btn btn-sm btn-primary rounded-pill px-3" onclick="document.querySelector('[data-bs-target=\\'#createModal\\']').click()">Создать игру</button>
+                    <button class="btn btn-primary rounded-pill px-4" onclick="document.querySelector('[data-bs-target=\\'#createModal\\']').click()">Создать игру</button>
                  </div>
             </div>
         `);
@@ -478,7 +478,7 @@ async function loadPublicRooms() {
                      <div class="rooms-empty-title">Сейчас никто не ждёт игроков</div>
                      <div class="rooms-empty-text">Создайте открытую игру — другие игроки смогут подключиться.</div>
                      <div class="rooms-empty-actions d-flex justify-content-center">
-                        <button class="btn btn-sm btn-primary rounded-pill px-4" onclick="document.querySelector('[data-bs-target=\\'#createModal\\']').click()">Создать игру</button>
+                        <button class="btn btn-primary rounded-pill px-4" onclick="document.querySelector('[data-bs-target=\\'#createModal\\']').click()">Создать игру</button>
                      </div>
                 </div>
             `);
@@ -1073,7 +1073,7 @@ async function loadScheduledGames() {
                 <div class="rooms-empty-title">Расписание временно недоступно</div>
                 <div class="rooms-empty-text">Можно создать открытую игру или попробовать позже.</div>
                 <div class="rooms-empty-actions">
-                    <button class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="switchRoomsMode('live')">Сейчас</button>
+                    <button class="btn btn-outline-primary rounded-pill px-4" onclick="switchRoomsMode('live')">Сейчас</button>
                 </div>
             </div>
         `;
@@ -1089,7 +1089,7 @@ async function loadScheduledGames() {
                 <div class="rooms-empty-title">Пока игр по расписанию нет</div>
                 <div class="rooms-empty-text">Создайте игру на вечер — другие смогут увидеть её здесь.</div>
                 <div class="rooms-empty-actions">
-                    <button class="btn btn-sm btn-primary rounded-pill px-3" onclick="openScheduledGameModal()">Собери игру</button>
+                    <button class="btn btn-primary rounded-pill px-4" onclick="openScheduledGameModal()">Собери игру</button>
                 </div>
             </div>
         `;
@@ -1361,6 +1361,7 @@ function renderLobby(res) {
 
     const hostControls = document.getElementById('host-controls');
     const guestMsg = document.getElementById('guest-waiting-msg');
+    const guestBanner = document.getElementById('guest-waiting-banner');
 
     const gameNameDisplay = document.getElementById('selected-game-name');
     const selectedGameId = window.selectedGameId;
@@ -1405,10 +1406,11 @@ function renderLobby(res) {
             gameCard.style.cursor = 'pointer';
         }
         if (gameAction) gameAction.style.display = 'flex';
-        if (gameCaption) gameCaption.innerText = 'Выбрать игру';
+        if (gameCaption) gameCaption.innerText = 'Шаг 2 · Выбрать игру';
 
         if (hostControls) hostControls.style.display = 'block';
         if (guestMsg) guestMsg.style.display = 'none';
+        if (guestBanner) guestBanner.style.display = 'none';
 
         if (window.AVAILABLE_GAMES) {
             renderGameSelectorUI(res);
@@ -1430,6 +1432,7 @@ function renderLobby(res) {
 
         if (hostControls) hostControls.style.display = 'none';
         if (guestMsg) guestMsg.style.display = 'flex';
+        if (guestBanner) guestBanner.style.display = 'flex';
     }
 }
 

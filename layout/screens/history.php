@@ -25,7 +25,7 @@
             </div>
             <h5 class="fw-bold mb-2">История пока пустая</h5>
             <p class="text-muted small">Сыграйте первую партию — здесь появятся итоги, победители и быстрый повтор.</p>
-            <button class="btn btn-primary rounded-pill mt-3 px-4 shadow-sm" onclick="switchTab('home')">Начать
+            <button class="btn btn-primary rounded-pill mt-3 px-4 shadow-sm history-empty-cta" onclick="switchTab('home')">Начать
                 игру</button>
         </div>
     </div>
@@ -84,7 +84,7 @@
             <div class="history-details-participants-card" id="history-details-participants-section">
                 <div class="history-details-participants-header">
                     <span>Участники партии</span>
-                    <span id="history-participants-count" class="badge rounded-pill bg-secondary text-muted" style="font-size: 10px; display: none;">0</span>
+                    <span id="history-participants-count" class="badge rounded-pill bg-secondary text-muted" style="font-size: 12px; display: none;">0</span>
                 </div>
                 <div id="history-participants-list">
                     <div class="text-center py-3 text-muted small">

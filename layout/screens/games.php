@@ -3,9 +3,12 @@
     <div class="header-bg rooms-header">
         <div class="header-title">Открытые игры</div>
         <div class="header-subtitle">Найдите компанию или запишитесь на игру</div>
-        <div class="rooms-search-wrap">
-            <i class="bi bi-search rooms-search-icon" aria-hidden="true"></i>
-            <input type="text" class="search-bar" placeholder="Найти игру..." aria-label="Поиск игр">
+        <div class="rooms-search-field">
+            <label for="rooms-search-input" class="rooms-search-label">Поиск комнат</label>
+            <div class="rooms-search-wrap">
+                <i class="bi bi-search rooms-search-icon" aria-hidden="true"></i>
+                <input id="rooms-search-input" type="text" class="search-bar" placeholder="Найти игру..." aria-label="Поиск игр">
+            </div>
         </div>
     </div>
     <div class="content-wrapper rooms-content-wrapper" style="padding-bottom: calc(110px + env(safe-area-inset-bottom));">

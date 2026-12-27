@@ -14,7 +14,7 @@
         <!-- Карточка с кодом комнаты -->
         <div class="room-code-card">
             <div class="room-code-info" onclick="openQrModal()" role="button" tabindex="0" title="Нажмите, чтобы показать QR и ссылку">
-                <span class="room-code-label">Код комнаты</span>
+                <span class="room-code-label">Шаг 1 · Код комнаты</span>
                 <span class="room-code-value" id="room-code-display">...</span>
             </div>
             <div class="room-code-actions">
@@ -62,6 +62,18 @@
             <div class="players-grid" id="players-list"></div>
         </div>
 
+        <!-- Дружелюбная карточка ожидания для гостя в центральной зоне -->
+        <div id="guest-waiting-banner" class="guest-waiting-banner" style="display: none;" role="status" aria-live="polite">
+            <div class="guest-waiting-banner-icon" aria-hidden="true">
+                <span class="guest-waiting-pulse"></span>
+                <i class="bi bi-hourglass-split"></i>
+            </div>
+            <div class="guest-waiting-banner-body">
+                <div class="guest-waiting-banner-title">Вы в комнате!</div>
+                <div class="guest-waiting-banner-text">Ведущий выбирает игру — партия скоро начнётся. Ничего нажимать не нужно.</div>
+            </div>
+        </div>
+
         <!-- Фиксированная нижняя панель действий -->
         <div class="room-bottom-bar">
             <!-- Старт игры (только Хост) -->
@@ -72,8 +84,8 @@
             <!-- Ожидание хоста (только Гость) -->
             <div id="guest-waiting-msg" class="guest-waiting-card" style="display: none; width: 100%;">
                 <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
-                <span class="guest-waiting-text">Ожидание хоста...</span>
-                <button class="btn btn-sm btn-link text-danger text-decoration-none ms-auto p-0" onclick="leaveRoom()">Выйти</button>
+                <span class="guest-waiting-text">Ожидаем старт от ведущего...</span>
+                <button type="button" class="btn room-guest-leave-btn ms-auto" onclick="leaveRoom()">Выйти</button>
             </div>
         </div>
 

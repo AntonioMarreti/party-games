@@ -362,23 +362,27 @@
                 <h2 class="fw-bold mb-4"
                     style="font-size: 32px; color: var(--primary-color); letter-spacing: 1.5px; font-family: 'Outfit', sans-serif;"
                     id="modal-room-code-text">...</h2>
-                <div class="d-grid gap-3">
-                    <button
+                <div class="d-grid gap-2">
+                    <button type="button"
                         class="btn btn-primary py-3 rounded-4 fw-bold shadow-sm d-flex align-items-center justify-content-center"
-                        style="background: linear-gradient(135deg, var(--primary-color) 0%, var(--accent-color) 100%); border: none; font-size: 17px; height: 56px;"
+                        style="background: linear-gradient(135deg, #24A1DE 0%, #1B87BE 100%); color: #ffffff; border: none; font-size: 16px; min-height: 52px;"
+                        onclick="sendToTelegram()">
+                        <i class="bi bi-telegram me-2" style="font-size: 19px;"></i>
+                        <span>Отправить в чат</span>
+                    </button>
+                    <button type="button"
+                        class="btn system-modal-btn-secondary py-2 rounded-4 fw-bold d-flex align-items-center justify-content-center"
+                        style="font-size: 15px; min-height: 46px;"
                         id="btn-copy-invite" onclick="copyInviteLink()">
-                        <i class="bi bi-link-45deg me-2" id="btn-copy-icon" style="font-size: 20px;"></i>
+                        <i class="bi bi-link-45deg me-2" id="btn-copy-icon" style="font-size: 19px;"></i>
                         <span id="btn-copy-text">Скопировать ссылку</span>
                     </button>
-                    <button class="btn py-3 rounded-4 fw-bold shadow-sm"
-                        style="background: #24A1DE; color: white; border: none; font-size: 18px;"
-                        onclick="sendToTelegram()">
-                        <i class="bi bi-telegram me-2"></i> Отправить в чат
-                    </button>
-                    <button class="btn system-modal-btn-secondary py-3 rounded-4 fw-bold shadow-sm"
-                        style="font-size: 18px;"
+                    <button type="button"
+                        class="btn system-modal-btn-secondary py-2 rounded-4 fw-bold d-flex align-items-center justify-content-center"
+                        style="font-size: 15px; min-height: 46px;"
                         onclick="closeModal('qrInviteModal'); openInviteModal()">
-                        <i class="bi bi-person-plus-fill me-2"></i> Позвать друга
+                        <i class="bi bi-person-plus-fill me-2" style="font-size: 17px;"></i>
+                        <span>Позвать из друзей</span>
                     </button>
                 </div>
             </div>
