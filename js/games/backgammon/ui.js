@@ -1125,7 +1125,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
             <div class="bg-board-stage">
                 <div class="bg-board-rail bg-rail-top">
                     <div class="bg-rail-half">${topLeftRail}</div>
-                    <div class="bg-rail-bar">↺</div>
+                    <div class="bg-rail-bar"></div>
                     <div class="bg-rail-half">${topRightRail}</div>
                     <div class="bg-rail-tray">СБРОС</div>
                 </div>
@@ -1203,7 +1203,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 
                 <div class="bg-board-rail bg-rail-bottom">
                     <div class="bg-rail-half">${bottomLeftRail}</div>
-                    <div class="bg-rail-bar">→</div>
+                    <div class="bg-rail-bar"></div>
                     <div class="bg-rail-half">${bottomRightRail}</div>
                     <div class="bg-rail-tray">ДОМ</div>
                 </div>
