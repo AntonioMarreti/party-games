@@ -513,6 +513,14 @@
             world.addBody(wb);
         }
 
+        // Low pitched ridge along the central board bar (x = 0) so dice can fly over it
+        // in mid-air but roll off to either half instead of resting on top of the bar/hinges.
+        const barRidge = new CANNON.Body({ mass: 0, material: wallMat });
+        barRidge.addShape(new CANNON.Box(new CANNON.Vec3(0.22, 0.22, wz + 0.2)));
+        barRidge.position.set(0, -0.06, 0);
+        barRidge.quaternion.setFromEuler(0, 0, Math.PI / 4);
+        world.addBody(barRidge);
+
         const count = cfg.count || 2;
         const signZ = cfg.fromSide === 'opponent' ? -1 : 1;
         const bodies = [];
@@ -596,7 +604,11 @@
 
                 const speed = b.velocity.length();
                 const angSpeed = b.angularVelocity.length();
-                const isCalm = t > 0.45 && speed < 0.10 && angSpeed < 0.22 && Math.abs(h) < 0.025;
+                if (t > 0.35 && Math.abs(b.position.x) < 0.56 && b.position.y < 0.85 && speed < 1.2) {
+                    const pushDir = b.position.x >= 0 ? 1 : -1;
+                    b.velocity.x += pushDir * 0.22;
+                }
+                const isCalm = t > 0.45 && speed < 0.10 && angSpeed < 0.22 && Math.abs(h) < 0.025 && Math.abs(b.position.x) >= 0.56;
                 if (isCalm && st.settleSec === null) {
                     st.settleSec = t;
                 }
@@ -633,7 +645,7 @@
             const c0 = st.contacts[0] || null;
             if (st.peaks[0] > maxBounce1) maxBounce1 = st.peaks[0];
 
-            if (hEnd > 0.025 || speedEnd > 0.18 || angEnd > 0.35 || !c0) {
+            if (hEnd > 0.025 || speedEnd > 0.18 || angEnd > 0.35 || !c0 || Math.abs(lf.x) < 0.56) {
                 valid = false;
             }
 

@@ -478,6 +478,10 @@
     margin-left: auto;
 }
 
+.bg-player-dice-strip.is-doubles {
+    gap: 3px;
+}
+
 .bg-mini-die {
     width: 22px;
     height: 22px;
@@ -487,10 +491,18 @@
     justify-content: center;
     font-size: 11px;
     font-weight: 800;
+    flex-shrink: 0;
     background: #f8fafc;
     color: #0f172a;
     border: 1px solid rgba(148, 163, 184, 0.45);
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+}
+
+.bg-player-dice-strip.is-doubles .bg-mini-die {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    font-size: 10px;
 }
 
 .bg-mini-die.is-black {
@@ -1381,6 +1393,9 @@
     width: 100%;
     max-width: 560px;
     min-width: 0;
+    height: 42px;
+    min-height: 42px;
+    max-height: 42px;
     margin: 0 auto;
     display: flex;
     justify-content: center;
@@ -1393,43 +1408,25 @@
 .bg-controls-bar {
     width: 100%;
     min-width: 0;
-    min-height: 46px;
+    min-height: 42px;
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: space-between;
     gap: 8px;
 }
 
-.bg-controls-bar.is-stable {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: space-between;
-    gap: 6px;
-    height: 74px;
-    min-height: 74px;
-    max-height: 74px;
-}
-
+.bg-controls-bar.is-stable,
 .bg-controls-bar.is-stable.is-compact {
-    justify-content: center;
-    gap: 0;
-    height: 28px;
-    min-height: 28px;
-    max-height: 28px;
-}
-
-.bg-controls-status-row {
-    display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    height: 26px;
-    min-height: 26px;
-    max-height: 26px;
-    overflow: hidden;
+    height: 42px;
+    min-height: 42px;
+    max-height: 42px;
 }
 
-.bg-controls-status-row .bg-turn-info {
+.bg-controls-bar.is-stable .bg-turn-info {
     flex: 1 1 auto;
     min-width: 0;
     white-space: nowrap;
@@ -1440,10 +1437,16 @@
     line-height: 1.25;
 }
 
-.bg-controls-status-row .bg-dice-left {
+.bg-controls-extra-row {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.bg-controls-bar.is-stable .bg-dice-left {
     display: inline-flex;
     align-items: center;
-    height: 22px;
+    height: 24px;
     padding: 2px 8px;
     box-sizing: border-box;
     flex-shrink: 0;
@@ -1455,20 +1458,26 @@
 .bg-controls-actions-row {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     gap: 6px;
-    height: 42px;
-    min-height: 42px;
-    max-height: 42px;
+    flex-shrink: 0;
+    height: 36px;
 }
 
 .bg-controls-actions-row .bg-btn {
-    min-height: 38px;
-    height: 38px;
-    padding: 6px 10px;
+    min-height: 34px;
+    height: 34px;
+    padding: 4px 10px;
     font-size: 12px;
-    border-radius: 12px;
+    border-radius: 11px;
     white-space: nowrap;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.bg-controls-actions-row .bg-btn.bg-btn-icon-compact {
+    min-width: 34px;
+    padding: 4px 8px;
 }
 
 .bg-btn {
@@ -1827,24 +1836,31 @@
     .bg-controls {
         grid-area: sideBot;
         max-width: none;
+        height: auto;
+        min-height: 42px;
+        max-height: none;
         align-items: flex-end;
     }
 
-    .bg-controls-bar {
+    .bg-controls-bar,
+    .bg-controls-bar.is-stable,
+    .bg-controls-bar.is-stable.is-compact {
         flex-direction: column;
         align-items: stretch;
+        justify-content: flex-end;
+        gap: 6px;
+        height: auto;
+        min-height: 42px;
+        max-height: none;
     }
 
-    .bg-controls-bar.is-stable {
-        height: 74px;
-        min-height: 74px;
-        max-height: 74px;
+    .bg-controls-actions-row {
+        width: 100%;
+        justify-content: stretch;
     }
 
-    .bg-controls-bar.is-stable.is-compact {
-        height: 28px;
-        min-height: 28px;
-        max-height: 28px;
+    .bg-controls-actions-row .bg-btn {
+        flex: 1 1 0;
     }
 
     .bg-board-container {

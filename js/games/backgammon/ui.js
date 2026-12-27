@@ -1069,13 +1069,11 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
         ? engine.turn
         : (engine.lastRollBy === 'black' ? 'black' : 'white');
     const diceStates = bgComputeDiceStates(engine.dice, engine.movesLeft, activeDiceColor);
+    const isDoublesStrip = diceStates.length === 4;
     const dicePillsHtml = (engine.status === 'playing' && diceStates.length > 0)
-        ? `<div class="bg-player-dice-strip" aria-label="Кости текущего хода">
+        ? `<div class="bg-player-dice-strip ${isDoublesStrip ? 'is-doubles' : ''}" aria-label="Кости текущего хода">
             ${diceStates.map(d => `<span class="bg-mini-die is-${d.color} ${d.used ? 'is-used' : 'is-active'}">${d.value}</span>`).join('')}
            </div>`
-        : '';
-    const opponentLastMovePillHtml = (showOpponentLastMove && lastMoveSummary)
-        ? `<span class="bg-last-move-pill" title="Последний ход соперника: ${bgEscapeHtml(lastMoveSummary)}">Ход: ${bgEscapeHtml(lastMoveSummary)}</span>`
         : '';
 
     // 1. Update Top Header (Opponent Card + Utility Buttons)
@@ -1096,13 +1094,10 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                             </span>
                         </div>
                         <div class="bg-player-score">
-                            <span class="bg-pips-text">До финиша: <b>${opponentPips}</b></span>
-                            ${oppInBearOff ? `<span class="bg-meta-sep">·</span><span>Снято: <b>${opponentOff}/15</b></span>` : ''}
+                            <span class="bg-pips-text" data-bg-pips-color="${opponentColor}">До финиша: <b>${opponentPips}</b></span>
                             ${!isMyTurn && engine.status === 'playing' ? '<span class="bg-meta-sep">·</span><span class="bg-turn-tag">Ходит</span>' : ''}
                         </div>
                     </div>
-                    ${opponentLastMovePillHtml}
-                    ${!isMyTurn && engine.status === 'playing' ? dicePillsHtml : ''}
                 </div>
 
                 <div class="bg-header-actions">
@@ -1121,7 +1116,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
     const topLeftRail = tlIndices.map(idx => `<span>${bgPointDisplayNumber(idx, myColor)}</span>`).join('');
     const topRightRail = trIndices.map((idx, pos) => `<span class="${pos === 5 ? 'is-head-mark' : ''}">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}★` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
     const bottomLeftRail = blIndices.map(idx => `<span>${bgPointDisplayNumber(idx, myColor)}</span>`).join('');
-    const bottomRightRail = brIndices.map((idx, pos) => `<span class="is-home-mark">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}⌂` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
+    const bottomRightRail = brIndices.map((idx, pos) => `<span class="is-home-mark">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}•` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
 
     const bearOffDiceUsed = canBearOffActive ? formatDiceUsed(selectedMoveDetails.get('off')) : '';
 
@@ -1132,7 +1127,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                     <div class="bg-rail-half">${topLeftRail}</div>
                     <div class="bg-rail-bar">↺</div>
                     <div class="bg-rail-half">${topRightRail}</div>
-                    <div class="bg-rail-tray">ГОЛОВА</div>
+                    <div class="bg-rail-tray">СБРОС</div>
                 </div>
 
                 <div class="bg-board-main-row">
@@ -1232,8 +1227,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                         </span>
                     </div>
                     <div class="bg-player-score">
-                        <span class="bg-pips-text">До финиша: <b>${myPips}</b></span>
-                        ${myInBearOff ? `<span class="bg-meta-sep">·</span><span>Снято: <b>${myOff}/15</b></span>` : ''}
+                        <span class="bg-pips-text" data-bg-pips-color="${myColor}">До финиша: <b>${myPips}</b></span>
                         ${isMyTurn && engine.status === 'playing' ? '<span class="bg-meta-sep">·</span><b class="bg-turn-tag-me">Ваш ход</b>' : ''}
                     </div>
                 </div>
@@ -1469,13 +1463,13 @@ function renderBgControlsContent({
 }) {
     const renderStableBar = (statusText, actionsHtml = '', extraHtml = '') => {
         const hasActions = Boolean(actionsHtml && actionsHtml.trim());
+        const rightHtml = hasActions
+            ? `<div class="bg-controls-actions-row">${actionsHtml}</div>`
+            : (extraHtml ? `<div class="bg-controls-extra-row">${extraHtml}</div>` : '');
         return `
         <div class="bg-controls-bar is-stable ${hasActions ? 'has-actions' : 'is-compact'}">
-            <div class="bg-controls-status-row">
-                <div class="bg-turn-info">${bgEscapeHtml(statusText)}</div>
-                ${extraHtml}
-            </div>
-            ${hasActions ? `<div class="bg-controls-actions-row">${actionsHtml}</div>` : ''}
+            <div class="bg-turn-info">${bgEscapeHtml(statusText)}</div>
+            ${rightHtml}
         </div>
     `;
     };
@@ -1483,8 +1477,8 @@ function renderBgControlsContent({
     if (engine.status === 'finished') {
         const winText = engine.winner === myColor ? 'Вы выиграли' : `Победили ${bgGetColorLabel(engine.winner, { lower: true })}`;
         return renderStableBar(
-            `${winText} · Снято: ${engine.whiteOff}/15 и ${engine.blackOff}/15`,
-            `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgOpenFinishModal()">
+            `${winText} · ${engine.whiteOff}/15 : ${engine.blackOff}/15`,
+            `<button class="bg-btn bg-btn-primary" onclick="bgOpenFinishModal()">
                 <i class="bi bi-trophy-fill"></i><span>Результат</span>
             </button>
             ${res.is_host ? `<button class="bg-btn bg-btn-secondary" onclick="bgConfirmRestartGame()">Заново</button>` : ''}`
@@ -1494,34 +1488,34 @@ function renderBgControlsContent({
     if (isStarting) {
         if (isTieRoll) {
             return renderStableBar(
-                `Ничья ${engine.startingRolls.white}:${engine.startingRolls.black} — перебросьте кубик`,
-                `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgRollForStart()" ${window._bgIsRolling ? 'disabled' : ''}>
+                `Ничья ${engine.startingRolls.white}:${engine.startingRolls.black} — переброс`,
+                `<button class="bg-btn bg-btn-primary" onclick="bgRollForStart()" ${window._bgIsRolling ? 'disabled' : ''}>
                     <i class="bi bi-arrow-repeat"></i>
-                    <span>Бросить заново</span>
+                    <span>Бросить</span>
                 </button>`
             );
         }
         if (bothRolled) {
             if (iWonStartingRoll) {
                 return renderStableBar(
-                    'Вы выиграли жребий — ваш первый ход',
-                    `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgRollDice()" ${window._bgIsRolling ? 'disabled' : ''}>
+                    'Ваш первый ход',
+                    `<button class="bg-btn bg-btn-primary" onclick="bgRollDice()" ${window._bgIsRolling ? 'disabled' : ''}>
                         <i class="bi bi-dice-5-fill"></i>
-                        <span>Бросить кубики</span>
+                        <span>Бросить</span>
                     </button>`
                 );
             }
             const iAmReady = Boolean(engine.readyToStart && engine.readyToStart[myColor]);
             return renderStableBar(
                 turnMessage,
-                !iAmReady ? `<button class="bg-btn bg-btn-secondary bg-btn-grow" onclick="bgAcknowledgeStart()">Готов</button>` : ''
+                !iAmReady ? `<button class="bg-btn bg-btn-secondary" onclick="bgAcknowledgeStart()">Готов</button>` : ''
             );
         }
         return renderStableBar(
-            hasIRolled ? 'Ожидание броска соперника' : 'Жеребьёвка первого хода',
-            `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgRollForStart()" ${(hasIRolled || window._bgIsRolling) ? 'disabled' : ''}>
+            hasIRolled ? 'Ожидание соперника' : 'Жеребьёвка первого хода',
+            `<button class="bg-btn bg-btn-primary" onclick="bgRollForStart()" ${(hasIRolled || window._bgIsRolling) ? 'disabled' : ''}>
                 <i class="bi bi-dice-3-fill"></i>
-                <span>${hasIRolled ? 'Ожидаем соперника...' : 'Бросить кубик'}</span>
+                <span>${hasIRolled ? 'Ожидаем...' : 'Бросить'}</span>
             </button>`
         );
     }
@@ -1538,11 +1532,11 @@ function renderBgControlsContent({
         const diceUsedText = formatDiceUsed(selectedMoveDetails.get('off'));
         return renderStableBar(
             turnMessage,
-            `<button class="bg-btn bg-btn-bearoff bg-btn-grow" onclick="bgPointClick('off')">
+            `<button class="bg-btn bg-btn-bearoff" onclick="bgPointClick('off')">
                 <i class="bi bi-box-arrow-right"></i>
                 <span>Выбросить (${bgEscapeHtml(diceUsedText)})</span>
             </button>
-            <button class="bg-btn bg-btn-secondary" onclick="bgClearSelection()">Отмена</button>`,
+            <button class="bg-btn bg-btn-secondary bg-btn-icon-compact" onclick="bgClearSelection()" aria-label="Отменить выбор">✕</button>`,
             diceLeftBadge
         );
     }
@@ -1552,32 +1546,36 @@ function renderBgControlsContent({
             return renderStableBar(
                 turnMessage,
                 `<button class="bg-btn bg-btn-secondary" onclick="bgUndoLastStep()">
-                    <i class="bi bi-arrow-counterclockwise"></i><span>Отменить шаг</span>
+                    <i class="bi bi-arrow-counterclockwise"></i><span>Шаг</span>
                 </button>
-                <button class="bg-btn bg-btn-secondary" onclick="bgResetTurnDraft()">Заново</button>
-                <button class="bg-btn bg-btn-secondary" onclick="bgClearSelection()">Отмена</button>`,
+                <button class="bg-btn bg-btn-secondary" onclick="bgResetTurnDraft()">
+                    <i class="bi bi-arrow-repeat"></i><span>Заново</span>
+                </button>
+                <button class="bg-btn bg-btn-secondary bg-btn-icon-compact" onclick="bgClearSelection()" aria-label="Отменить выбор">✕</button>`,
                 diceLeftBadge
             );
         }
         if (isTurnComplete) {
             return renderStableBar(
                 window._bgIsApplyingMove
-                    ? 'Передаём ход сопернику...'
-                    : 'Ошибка отправки хода — отмените шаг или повторите',
+                    ? 'Передаём ход...'
+                    : 'Ошибка отправки хода',
                 `<button class="bg-btn bg-btn-secondary" onclick="bgUndoLastStep()" ${window._bgIsApplyingMove ? 'disabled' : ''}>
-                    <i class="bi bi-arrow-counterclockwise"></i><span>Отменить шаг</span>
+                    <i class="bi bi-arrow-counterclockwise"></i><span>Шаг</span>
                 </button>
-                <button class="bg-btn bg-btn-secondary" onclick="bgResetTurnDraft()" ${window._bgIsApplyingMove ? 'disabled' : ''}>Заново</button>
-                ${!window._bgIsApplyingMove ? `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgConfirmTurn()">Повторить</button>` : ''}`
+                <button class="bg-btn bg-btn-secondary" onclick="bgResetTurnDraft()" ${window._bgIsApplyingMove ? 'disabled' : ''}>
+                    <i class="bi bi-arrow-repeat"></i><span>Заново</span>
+                </button>
+                ${!window._bgIsApplyingMove ? `<button class="bg-btn bg-btn-primary" onclick="bgConfirmTurn()">Повторить</button>` : ''}`
             );
         }
         return renderStableBar(
             turnMessage,
-            `<button class="bg-btn bg-btn-secondary bg-btn-grow" onclick="bgUndoLastStep()">
-                <i class="bi bi-arrow-counterclockwise"></i><span>Отменить шаг</span>
+            `<button class="bg-btn bg-btn-secondary" onclick="bgUndoLastStep()">
+                <i class="bi bi-arrow-counterclockwise"></i><span>Шаг</span>
             </button>
-            <button class="bg-btn bg-btn-secondary bg-btn-grow" onclick="bgResetTurnDraft()">
-                <i class="bi bi-arrow-repeat"></i><span>Начать ход заново</span>
+            <button class="bg-btn bg-btn-secondary" onclick="bgResetTurnDraft()">
+                <i class="bi bi-arrow-repeat"></i><span>Заново</span>
             </button>`,
             diceLeftBadge
         );
@@ -1585,17 +1583,17 @@ function renderBgControlsContent({
 
     if (isMyTurn && engine.movesLeft.length === 0) {
         return renderStableBar(
-            'Ваш ход — бросьте кубики или тапните по доске',
-            `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgRollDice()" ${window._bgIsRolling ? 'disabled' : ''}>
+            'Ваш ход — бросьте кубики',
+            `<button class="bg-btn bg-btn-primary" onclick="bgRollDice()" ${window._bgIsRolling ? 'disabled' : ''}>
                 <i class="bi bi-dice-5-fill"></i>
-                <span>${window._bgIsRolling ? 'Бросаем кубики...' : 'Бросить кубики'}</span>
+                <span>${window._bgIsRolling ? 'Бросаем...' : 'Бросить'}</span>
             </button>`
         );
     }
 
     if (isMyTurn && engine.movesLeft.length > 0 && !hasMovesAvailable) {
         return renderStableBar(
-            `Нет допустимых ходов (${engine.movesLeft.join(' + ')}) — передаём ход...`,
+            `Нет ходов (${engine.movesLeft.join(' + ')}) — передаём...`,
             ''
         );
     }
@@ -1603,7 +1601,7 @@ function renderBgControlsContent({
     if (isMyTurn && window._bgSelectedPoint !== null) {
         return renderStableBar(
             turnMessage,
-            `<button class="bg-btn bg-btn-secondary bg-btn-grow" onclick="bgClearSelection()">Отмена</button>`,
+            `<button class="bg-btn bg-btn-secondary bg-btn-icon-compact" onclick="bgClearSelection()" aria-label="Отменить выбор">✕</button>`,
             diceLeftBadge
         );
     }
@@ -3590,19 +3588,42 @@ function bgMeasureTopCheckerRect(wrapper, pointAttr, player) {
     return { el: el || null, pointEl, rect };
 }
 
+function bgSyncTrayLabel(wrapper, playerColor, offCount) {
+    if (!wrapper || typeof wrapper.querySelector !== 'function') return;
+    const trayEl = wrapper.querySelector(`.bg-tray-slot[data-bg-tray-color="${playerColor}"]`);
+    if (!trayEl) return;
+    if (trayEl.querySelector?.('.bg-tray-target-badge')) return;
+    let labelEl = trayEl.querySelector?.('.bg-tray-label');
+    if (offCount > 0) {
+        if (!labelEl && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+            labelEl = document.createElement('div');
+            labelEl.className = 'bg-tray-label';
+            if (trayEl.classList?.contains?.('bg-tray-opponent')) {
+                trayEl.insertBefore?.(labelEl, trayEl.firstChild);
+            } else {
+                trayEl.appendChild?.(labelEl);
+            }
+        }
+        if (labelEl) labelEl.textContent = `${offCount}/15`;
+    } else if (labelEl) {
+        labelEl.textContent = '';
+    }
+}
+
 function bgPatchVisualMovePoints(wrapper, visualEngine, step, myColor) {
     if (!wrapper || !visualEngine || !step || typeof wrapper.querySelector !== 'function') return false;
     const isFlipped = myColor === 'black';
-    const patchOne = (attr) => {
+    const patchOne = (attr, isDestination) => {
         if (attr === 'off') {
             const trayEl = wrapper.querySelector(`.bg-tray-slot[data-bg-tray-color="${step.player}"]`) || wrapper.querySelector('[data-bg-point="off"]');
             if (!trayEl) return false;
             const offCount = step.player === 'white' ? Number(visualEngine.whiteOff || 0) : Number(visualEngine.blackOff || 0);
             const stackEl = trayEl.querySelector?.('.bg-tray-stack');
-            const labelEl = trayEl.querySelector?.('.bg-tray-label');
             if (!stackEl) return false;
             stackEl.innerHTML = renderTrayCheckers(offCount, step.player);
-            if (labelEl) labelEl.textContent = offCount > 0 ? `${offCount}/15` : '';
+            if (!isDestination) {
+                bgSyncTrayLabel(wrapper, step.player, offCount);
+            }
             return true;
         }
         const idx = Number(attr);
@@ -3617,8 +3638,16 @@ function bgPatchVisualMovePoints(wrapper, visualEngine, step, myColor) {
         checkersEl.classList?.toggle?.('is-dense-stack', Boolean(denseStackClass));
         return true;
     };
-    const okFrom = patchOne(step.from);
-    const okTo = patchOne(step.to);
+    const okFrom = patchOne(step.from, false);
+    const okTo = patchOne(step.to, true);
+    if (okFrom && okTo && typeof visualEngine.getPipCount === 'function') {
+        for (const color of ['white', 'black']) {
+            const pipsEl = wrapper.querySelector(`[data-bg-pips-color="${color}"] b`);
+            if (pipsEl) {
+                pipsEl.textContent = String(visualEngine.getPipCount(color));
+            }
+        }
+    }
     return okFrom && okTo;
 }
 
@@ -3814,11 +3843,22 @@ async function bgRunVisualQueue(container, preVisualSnapshot, finalCtx) {
                 }
                 const liveWrapper = container.querySelector?.('.bg-wrapper') || wrapper;
                 const endInfo = bgMeasureTopCheckerRect(liveWrapper, item.to, item.player);
+                const syncLandedTray = () => {
+                    if (item.to === 'off') {
+                        const offCount = item.player === 'white'
+                            ? Number(visualEngine.whiteOff || 0)
+                            : Number(visualEngine.blackOff || 0);
+                        bgSyncTrayLabel(liveWrapper, item.player, offCount);
+                    }
+                };
                 if (startInfo && endInfo) {
                     await bgAnimateCheckerFlight(liveWrapper, item, startInfo.rect, endInfo.rect, endInfo.el, {
                         isCompoundSegment: Boolean(item.isCompoundSegment),
-                        token
+                        token,
+                        onDone: syncLandedTray
                     });
+                } else {
+                    syncLandedTray();
                 }
                 if (token !== window._bgVisualAnimToken) return;
                 if (item.pauseAfterMs > 0 && !bgIsReducedMotion()) {
