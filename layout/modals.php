@@ -209,15 +209,35 @@
         <div class="modal-content border-0 shadow" style="border-radius: 24px;">
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title fw-bold ps-2">Присоединиться</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body pt-2">
                 <form class="lobby-modal-form" onsubmit="joinRoom(); return false;">
-                    <input type="text" id="join-room-code"
-                        class="form-control lobby-modal-code-input text-center text-uppercase"
-                        placeholder="A1B2C3">
-                    <input type="password" id="join-room-pass" class="form-control"
-                        placeholder="Пароль комнаты (необязательно)">
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="join-room-code">Код комнаты</label>
+                        <div class="lobby-code-input-group">
+                            <input type="text" id="join-room-code"
+                                class="form-control lobby-modal-code-input"
+                                placeholder="Введите 6 символов"
+                                autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
+                            <button type="button" class="btn lobby-modal-paste-btn" onclick="pasteJoinRoomCode()">
+                                <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Вставить
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button" id="join-room-pass-toggle"
+                        class="btn-unstyled lobby-modal-pass-toggle"
+                        onclick="toggleJoinRoomPassword()"
+                        aria-expanded="false" aria-controls="join-room-pass-wrap">
+                        У комнаты есть пароль?
+                    </button>
+
+                    <div id="join-room-pass-wrap" class="lobby-modal-field" hidden>
+                        <label class="lobby-modal-label" for="join-room-pass">Пароль комнаты</label>
+                        <input type="password" id="join-room-pass" class="form-control"
+                            placeholder="Введите пароль" autocomplete="off">
+                    </div>
 
                     <button type="button" class="btn lobby-modal-secondary-btn" onclick="scanQrCode()">
                         <i class="bi bi-qr-code-scan me-2"></i>Сканировать QR
@@ -242,10 +262,16 @@
             <div class="modal-body pt-2">
                 <form class="lobby-modal-form" onsubmit="createRoom(); return false;">
                     <div id="create-room-replay-hint" class="create-room-replay-hint" hidden></div>
-                    <input type="text" id="create-room-title" class="form-control"
-                        placeholder="Название комнаты">
-                    <input type="password" id="create-room-pass" class="form-control"
-                        placeholder="Пароль комнаты (необязательно)">
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="create-room-title">Название комнаты</label>
+                        <input type="text" id="create-room-title" class="form-control"
+                            placeholder="Например: Вечерний Бункер">
+                    </div>
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="create-room-pass">Пароль комнаты (необязательно)</label>
+                        <input type="password" id="create-room-pass" class="form-control"
+                            placeholder="Введите пароль" autocomplete="off">
+                    </div>
                     <label class="create-room-public-row" for="create-room-public">
                         <span class="create-room-public-copy">
                             <span class="create-room-public-title">Сделать публичной</span>
@@ -263,7 +289,7 @@
 </div>
 
 <!-- 8.1 Scheduled Game Modal -->
-<div class="modal fade" id="scheduledGameModal" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false" data-bs-focus="false">
+<div class="modal fade lobby-modal" id="scheduledGameModal" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false" data-bs-focus="false">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius: 24px;">
             <div class="modal-header border-0 pb-0">
@@ -271,35 +297,44 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body pt-2">
-                <form onsubmit="createScheduledGame(); return false;">
+                <form class="lobby-modal-form" onsubmit="createScheduledGame(); return false;">
                     <input type="hidden" id="scheduled-game-edit-id" value="">
-                    <select id="scheduled-game-type" class="form-select mb-3 fw-bold" style="border-radius: 16px;"></select>
-                    <input type="text" id="scheduled-game-title" class="form-control mb-3 fw-bold"
-                        placeholder="Название игры" style="border-radius: 16px;">
-                    <label class="form-label small fw-bold text-muted mb-1" for="scheduled-game-starts">Когда начать</label>
-                    <input type="datetime-local" id="scheduled-game-starts" class="form-control mb-3"
-                        style="border-radius: 16px;">
-                    <div class="row g-2 mb-3">
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="scheduled-game-type">Игра</label>
+                        <select id="scheduled-game-type" class="form-select"></select>
+                    </div>
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="scheduled-game-title">Название комнаты</label>
+                        <input type="text" id="scheduled-game-title" class="form-control"
+                            placeholder="Например: Пятничная партия">
+                    </div>
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="scheduled-game-starts">Дата и время</label>
+                        <input type="datetime-local" id="scheduled-game-starts" class="form-control">
+                    </div>
+                    <div class="row g-2">
                         <div class="col-6">
-                            <label class="form-label small fw-bold text-muted mb-1" for="scheduled-game-min-players">Старт от</label>
+                            <label class="lobby-modal-label" for="scheduled-game-min-players">Старт от</label>
                             <input type="number" min="1" max="16" id="scheduled-game-min-players"
                                 class="form-control" value="2" placeholder="2 игрока" inputmode="numeric"
-                                aria-describedby="scheduled-game-min-help" style="border-radius: 16px;">
+                                aria-describedby="scheduled-game-min-help">
                             <div id="scheduled-game-min-help" class="form-text small">Минимум для старта</div>
                         </div>
                         <div class="col-6">
-                            <label class="form-label small fw-bold text-muted mb-1" for="scheduled-game-max-players">Мест всего</label>
+                            <label class="lobby-modal-label" for="scheduled-game-max-players">Мест всего</label>
                             <input type="number" min="2" max="16" id="scheduled-game-max-players"
                                 class="form-control" value="8" placeholder="8 игроков" inputmode="numeric"
-                                aria-describedby="scheduled-game-max-help" style="border-radius: 16px;">
+                                aria-describedby="scheduled-game-max-help">
                             <div id="scheduled-game-max-help" class="form-text small">Лимит комнаты</div>
                         </div>
                     </div>
-                    <textarea id="scheduled-game-description" class="form-control mb-3" rows="2"
-                        placeholder="Описание (необязательно)" style="border-radius: 16px;"></textarea>
-                    <div class="form-text small mb-3">Записавшиеся увидят обновлённое время в расписании.</div>
-                    <button type="submit" id="scheduled-game-submit" class="btn btn-primary w-100 btn-lg"
-                        style="border-radius: 16px;">Собрать игру</button>
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="scheduled-game-description">Описание (необязательно)</label>
+                        <textarea id="scheduled-game-description" class="form-control" rows="2"
+                            placeholder="Коротко о формате игры"></textarea>
+                    </div>
+                    <div class="form-text small">Записавшиеся увидят обновлённое время в расписании.</div>
+                    <button type="submit" id="scheduled-game-submit" class="btn btn-primary lobby-modal-primary-btn">Собрать игру</button>
                 </form>
             </div>
         </div>

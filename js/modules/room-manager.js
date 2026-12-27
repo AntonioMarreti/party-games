@@ -198,12 +198,100 @@ function getPublicRoomGameMeta(gameType) {
     };
 }
 
+function extractRoomCodeFromText(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+
+    const patterns = [
+        /[?&](?:startapp|room_code|code)=(?:join_)?([A-Za-z0-9]{6})\b/i,
+        /\bjoin_([A-Za-z0-9]{6})\b/i,
+        /\b([A-Za-z0-9]{6})\b/
+    ];
+    for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (match && match[1]) {
+            return match[1].toUpperCase();
+        }
+    }
+    const compact = text.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    return compact.length >= 6 ? compact.slice(0, 6) : compact;
+}
+
+function toggleJoinRoomPassword(forceOpen = null) {
+    const wrap = document.getElementById('join-room-pass-wrap');
+    const toggleBtn = document.getElementById('join-room-pass-toggle');
+    const passInput = document.getElementById('join-room-pass');
+    if (!wrap) return;
+
+    const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
+    wrap.hidden = !shouldOpen;
+    if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+    if (shouldOpen && passInput) {
+        setTimeout(() => passInput.focus(), 40);
+    }
+}
+
+async function pasteJoinRoomCode() {
+    const input = document.getElementById('join-room-code');
+    if (!input) return;
+
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+        if (window.showAlert) {
+            window.showAlert('Буфер обмена', 'Вставьте код вручную в поле ввода', 'info');
+        }
+        input.focus();
+        return;
+    }
+
+    try {
+        const clipText = await navigator.clipboard.readText();
+        const code = extractRoomCodeFromText(clipText);
+        if (!code) {
+            if (window.showAlert) {
+                window.showAlert('Код не найден', 'Скопируйте 6-значный код или ссылку-приглашение и попробуйте снова', 'warning');
+            }
+            input.focus();
+            return;
+        }
+        input.value = code;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+    } catch (err) {
+        if (window.showAlert) {
+            window.showAlert('Нет доступа к буферу', 'Разрешите вставку или введите код вручную', 'warning');
+        }
+        input.focus();
+    }
+}
+
+function initJoinModalBehavior() {
+    const modalEl = document.getElementById('joinModal');
+    if (!modalEl || modalEl.dataset.joinUiBound === '1') return;
+    modalEl.dataset.joinUiBound = '1';
+    modalEl.addEventListener('show.bs.modal', () => {
+        const passInput = document.getElementById('join-room-pass');
+        const hasPass = Boolean(passInput && passInput.value.trim());
+        toggleJoinRoomPassword(hasPass);
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initJoinModalBehavior);
+} else {
+    initJoinModalBehavior();
+}
+
+window.pasteJoinRoomCode = pasteJoinRoomCode;
+window.toggleJoinRoomPassword = toggleJoinRoomPassword;
+
 async function joinRoom(code = null, passwordOverride = null) {
     if (isJoinRoomPending) return;
 
     if (!code) {
         const input = document.getElementById('join-room-code');
-        code = input ? input.value : '';
+        code = input ? extractRoomCodeFromText(input.value) : '';
     }
     if (!code) {
         if (window.showAlert) window.showAlert("Внимание", "Введите код", 'warning');
@@ -234,6 +322,10 @@ async function joinRoom(code = null, passwordOverride = null) {
 
             if (typeof window.checkState === 'function') await window.checkState();
         } else {
+            const errMessage = String(res.message || '');
+            if (/парол|password/i.test(errMessage)) {
+                toggleJoinRoomPassword(true);
+            }
             if (window.showAlert) window.showAlert("Ошибка", res.message, 'error');
         }
     } finally {
@@ -397,17 +489,16 @@ async function loadPublicRooms() {
         homeContainers.forEach(container => {
             container.innerHTML = `
                 <div class="home-public-rooms-card">
-                    <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
-                        <div>
-                            <div class="home-public-title">Сейчас ждут игроков</div>
-                            <div class="home-public-subtitle">Открытые игры</div>
-                        </div>
-                        <button onclick="switchTab('games')" class="btn btn-light text-primary rounded-circle d-flex align-items-center justify-content-center"
-                                style="width: 34px; height: 34px;">
-                            <i class="bi bi-arrow-right"></i>
-                        </button>
+                    <div class="mb-2">
+                        <div class="home-public-title">Сейчас ждут игроков</div>
+                        <div class="home-public-subtitle">Открытые игры</div>
                     </div>
                     <div class="home-public-list"></div>
+                    <button type="button" onclick="switchTab('games'); if (window.switchRoomsMode) window.switchRoomsMode('live');"
+                        class="btn-unstyled home-public-all-btn mt-2">
+                        <span>Все открытые комнаты</span>
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
                 </div>
             `;
         });
@@ -468,7 +559,7 @@ async function loadPublicRooms() {
                             <div class="fw-bold text-truncate">${safeTitle}</div>
                             <div class="home-public-meta">${isLobbyRoom ? 'Выбор игры' : gameName} · ${playersWaitingText}</div>
                         </div>
-                        <button type="button" class="btn btn-sm btn-primary rounded-pill px-3" onclick="event.stopPropagation(); handleRoomJoinByData('${r.room_code}', ${Number(r.has_password) === 1 ? 1 : 0}, '${String(safeTitle).replace(/'/g, "\\'")}')">Войти</button>
+                        <button type="button" class="btn btn-primary rounded-pill home-public-join-btn" onclick="event.stopPropagation(); handleRoomJoinByData('${r.room_code}', ${Number(r.has_password) === 1 ? 1 : 0}, '${String(safeTitle).replace(/'/g, "\\'")}')">Войти</button>
                     `;
                     const list = container.querySelector('.home-public-list') || container;
                     list.appendChild(div);

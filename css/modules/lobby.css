@@ -39,7 +39,8 @@
 
 .home-hero,
 body.thermal-safe .header-bg.home-hero {
-    padding-bottom: 20px !important;
+    padding-bottom: 24px !important;
+    margin-bottom: 0 !important;
     border-bottom-left-radius: 26px !important;
     border-bottom-right-radius: 26px !important;
     box-shadow: none !important;
@@ -201,8 +202,8 @@ body.tg-platform-mac #tab-home .header-bg.home-hero {
     --home-content-bg: var(--app-bg, #F8F9FD);
     display: flex !important;
     flex-direction: column;
-    gap: 12px;
-    padding-top: 12px !important;
+    gap: 16px;
+    padding-top: 16px !important;
     padding-bottom: var(--app-bottom-nav-clearance) !important;
     background: transparent;
     color: var(--home-surface-text);
@@ -213,16 +214,17 @@ body.tg-platform-mac #tab-home .header-bg.home-hero {
 
 .home-primary-cta {
     width: 100%;
-    min-height: 52px;
+    min-height: 56px;
     display: flex !important;
     align-items: center;
     gap: 12px;
     margin: 0;
-    padding: 8px 12px;
-    border-radius: 16px;
-    background: linear-gradient(135deg, var(--primary-color) 0%, color-mix(in srgb, var(--primary-color), white 12%) 52%, color-mix(in srgb, var(--primary-color), black 8%) 100%) !important;
-    color: var(--app-accent-text) !important;
-    box-shadow: 0 8px 20px color-mix(in srgb, var(--primary-color), transparent 78%);
+    padding: 10px 14px;
+    border-radius: 18px;
+    border: 1px solid rgba(180, 83, 9, 0.22) !important;
+    background: linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%) !important;
+    color: #1C1917 !important;
+    box-shadow: 0 10px 24px rgba(245, 158, 11, 0.30);
     text-align: left;
     position: relative;
     overflow: hidden;
@@ -235,15 +237,15 @@ body.tg-platform-mac #tab-home .header-bg.home-hero {
 }
 
 .home-primary-cta > .bi-chevron-right {
-    width: 28px;
-    height: 28px;
-    min-width: 28px;
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
     display: flex;
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
-    color: var(--app-accent-text);
+    background: rgba(28, 25, 23, 0.12);
+    color: #1C1917;
     font-size: 15px;
 }
 
@@ -255,17 +257,17 @@ body.tg-platform-mac #tab-home .header-bg.home-hero {
 }
 
 .home-primary-cta-icon {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 11px;
-    background: rgba(255, 255, 255, 0.18);
-    color: var(--app-accent-text);
+    border-radius: 12px;
+    background: rgba(28, 25, 23, 0.12);
+    color: #1C1917;
     font-size: 18px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .home-primary-cta-title,
@@ -274,16 +276,33 @@ body.tg-platform-mac #tab-home .header-bg.home-hero {
 }
 
 .home-primary-cta-title {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 800;
     line-height: 1.2;
 }
 
 .home-primary-cta-desc {
     margin-top: 2px;
-    font-size: 11px;
+    font-size: 12px;
+    font-weight: 600;
     line-height: 1.25;
-    opacity: 0.78;
+    opacity: 0.84;
+}
+
+body.dark-mode .home-primary-cta,
+body.tg-dark-theme.dark-mode .home-primary-cta {
+    border-color: color-mix(in srgb, var(--app-accent, var(--primary-color)), white 18%) !important;
+    background: linear-gradient(135deg, var(--app-accent, var(--primary-color)) 0%, color-mix(in srgb, var(--app-accent, var(--primary-color)), black 10%) 100%) !important;
+    color: var(--app-accent-text) !important;
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--app-accent, var(--primary-color)), transparent 74%);
+}
+
+body.dark-mode .home-primary-cta-icon,
+body.dark-mode .home-primary-cta > .bi-chevron-right,
+body.tg-dark-theme.dark-mode .home-primary-cta-icon,
+body.tg-dark-theme.dark-mode .home-primary-cta > .bi-chevron-right {
+    background: rgba(0, 0, 0, 0.14);
+    color: var(--app-accent-text);
 }
 
 .home-secondary-actions {
@@ -380,9 +399,15 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .section-title {
 }
 
 .home-section-link {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 4px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: flex-end;
     color: var(--home-surface-link, var(--primary-color)) !important;
     text-shadow: none !important;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 800;
     white-space: nowrap;
 }
@@ -409,13 +434,13 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .play-mode-card {
-    min-height: 36px;
+    min-height: 44px;
     display: flex !important;
     flex-direction: row;
     align-items: center;
     justify-content: center;
     gap: 0;
-    padding: 7px 8px;
+    padding: 8px 10px;
     border-radius: 999px;
     border: 1px solid var(--border-main) !important;
     background: var(--bg-card, #ffffff) !important;
@@ -453,9 +478,9 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 
 .play-mode-copy span {
     display: block;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 800;
-    line-height: 1;
+    line-height: 1.1;
     white-space: nowrap;
 }
 
@@ -469,18 +494,19 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .recommended-games-list {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
 }
 
 .recommended-game-card {
     width: 100%;
     display: flex !important;
-    align-items: center;
-    gap: 11px;
-    min-height: 62px;
-    padding: 9px 12px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 7px;
+    min-height: 104px;
+    padding: 10px 11px;
     border-radius: 16px;
     border: 1px solid var(--home-surface-border) !important;
     background: var(--home-surface-card-bg) !important;
@@ -490,41 +516,46 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .recommended-game-icon {
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: 10px;
     color: white;
-    font-size: 20px;
+    font-size: 17px;
 }
 
 .recommended-game-body {
+    width: 100%;
     min-width: 0;
     flex: 1;
 }
 
 .recommended-game-name {
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 800;
     line-height: 1.2;
     color: var(--home-surface-text);
 }
 
 .recommended-game-desc {
-    margin-top: 2px;
+    margin-top: 4px;
     color: var(--home-surface-muted);
-    font-size: 11.5px;
-    line-height: 1.25;
+    font-size: 12px;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 .recommended-game-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
-    margin-top: 5px;
+    gap: 4px;
+    margin-top: 6px;
 }
 
 .recommended-game-meta span {
@@ -536,14 +567,43 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
     background: var(--home-surface-chip-bg);
     border: 1px solid var(--home-surface-border);
     color: var(--home-surface-muted);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
 }
 
+.home-public-join-btn {
+    width: 100%;
+    min-height: 44px;
+    min-width: 78px;
+    padding: 0 14px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.home-public-all-btn {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--home-surface-border) !important;
+    background: var(--home-surface-action-bg) !important;
+    color: var(--home-surface-link, var(--primary-color)) !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 700;
+}
+
 .home-public-rooms-card {
-    padding: 16px;
-    border-radius: 22px;
+    padding: 12px 14px;
+    border-radius: 20px;
     border: 1px solid var(--home-surface-border);
     background: var(--home-surface-card-bg);
     box-shadow: 0 12px 30px rgba(24, 29, 37, 0.055);
@@ -551,7 +611,7 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 
 .home-public-title {
     color: var(--home-surface-text);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 800;
     line-height: 1.2;
 }
@@ -561,26 +621,30 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
     color: var(--home-surface-muted);
     font-size: 12px;
     font-weight: 700;
-    line-height: 1.3;
+    line-height: 1.25;
 }
 
 .home-public-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
 
 .home-public-room-row {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     justify-content: space-between;
-    gap: 12px;
-    padding: 10px 0;
-    border-top: 1px solid var(--home-surface-border);
+    gap: 8px;
+    padding: 10px;
+    border-radius: 14px;
+    border: 1px solid var(--home-surface-border);
+    background: var(--home-surface-chip-bg);
+    min-width: 0;
 }
 
 .home-public-room-row:first-child {
-    border-top: 0;
+    border-top: 1px solid var(--home-surface-border);
 }
 
 .home-public-empty {
@@ -1862,7 +1926,7 @@ body:has(#userProfileModal.active) #screen-history {
     display: flex;
     align-items: center;
     justify-content: center;
-    overflow: hidden;
+    overflow: clip;
     background: var(--bg-dark);
 }
 
@@ -1949,11 +2013,29 @@ body:has(#userProfileModal.active) #screen-history {
 .login-title {
     font-size: 32px;
     font-weight: 800;
+    line-height: 1.15;
     margin-bottom: 8px;
-    background: linear-gradient(135deg, var(--text-main) 0%, color-mix(in srgb, var(--primary-color), var(--bg-app) 50%) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: #ffffff;
+    background: none;
+    -webkit-text-fill-color: #ffffff;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+}
+
+#screen-login .btn-link-subtle {
+    min-height: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 12px;
+    color: rgba(255, 255, 255, 0.82) !important;
+    font-size: 14px !important;
+}
+
+#screen-login #dev-login-panel .form-control,
+#screen-login #dev-login-panel .btn,
+#screen-login #qr-refresh-btn {
+    min-height: 44px;
 }
 
 .login-subtitle {

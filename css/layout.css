@@ -33,7 +33,7 @@ body {
         var(--app-tg-safe-bottom, 0px),
         env(safe-area-inset-bottom, 0px)
     );
-    --app-bottom-nav-clearance: calc(120px + var(--app-safe-bottom));
+    --app-bottom-nav-clearance: calc(116px + max(var(--app-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)));
     --desktop-app-shell-width: 480px;
     --desktop-bottom-nav-width: 380px;
 }
@@ -333,6 +333,14 @@ body.tg-dark-theme.dark-mode.thermal-safe .bottom-nav .nav-item.active {
 
 #screen-lobby .tab-content {
     min-height: 100%;
+    padding-bottom: calc(116px + max(var(--app-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)));
+}
+
+#tab-home,
+#tab-games,
+#tab-history,
+#tab-profile {
+    padding-bottom: calc(116px + max(var(--app-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)));
 }
 
 #game-area {

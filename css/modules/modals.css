@@ -580,45 +580,146 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     gap: 12px;
 }
 
+.lobby-modal-field {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.lobby-modal-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--app-text, var(--text-main)) !important;
+    margin-bottom: 6px;
+    text-align: left;
+}
+
 .lobby-modal-form .form-control,
+.lobby-modal-form .form-select,
 .lobby-modal-form .btn,
 .lobby-modal-form .create-room-public-row {
     width: 100%;
 }
 
-.lobby-modal .form-control {
-    min-height: 52px;
-    padding: 13px 15px;
+.lobby-modal .form-control,
+.lobby-modal .form-select {
+    min-height: 48px;
+    padding: 11px 14px;
     border-radius: 16px !important;
-    background: var(--bg-app) !important;
-    background-image: none !important;
+    background-color: var(--bg-app) !important;
     border: 1px solid var(--border-main) !important;
     color: var(--text-main) !important;
     font-size: 16px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.25;
     box-shadow: none !important;
 }
 
-.lobby-modal .form-control::placeholder {
-    color: var(--text-muted) !important;
-    opacity: 1;
-    font-weight: 550;
+.lobby-modal .form-control {
+    background-image: none !important;
 }
 
-.lobby-modal .form-control:focus {
-    background: var(--bg-app) !important;
+.lobby-modal textarea.form-control {
+    min-height: 76px;
+}
+
+.lobby-modal .form-control::placeholder {
+    color: var(--app-text-muted, var(--text-muted)) !important;
+    opacity: 0.42 !important;
+    font-weight: 400 !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    font-size: 15px !important;
+}
+
+.lobby-modal .form-control:focus,
+.lobby-modal .form-select:focus {
+    background-color: var(--bg-app) !important;
     border-color: var(--primary-color) !important;
     color: var(--text-main) !important;
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color), transparent 85%) !important;
 }
 
+.lobby-code-input-group {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+}
+
+.lobby-code-input-group .form-control {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .lobby-modal-code-input {
+    text-align: left;
+    text-transform: none;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: normal;
+}
+
+.lobby-modal-code-input:not(:placeholder-shown) {
     text-align: center;
     text-transform: uppercase;
     font-size: 20px !important;
     font-weight: 750 !important;
     letter-spacing: 0.08em;
+}
+
+.lobby-modal-paste-btn {
+    flex: 0 0 auto;
+    width: auto !important;
+    min-width: 96px;
+    min-height: 48px;
+    padding: 0 14px;
+    border-radius: 16px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    border: 1px solid var(--border-main) !important;
+    background: var(--app-surface, var(--bg-card)) !important;
+    color: var(--primary-color) !important;
+    box-shadow: none !important;
+}
+
+.lobby-modal-paste-btn:active {
+    transform: scale(0.97);
+}
+
+.lobby-modal-pass-toggle {
+    min-height: 44px;
+    min-width: 44px;
+    width: fit-content;
+    align-self: flex-start;
+    padding: 8px 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--primary-color) !important;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.lobby-modal .btn-close,
+#scheduledGameModal .btn-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+    box-sizing: border-box;
+    flex-shrink: 0;
 }
 
 .lobby-modal-primary-btn,
@@ -668,8 +769,18 @@ body.thermal-safe .lobby-modal .lobby-modal-primary-btn svg {
 }
 
 .lobby-modal .create-room-public-switch .form-check-input {
-    background-color: rgba(148, 163, 184, 0.28) !important;
+    width: 52px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 9px 0;
+    margin: 0;
+    border-width: 0;
+    background-clip: content-box;
+    background-origin: content-box;
+    background-color: rgba(148, 163, 184, 0.34) !important;
     border-color: rgba(148, 163, 184, 0.16) !important;
+    cursor: pointer;
 }
 
 .lobby-modal .create-room-public-switch .form-check-input:checked {
