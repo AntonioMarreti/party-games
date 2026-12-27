@@ -660,10 +660,8 @@ function action_get_stats($pdo, $user, $data)
 
 function action_get_history($pdo, $user, $data)
 {
-    $targetId = (int) ($data['user_id'] ?? $user['id']);
-    $limit = (int) ($data['limit'] ?? 50);
-    if ($limit > 100)
-        $limit = 100;
+    $targetId = (int) $user['id'];
+    $limit = max(1, min(100, (int) ($data['limit'] ?? 50)));
 
     try {
         $historyWinnerName = statsColumnExists($pdo, 'game_history', 'winner_name')

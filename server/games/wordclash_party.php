@@ -465,6 +465,10 @@ function handleGameAction($pdo, $room, $user, $postData)
     }
 
     if ($type === 'report_word' || $type === 'block_word') {
+        if ($type === 'block_word' && empty($user['is_admin'])) {
+            return ['status' => 'error', 'message' => 'Нет прав'];
+        }
+
         $word = $postData['word'] ?? '';
         $normalizedWord = wcpNormalizeWord($word);
         $reason = $postData['reason'] ?? 'bad_word';
@@ -474,7 +478,50 @@ function handleGameAction($pdo, $room, $user, $postData)
             return ['status' => 'error', 'message' => 'Пустое слово'];
         }
 
-        // Validate that the word belongs to the current state
+        $phase = (string) ($state['phase'] ?? '');
+        $leaderId = (string) ($state['leader_id'] ?? '');
+        $isLeader = ($leaderId !== '' && $userId === $leaderId);
+        $isWordRevealed = in_array($phase, ['intermission', 'game_over'], true)
+            || !empty($state['game_over'])
+            || !empty($state['guessed'][$userId]);
+
+        if ($type === 'report_word') {
+            $canReportCandidate = ($phase === 'leader_choose' && $isLeader);
+            $canReportSecret = $isWordRevealed;
+
+            if (!$canReportCandidate && !$canReportSecret) {
+                return ['status' => 'error', 'message' => 'Пожаловаться на слово можно только после его раскрытия'];
+            }
+
+            $isValidWord = false;
+            if ($canReportSecret && $normalizedWord === wcpNormalizeWord((string)($state['secret_word'] ?? ''))) {
+                $isValidWord = true;
+            }
+            if ($canReportCandidate) {
+                $candidates = array_map('wcpNormalizeWord', $state['candidate_words'] ?? []);
+                if (in_array($normalizedWord, $candidates, true)) {
+                    $isValidWord = true;
+                }
+            }
+
+            if (!$isValidWord) {
+                return ['status' => 'error', 'message' => 'Некорректное слово'];
+            }
+
+            try {
+                $stmt = $pdo->prepare("
+                    INSERT INTO wcp_word_reports (word, normalized_word, game_type, word_length, reporter_user_id, room_id, reason, status)
+                    VALUES (?, ?, 'wordclash_party', ?, ?, ?, ?, 'pending')
+                    ON DUPLICATE KEY UPDATE reason = VALUES(reason)
+                ");
+                $stmt->execute([$word, $normalizedWord, $wordLength, $userId, $room['id'], mb_substr($reason, 0, 255)]);
+                return ['status' => 'ok', 'reported' => true];
+            } catch (Throwable $e) {
+                return ['status' => 'error', 'message' => 'Ошибка сохранения'];
+            }
+        }
+
+        // Validate that the word belongs to the current state for admin block_word
         $isValidWord = false;
         if ($normalizedWord === wcpNormalizeWord((string)($state['secret_word'] ?? ''))) {
             $isValidWord = true;
@@ -489,24 +536,7 @@ function handleGameAction($pdo, $room, $user, $postData)
             return ['status' => 'error', 'message' => 'Некорректное слово'];
         }
 
-        if ($type === 'report_word') {
-            try {
-                $stmt = $pdo->prepare("
-                    INSERT INTO wcp_word_reports (word, normalized_word, game_type, word_length, reporter_user_id, room_id, reason, status)
-                    VALUES (?, ?, 'wordclash_party', ?, ?, ?, ?, 'pending')
-                    ON DUPLICATE KEY UPDATE reason = VALUES(reason)
-                ");
-                $stmt->execute([$word, $normalizedWord, $wordLength, $userId, $room['id'], mb_substr($reason, 0, 255)]);
-                return ['status' => 'ok', 'reported' => true];
-            } catch (Throwable $e) {
-                return ['status' => 'error', 'message' => 'Ошибка сохранения'];
-            }
-        }
-
         if ($type === 'block_word') {
-            if (empty($user['is_admin'])) {
-                return ['status' => 'error', 'message' => 'Нет прав'];
-            }
             try {
                 wc_dict_ban_word($pdo, $normalizedWord, (int) $userId);
                 global $wcpTargetCache;

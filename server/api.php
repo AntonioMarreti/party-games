@@ -102,18 +102,13 @@ if ($action === 'login_telegram') {
     exit;
 }
 if ($action === 'create_auth_session') {
-    // Ensure table exists (fallback for failed migration)
-    $pdo->exec("CREATE TABLE IF NOT EXISTS auth_sessions (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        temp_code VARCHAR(64) UNIQUE NOT NULL,
-        telegram_id BIGINT DEFAULT NULL,
-        auth_token VARCHAR(64) DEFAULT NULL,
-        status ENUM('pending', 'authorized') DEFAULT 'pending',
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        expires_at DATETIME DEFAULT (CURRENT_TIMESTAMP + INTERVAL 10 MINUTE),
-        INDEX idx_code (temp_code),
-        INDEX idx_status (status)
-    )");
+    if (random_int(1, 20) === 1) {
+        try {
+            $pdo->exec("DELETE FROM auth_sessions WHERE expires_at < NOW() LIMIT 200");
+        } catch (Throwable $e) {
+            // Best-effort lazy cleanup of expired auth sessions
+        }
+    }
 
     $tempCode = 'auth_' . bin2hex(random_bytes(16));
     $stmt = $pdo->prepare("INSERT INTO auth_sessions (temp_code) VALUES (?)");
@@ -156,12 +151,14 @@ if ($action === 'dev_login') {
         sendError('Dev login is disabled or invalid secret');
     }
 
-    try {
-        $index = isset($_POST['index']) ? (int) $_POST['index'] : 1;
-        if ($index < 1)
-            $index = 1;
+    $index = resolveDevLoginIndex($_POST['index'] ?? null);
+    if ($index === null) {
+        http_response_code(400);
+        sendError('Invalid dev index');
+    }
 
-        $tgId = 999999990 + $index; // 999999991, 999999992...
+    try {
+        $tgId = 999999990 + $index; // 999999991..999999994
 
         $tgUser = [
             'id' => $tgId,
@@ -189,18 +186,59 @@ if ($action === 'dev_login') {
 
 // === CLIENT ERROR LOGGING (Unauthenticated) ===
 if ($action === 'log_client_error') {
-    $errorMsg = $_POST['message'] ?? 'Unknown Client Error';
-    $contextRaw = $_POST['context'] ?? '{}';
-    $context = @json_decode($contextRaw, true) ?: [];
+    $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $rateKey = hash('sha256', $clientIp);
+    $rateFile = rtrim(sys_get_temp_dir(), '/\\') . '/pgb_client_err_rl_' . substr($rateKey, 0, 24) . '.json';
+    $now = time();
+    $rateWindowSec = 60;
+    $rateMaxPerWindow = 10;
+    $isRateLimited = false;
 
-    $logData = [
-        'stack' => $_POST['stack'] ?? 'No stack trace',
-        'diagnostics' => $context
-    ];
+    $fp = @fopen($rateFile, 'c+');
+    if ($fp !== false) {
+        if (@flock($fp, LOCK_EX)) {
+            $rawRl = stream_get_contents($fp);
+            $rl = $rawRl ? json_decode($rawRl, true) : null;
+            if (!is_array($rl) || !isset($rl['window_start'], $rl['count']) || ($now - (int) $rl['window_start']) >= $rateWindowSec) {
+                $rl = ['window_start' => $now, 'count' => 1];
+            } else {
+                $rl['count'] = (int) $rl['count'] + 1;
+                if ($rl['count'] > $rateMaxPerWindow) {
+                    $isRateLimited = true;
+                }
+            }
+            ftruncate($fp, 0);
+            rewind($fp);
+            fwrite($fp, json_encode($rl));
+            fflush($fp);
+            @flock($fp, LOCK_UN);
+        }
+        fclose($fp);
+    }
 
-    require_once 'lib/TelegramLogger.php';
-    // Use logEvent to show the full Data block in the log channel
-    TelegramLogger::logEvent('api', "Client Error: $errorMsg", $logData);
+    if (!$isRateLimited) {
+        $truncateLogField = static function ($value, int $maxLen): string {
+            $str = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', (string) $value);
+            $str = str_replace(["\r", "\n"], ' ', (string) $str);
+            return mb_substr(trim($str), 0, $maxLen, 'UTF-8');
+        };
+
+        $errorMsg = $truncateLogField($_POST['message'] ?? 'Unknown Client Error', 500);
+        $stack = $truncateLogField($_POST['stack'] ?? 'No stack trace', 1500);
+        $contextRaw = (string) ($_POST['context'] ?? '{}');
+        $contextDecoded = @json_decode($contextRaw, true);
+        $contextStr = is_array($contextDecoded)
+            ? json_encode($contextDecoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            : $contextRaw;
+        $context = $truncateLogField($contextStr ?: '{}', 1000);
+
+        error_log('CLIENT_ERROR: ' . json_encode([
+            'ip_hash' => substr($rateKey, 0, 12),
+            'message' => $errorMsg,
+            'stack' => $stack,
+            'context' => $context,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
 
     echo json_encode(['status' => 'ok']);
     exit;

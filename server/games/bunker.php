@@ -88,6 +88,21 @@ function bunkerBuildPlayerProjection($state, $userId)
         unset($cards);
     }
 
+    if (!empty($state['history']) && is_array($state['history'])) {
+        $state['history'] = array_values(array_filter(
+            $state['history'],
+            static function ($entry) use ($viewerId) {
+                if (!is_array($entry)) {
+                    return true;
+                }
+                if (($entry['type'] ?? '') === 'private') {
+                    return (string) ($entry['user_id'] ?? '') === $viewerId;
+                }
+                return true;
+            }
+        ));
+    }
+
     return $state;
 }
 

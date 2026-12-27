@@ -614,18 +614,31 @@ function action_invite_friends($pdo, $user, $data) {
         }
     }
 
-    $friendIds = array_values(array_unique(array_filter(array_map('intval', $data['friends']))));
+    $currentUserId = (int) $user['id'];
+    $rawFriends = is_array($data['friends'] ?? null) ? $data['friends'] : [];
+    $friendIds = array_values(array_unique(array_filter(
+        array_map('intval', $rawFriends),
+        static function ($id) use ($currentUserId) {
+            return $id > 0 && $id !== $currentUserId;
+        }
+    )));
     if (empty($friendIds)) {
         sendError('Не выбраны друзья для приглашения');
     }
+    $friendIds = array_slice($friendIds, 0, 20);
 
     $sentCount = 0;
-    
-    // Optimize: Fetch telegram_ids for all friends in one query
+
+    // Fetch telegram_ids only for accepted friends (either direction in friendships)
     $in  = str_repeat('?,', count($friendIds) - 1) . '?';
-    $sql = "SELECT id, telegram_id, first_name FROM users WHERE id IN ($in)";
+    $sql = "SELECT DISTINCT u.id, u.telegram_id, u.first_name
+            FROM users u
+            JOIN friendships f
+              ON f.status = 'accepted'
+             AND ((f.user_id = ? AND f.friend_id = u.id) OR (f.friend_id = ? AND f.user_id = u.id))
+            WHERE u.id IN ($in)";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute($friendIds);
+    $stmt->execute(array_merge([$currentUserId, $currentUserId], $friendIds));
     $friends = $stmt->fetchAll();
 
     foreach ($friends as $friend) {

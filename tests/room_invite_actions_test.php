@@ -50,7 +50,7 @@ class InviteTestPdo {
         if ($sql === 'SELECT 1 FROM rooms WHERE id = ? AND host_user_id = ?') {
             return new InviteTestStmt($this->hasAccess ? [['1' => 1]] : []);
         }
-        if (str_starts_with($sql, 'SELECT id, telegram_id, first_name FROM users WHERE id IN (')) {
+        if (str_contains($sql, 'FROM users u') && str_contains($sql, 'JOIN friendships f') && str_contains($sql, "f.status = 'accepted'")) {
             return new InviteTestStmt($this->friends);
         }
         throw new LogicException('Unexpected test SQL: ' . $sql);

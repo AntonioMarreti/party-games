@@ -166,8 +166,10 @@ function handleGameAction($pdo, $room, $user, $postData)
 
     // --- SUBMIT GUESS ---
     if ($type === 'submit_guess') {
-        if ($state['game_over'])
+        if (!empty($state['game_over']))
             return ['status' => 'error', 'message' => 'Game is over'];
+        if (($state['phase'] ?? '') !== 'playing')
+            return ['status' => 'error', 'message' => 'Round is not active'];
 
         // Set internal encoding to be safe
         mb_internal_encoding("UTF-8");

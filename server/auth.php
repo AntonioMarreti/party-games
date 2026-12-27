@@ -156,7 +156,20 @@ function registerOrLoginUser($tg_user, $platform = 'web', $device = null)
     return $token;
 }
 
-// ─── Look up user by session token; updates last_used ────────────────────────
+// ─── Validate dev_login index strictly within 1..4 ───────────────────────────
+function resolveDevLoginIndex($rawIndex): ?int
+{
+    if ($rawIndex === null || $rawIndex === '') {
+        return 1;
+    }
+    $trimmed = trim((string) $rawIndex);
+    if (!preg_match('/^[1-4]$/', $trimmed)) {
+        return null;
+    }
+    return (int) $trimmed;
+}
+
+// ─── Look up user by session token; enforces TTL and updates last_used ───────
 function getUserByToken($token)
 {
     global $pdo;
@@ -174,10 +187,19 @@ function getUserByToken($token)
     $user = $stmt->fetch();
 
     if ($user) {
+        $ttlDays = isset($user['session_ttl_days']) ? (int) $user['session_ttl_days'] : 30;
+        $lastUsedRaw = $user['session_last_used'] ?? ($user['session_created'] ?? null);
+        $lastUsedTs = !empty($lastUsedRaw) ? strtotime($lastUsedRaw) : 0;
+
+        if ($ttlDays > 0 && $lastUsedTs > 0 && $lastUsedTs < (time() - ($ttlDays * 86400))) {
+            $pdo->prepare("DELETE FROM user_sessions WHERE id = ?")
+                ->execute([$user['session_id']]);
+            return false;
+        }
+
         $user['is_admin'] = in_array((int) $user['telegram_id'], ADMIN_IDS);
         $user = normalize_current_user_fields($user);
         // Update last_used for this session
-        $lastUsedTs = !empty($user['session_last_used']) ? strtotime($user['session_last_used']) : 0;
         if (!$lastUsedTs || $lastUsedTs < time() - 300) {
             $pdo->prepare("UPDATE user_sessions SET last_used = NOW() WHERE id = ?")
                 ->execute([$user['session_id']]);

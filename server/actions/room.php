@@ -539,6 +539,12 @@ function action_get_state($pdo, $user, $data)
                 unset($state['candidate_words']);
             }
 
+            if ($phase === 'playing' && $myId !== $leaderId && isset($state['guesses']) && is_array($state['guesses'])) {
+                $state['guesses'] = array_key_exists($myId, $state['guesses'])
+                    ? [$myId => $state['guesses'][$myId]]
+                    : [];
+            }
+
             $room['game_state'] = json_encode($state, JSON_UNESCAPED_UNICODE);
         }
     } elseif ($gameType === 'durak' && !empty($room['game_state'])) {

@@ -6,10 +6,33 @@ if (!defined('TG_CLIENT_ID') && !isset($pdo)) {
     exit;
 }
 
+function qrHashSecret(string $secret): string
+{
+    return hash('sha256', $secret);
+}
+
+function qrVerifySecret(string $secret, ?string $storedHash): bool
+{
+    if (!is_string($storedHash) || $storedHash === '') {
+        return false;
+    }
+    if (str_starts_with($storedHash, '$2y$') || str_starts_with($storedHash, '$2a$') || str_starts_with($storedHash, '$2b$')) {
+        return password_verify($secret, $storedHash);
+    }
+    return hash_equals($storedHash, qrHashSecret($secret));
+}
+
 function action_create_qr_login_intent($pdo, $currentUser, $post) {
     // Expected from browser without token (unauthenticated).
 
-    // Rate limit: IP-based simple rate limit could be checked, but for MVP we rely on DB or basic structure.
+    // Best-effort lazy cleanup of expired QR auth sessions
+    if (random_int(1, 20) === 1) {
+        try {
+            $pdo->exec("DELETE FROM qr_auth_sessions WHERE expires_at < NOW() LIMIT 200");
+        } catch (Throwable $e) {
+            // Ignore cleanup errors
+        }
+    }
 
     // device_label
     $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
@@ -19,8 +42,8 @@ function action_create_qr_login_intent($pdo, $currentUser, $post) {
     $scanSecret = bin2hex(random_bytes(16));
     $browserSecret = bin2hex(random_bytes(16));
 
-    $scanSecretHash = password_hash($scanSecret, PASSWORD_DEFAULT);
-    $browserSecretHash = password_hash($browserSecret, PASSWORD_DEFAULT);
+    $scanSecretHash = qrHashSecret($scanSecret);
+    $browserSecretHash = qrHashSecret($browserSecret);
 
     // TTL: 90 seconds
     $expiresAt = date('Y-m-d H:i:s', time() + 90);
@@ -73,7 +96,7 @@ function action_poll_qr_login_intent($pdo, $currentUser, $post) {
         exit;
     }
 
-    if (!password_verify($browserSecret, $session['browser_secret_hash'])) {
+    if (!qrVerifySecret($browserSecret, $session['browser_secret_hash'])) {
         echo json_encode(['status' => 'expired']);
         exit;
     }
@@ -116,7 +139,7 @@ function action_scan_qr_login_intent($pdo, $currentUser, $post) {
         exit;
     }
 
-    if (!password_verify($scanSecret, $session['scan_secret_hash'])) {
+    if (!qrVerifySecret($scanSecret, $session['scan_secret_hash'])) {
         echo json_encode(['status' => 'error', 'message' => 'Invalid secret']);
         exit;
     }
@@ -269,7 +292,7 @@ function action_redeem_qr_login_intent($pdo, $currentUser, $post) {
         exit;
     }
 
-    if (!password_verify($browserSecret, $session['browser_secret_hash'])) {
+    if (!qrVerifySecret($browserSecret, $session['browser_secret_hash'])) {
         echo json_encode(['status' => 'error', 'message' => 'Invalid secret']);
         exit;
     }
