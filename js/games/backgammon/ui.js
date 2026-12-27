@@ -44,6 +44,55 @@ window._bgAutoRoll = (() => {
         return false;
     }
 })();
+
+const BG_BOARD_THEMES = [
+    { id: 'wood', label: 'Классический орех', frame: '#5d3e28', surface: '#ebd9c2', accent: '#7a5238' },
+    { id: 'marble', label: 'Мрамор и терракота', frame: '#7b766e', surface: '#eeeae2', accent: '#b35c43' },
+    { id: 'emerald', label: 'Изумрудный клуб', frame: '#5d2325', surface: '#145741', accent: '#e2d5bd' },
+    { id: 'graphite', label: 'Ночной графит', frame: '#282c34', surface: '#15171a', accent: '#c29448' }
+];
+
+const BG_CHECKER_THEMES = [
+    { id: 'classic', label: 'Кость и оникс', whiteName: 'Белые', blackName: 'Чёрные', whitePreview: '#f3ecdf', blackPreview: '#232a36' },
+    { id: 'ruby', label: 'Рубин и жемчуг', whiteName: 'Белые', blackName: 'Красные', whitePreview: '#f5f1f8', blackPreview: '#a61a30' },
+    { id: 'amber', label: 'Янтарь и обсидиан', whiteName: 'Янтарные', blackName: 'Чёрные', whitePreview: '#e79e2a', blackPreview: '#191d26' },
+    { id: 'emerald', label: 'Малахит и серебро', whiteName: 'Светлые', blackName: 'Изумрудные', whitePreview: '#dde5f0', blackPreview: '#0e7d59' }
+];
+
+function bgNormalizeBoardTheme(theme) {
+    return BG_BOARD_THEMES.some(t => t.id === theme) ? theme : 'wood';
+}
+
+function bgNormalizeCheckerTheme(theme) {
+    return BG_CHECKER_THEMES.some(t => t.id === theme) ? theme : 'classic';
+}
+
+function bgGetCheckerThemeConfig(theme) {
+    const id = bgNormalizeCheckerTheme(theme ?? window._bgCheckerTheme);
+    return BG_CHECKER_THEMES.find(t => t.id === id) || BG_CHECKER_THEMES[0];
+}
+
+function bgGetColorLabel(color, options = {}) {
+    const cfg = bgGetCheckerThemeConfig(options.theme);
+    const label = color === 'white' ? cfg.whiteName : cfg.blackName;
+    return options.lower ? label.toLowerCase() : label;
+}
+window.bgGetColorLabel = bgGetColorLabel;
+
+window._bgBoardTheme = (() => {
+    try {
+        return bgNormalizeBoardTheme(typeof localStorage !== 'undefined' ? localStorage.getItem('bg_board_theme_v1') : 'wood');
+    } catch (e) {
+        return 'wood';
+    }
+})();
+window._bgCheckerTheme = (() => {
+    try {
+        return bgNormalizeCheckerTheme(typeof localStorage !== 'undefined' ? localStorage.getItem('bg_checker_theme_v1') : 'classic');
+    } catch (e) {
+        return 'classic';
+    }
+})();
 window._bgLastAutoRollKey = '';
 window._bgAutoRollInFlightKey = '';
 window._bgAutoRollRetryAfter = 0;
@@ -385,6 +434,22 @@ function bgSyncOrientationClass(wrapper) {
         wrapper.classList.remove?.('bg-landscape-mode');
     }
     wrapper.classList.toggle?.('bg-hide-point-numbers', !window._bgShowPointNumbers);
+    bgSyncThemeAttributes(wrapper);
+}
+
+function bgSyncThemeAttributes(wrapper) {
+    if (!wrapper) return;
+    const boardTheme = bgNormalizeBoardTheme(window._bgBoardTheme);
+    const checkerTheme = bgNormalizeCheckerTheme(window._bgCheckerTheme);
+    window._bgBoardTheme = boardTheme;
+    window._bgCheckerTheme = checkerTheme;
+    if (wrapper.dataset) {
+        wrapper.dataset.boardTheme = boardTheme;
+        wrapper.dataset.checkerTheme = checkerTheme;
+    } else if (typeof wrapper.setAttribute === 'function') {
+        wrapper.setAttribute('data-board-theme', boardTheme);
+        wrapper.setAttribute('data-checker-theme', checkerTheme);
+    }
 }
 
 window.render_backgammon = function (res, options = {}) {
@@ -875,6 +940,8 @@ function bgBuildRenderSignature(engine, res, myColor, isMyTurn, me, opponent) {
         window._bgIsApplyingMove ? 'M' : 'I',
         window._bgShowPointNumbers ? 'N1' : 'N0',
         window._bgPointNumbering,
+        bgNormalizeBoardTheme(window._bgBoardTheme),
+        bgNormalizeCheckerTheme(window._bgCheckerTheme),
         window._bgRulesOpen ? 'H1' : 'H0',
         diceKey,
         movesKey,
@@ -960,9 +1027,9 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
     const selectedMoves = Array.from(selectedMoveDetails.keys());
     const canBearOffActive = window._bgSelectedPoint !== null && isMyTurn && selectedMoves.includes('off');
 
-    const myColorName = myColor === 'white' ? 'Белые' : 'Черные';
+    const myColorName = bgGetColorLabel(myColor);
     const opponentColor = myColor === 'white' ? 'black' : 'white';
-    const opponentColorName = myColor === 'white' ? 'Черные' : 'Белые';
+    const opponentColorName = bgGetColorLabel(opponentColor);
 
     const myOff = myColor === 'white' ? Number(engine.whiteOff || 0) : Number(engine.blackOff || 0);
     const opponentOff = opponentColor === 'white' ? Number(engine.whiteOff || 0) : Number(engine.blackOff || 0);
@@ -1411,7 +1478,7 @@ function renderBgControlsContent({
     `;
 
     if (engine.status === 'finished') {
-        const winText = engine.winner === myColor ? 'Вы выиграли' : `Победили ${engine.winner === 'white' ? 'белые' : 'черные'}`;
+        const winText = engine.winner === myColor ? 'Вы выиграли' : `Победили ${bgGetColorLabel(engine.winner, { lower: true })}`;
         return renderStableBar(
             `${winText} · Снято: ${engine.whiteOff}/15 и ${engine.blackOff}/15`,
             `<button class="bg-btn bg-btn-primary bg-btn-grow" onclick="bgOpenFinishModal()">
@@ -1603,6 +1670,37 @@ function renderBgMenuOverlayContent(res, myColorName) {
 
             <div class="bg-settings-group">
                 <div class="bg-settings-section-title">
+                    <i class="bi bi-palette2"></i><span>Оформление стола</span>
+                </div>
+                <div class="bg-settings-item is-stacked">
+                    <div class="bg-settings-row-title">Вид поля</div>
+                    <div class="bg-theme-grid" role="group" aria-label="Вид поля">
+                        ${BG_BOARD_THEMES.map(t => `
+                            <button type="button" class="bg-theme-card ${bgNormalizeBoardTheme(window._bgBoardTheme) === t.id ? 'is-active' : ''}" data-board-theme-option="${t.id}" onclick="bgSetBoardTheme('${t.id}')">
+                                <span class="bg-theme-swatch" style="--swatch-frame:${t.frame};--swatch-a:${t.surface};--swatch-b:${t.accent};"></span>
+                                <span class="bg-theme-label">${bgEscapeHtml(t.label)}</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+                <div class="bg-settings-item is-last is-stacked">
+                    <div class="bg-settings-row-title">Вид шашек</div>
+                    <div class="bg-theme-grid" role="group" aria-label="Вид шашек">
+                        ${BG_CHECKER_THEMES.map(t => `
+                            <button type="button" class="bg-theme-card ${bgNormalizeCheckerTheme(window._bgCheckerTheme) === t.id ? 'is-active' : ''}" data-checker-theme-option="${t.id}" onclick="bgSetCheckerTheme('${t.id}')">
+                                <span class="bg-theme-swatch-pair" style="--chip-a:${t.whitePreview};--chip-b:${t.blackPreview};">
+                                    <span class="bg-theme-chip is-primary"></span>
+                                    <span class="bg-theme-chip is-secondary"></span>
+                                </span>
+                                <span class="bg-theme-label">${bgEscapeHtml(t.label)}</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-settings-group">
+                <div class="bg-settings-section-title">
                     <i class="bi bi-eye"></i><span>Отображение</span>
                 </div>
                 <label class="bg-settings-item">
@@ -1652,7 +1750,7 @@ function renderBgFinishModalContent(engine, res, myColor) {
         isHost: Boolean(res.is_host)
     });
     const isWin = engine.winner === myColor;
-    const title = isWin ? 'Вы выиграли!' : `Победили ${engine.winner === 'white' ? 'белые' : 'черные'}`;
+    const title = isWin ? 'Вы выиграли!' : `Победили ${bgGetColorLabel(engine.winner, { lower: true })}`;
     const winTypeLabels = {
         koks: 'Кокс (×3)',
         mars: 'Марс (×2)',
@@ -1668,7 +1766,7 @@ function renderBgFinishModalContent(engine, res, myColor) {
                 </div>
                 <div class="bg-finish-title">${bgEscapeHtml(title)}</div>
                 ${winTypeLabel ? `<div class="bg-finish-win-type fw-bold text-primary small mb-1">${bgEscapeHtml(winTypeLabel)}</div>` : ''}
-                <div class="bg-finish-score">Снято: белые ${engine.whiteOff}/15 · черные ${engine.blackOff}/15</div>
+                <div class="bg-finish-score">Снято: ${bgEscapeHtml(bgGetColorLabel('white', { lower: true }))} ${engine.whiteOff}/15 · ${bgEscapeHtml(bgGetColorLabel('black', { lower: true }))} ${engine.blackOff}/15</div>
             </div>
             ${summary ? window.GameSummaryProvider.render(summary, {
                 playAgainLabel: res.is_host ? 'Начать заново' : 'Выйти',
@@ -2033,6 +2131,56 @@ window.bgSetPointNumbering = function (mode) {
         // ignore storage errors
     }
     bgHaptic('selection');
+    if (window._bgLastRes) {
+        window.render_backgammon(window._bgLastRes, { force: true, keepDraft: Boolean(window._bgDraftTurn) });
+    }
+};
+
+window.bgSetBoardTheme = function (theme) {
+    const next = bgNormalizeBoardTheme(theme);
+    const changed = window._bgBoardTheme !== next;
+    window._bgBoardTheme = next;
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('bg_board_theme_v1', next);
+        }
+    } catch (e) {
+        // ignore storage errors
+    }
+    const wrapper = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('bg-wrapper')
+        : null;
+    if (wrapper) {
+        bgSyncThemeAttributes(wrapper);
+    }
+    if (changed) {
+        bgHaptic('selection');
+    }
+    if (window._bgLastRes) {
+        window.render_backgammon(window._bgLastRes, { force: true, keepDraft: Boolean(window._bgDraftTurn) });
+    }
+};
+
+window.bgSetCheckerTheme = function (theme) {
+    const next = bgNormalizeCheckerTheme(theme);
+    const changed = window._bgCheckerTheme !== next;
+    window._bgCheckerTheme = next;
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('bg_checker_theme_v1', next);
+        }
+    } catch (e) {
+        // ignore storage errors
+    }
+    const wrapper = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('bg-wrapper')
+        : null;
+    if (wrapper) {
+        bgSyncThemeAttributes(wrapper);
+    }
+    if (changed) {
+        bgHaptic('selection');
+    }
     if (window._bgLastRes) {
         window.render_backgammon(window._bgLastRes, { force: true, keepDraft: Boolean(window._bgDraftTurn) });
     }
@@ -3823,7 +3971,7 @@ if (window.GameSummaryProvider) {
             const awards = [];
             if (winner) awards.push({ title: 'Победитель партии', player: `${winner.name} · ${winner.score} шашек снято` });
             if (whiteOff !== null && blackOff !== null) {
-                awards.push({ title: 'Итог по шашкам', player: `Белые ${whiteOff}/15 · Чёрные ${blackOff}/15` });
+                awards.push({ title: 'Итог по шашкам', player: `${bgGetColorLabel('white')} ${whiteOff}/15 · ${bgGetColorLabel('black')} ${blackOff}/15` });
             }
             return {
                 gameId: 'backgammon_game',
