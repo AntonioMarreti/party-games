@@ -237,7 +237,7 @@ foreach ([
         static function () use ($action, $pdo, $user, $mutation) {
             $action($pdo, $user, $mutation['target']);
         },
-        'Durak roster is frozen while the match is active'
+        'Нельзя менять состав комнаты во время активной игры'
     );
     durakActionAssert($pdo->rollbackCount === 1, "{$mutation['label']} should roll back the rejected mutation");
     durakActionAssert($pdo->mutationCount === 0, "{$mutation['label']} must not mutate room_players");
