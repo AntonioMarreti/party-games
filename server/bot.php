@@ -1,11 +1,40 @@
 <?php
 // server/bot.php
 
-require_once 'config.php'; // Подключаем твой конфиг с PDO и BOT_TOKEN
-require_once 'auth.php';   // НУЖНО для регистрации юзеров
-require_once 'lib/shared_helpers.php'; // Missing helper functions (check_achievements, etc)
-require_once 'actions/admin.php'; // For db repair tool
+require_once __DIR__ . '/lib/opcache_sync.php';
+moodonSyncOpcache();
+if (!defined('MOODON_BOT_LIBRARY_ONLY') || !MOODON_BOT_LIBRARY_ONLY) {
+    require_once __DIR__ . '/config.php'; // Подключаем твой конфиг с PDO и BOT_TOKEN
+    require_once __DIR__ . '/auth.php';   // НУЖНО для регистрации юзеров
+    require_once __DIR__ . '/lib/shared_helpers.php'; // Missing helper functions (check_achievements, etc)
+    require_once __DIR__ . '/actions/admin.php'; // For db repair tool
+}
+require_once __DIR__ . '/lib/TelegramLogger.php';
 require_once __DIR__ . '/lib/telegram_api_endpoint.php';
+
+function getConfiguredBotWebhookSecret(): string
+{
+    foreach (['BOT_WEBHOOK_SECRET', 'TELEGRAM_WEBHOOK_SECRET', 'WEBHOOK_SECRET'] as $constName) {
+        if (defined($constName)) {
+            $value = trim((string) constant($constName));
+            if ($value !== '') {
+                return $value;
+            }
+        }
+    }
+    return '';
+}
+
+function isBotWebhookSecretAuthorized(?array $server = null, ?string $expectedSecret = null): bool
+{
+    $secret = $expectedSecret !== null ? trim($expectedSecret) : getConfiguredBotWebhookSecret();
+    if ($secret === '') {
+        return true;
+    }
+    $srv = $server ?? $_SERVER;
+    $provided = trim((string) ($srv['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? ''));
+    return $provided !== '' && hash_equals($secret, $provided);
+}
 
 function botWebhookLog($message, $data = [])
 {
@@ -113,6 +142,7 @@ function shouldLogBotWebhook($update, $chatId)
     return true;
 }
 
+if (!defined('MOODON_BOT_LIBRARY_ONLY') || !MOODON_BOT_LIBRARY_ONLY) {
 register_shutdown_function(function () {
     $error = error_get_last();
     if (!$error) {
@@ -130,6 +160,12 @@ register_shutdown_function(function () {
         'line' => $error['line'] ?? null,
     ]);
 });
+
+if (PHP_SAPI !== 'cli' && !isBotWebhookSecretAuthorized()) {
+    http_response_code(403);
+    echo 'forbidden';
+    exit;
+}
 
 // Получаем данные от Telegram
 $rawInput = file_get_contents("php://input");
@@ -287,35 +323,8 @@ if (strpos($text, '/start') === 0) {
     sendTelegram('sendMessage', $response);
 }
 
-function resolveRoomStartParam($pdo, $startParam)
-{
-    $startParam = trim((string) $startParam);
-    if (!preg_match('/^room_(\d+)$/i', $startParam, $matches)) {
-        return $startParam;
-    }
-
-    try {
-        $stmt = $pdo->prepare("SELECT room_code FROM rooms WHERE id = ? LIMIT 1");
-        $stmt->execute([(int) $matches[1]]);
-        $roomCode = $stmt->fetchColumn();
-        if (is_string($roomCode) && $roomCode !== '') {
-            return $roomCode;
-        }
-    } catch (Throwable $e) {
-        if (class_exists('TelegramLogger')) {
-            TelegramLogger::logError('bot_room_start_param_resolve', [
-                'message' => $e->getMessage(),
-            ], [
-                'start_param' => $startParam,
-            ]);
-        }
-    }
-
-    return $startParam;
-}
-
 // === BOT COMMANDS ===
-$isAdmin = in_array($message['from']['id'], ADMIN_IDS);
+$isAdmin = isBotAdminTelegramId($pdo, $message['from']['id'] ?? 0);
 $cmd = trim($text);
 $commandParts = preg_split('/\s+/', trim($cmd));
 $commandName = strtolower(explode('@', $commandParts[0] ?? '')[0]);
@@ -566,35 +575,27 @@ if ($commandName === '/qa_last') {
     exit;
 }
 
-// /qa <id> - QA bug report details
+// /log_test - Test TelegramLogger delivery to LOG_CHANNEL_ID
+if ($commandName === '/log_test') {
+    if (!$isAdmin) {
+        reply($chatId, getSfEmoji('error') . " Недостаточно прав");
+        exit;
+    }
+
+    $diag = TelegramLogger::diagnose(true);
+    reply($chatId, formatLogTestReply($diag));
+    exit;
+}
+
+// /qa [id] - Recent QA bug reports or specific QA bug report details
 if ($commandName === '/qa') {
     if (!$isAdmin) {
         reply($chatId, getSfEmoji('error') . " Недостаточно прав");
         exit;
     }
 
-    $reportId = isset($commandParts[1]) ? (int) $commandParts[1] : 0;
-    if ($reportId <= 0) {
-        reply($chatId, "Использование:\n/qa 42");
-        exit;
-    }
-
     try {
-        $stmt = $pdo->prepare("
-            SELECT id, user_id, telegram_id, username, first_name, is_tester, is_admin,
-                   type, severity, screen, report_text, status, admin_note, created_at, updated_at
-            FROM qa_bug_reports
-            WHERE id = ?
-            LIMIT 1
-        ");
-        $stmt->execute([$reportId]);
-        $report = $stmt->fetch();
-        if (!$report) {
-            reply($chatId, "QA report #<b>" . htmlspecialchars((string) $reportId) . "</b> не найден");
-            exit;
-        }
-
-        reply($chatId, formatQaReportDetailsReply($report));
+        reply($chatId, buildQaCommandReply($pdo, $commandParts));
     } catch (Throwable $e) {
         reply($chatId, getSfEmoji('error') . " Ошибка чтения QA-репорта");
     }
@@ -779,8 +780,132 @@ if (strpos($cmd, '/clear') === 0) {
         'reply_markup' => json_encode(['remove_keyboard' => true])
     ]);
 }
+} // end !MOODON_BOT_LIBRARY_ONLY
 
 // === HELPER FUNCTIONS (Must be triggering-safe) ===
+
+function resolveRoomStartParam($pdo, $startParam)
+{
+    $startParam = trim((string) $startParam);
+    if (!preg_match('/^room_(\d+)$/i', $startParam, $matches)) {
+        return $startParam;
+    }
+
+    try {
+        $stmt = $pdo->prepare("SELECT room_code FROM rooms WHERE id = ? LIMIT 1");
+        $stmt->execute([(int) $matches[1]]);
+        $roomCode = $stmt->fetchColumn();
+        if (is_string($roomCode) && $roomCode !== '') {
+            return $roomCode;
+        }
+    } catch (Throwable $e) {
+        if (class_exists('TelegramLogger')) {
+            TelegramLogger::logError('bot_room_start_param_resolve', [
+                'message' => $e->getMessage(),
+            ], [
+                'start_param' => $startParam,
+            ]);
+        }
+    }
+
+    return $startParam;
+}
+
+function isBotAdminTelegramId($pdo, $telegramId): bool
+{
+    $tgId = (int) $telegramId;
+    if ($tgId <= 0) {
+        return false;
+    }
+
+    $adminIds = array_map('intval', (array) (defined('ADMIN_IDS') ? ADMIN_IDS : []));
+    if (in_array($tgId, $adminIds, true)) {
+        return true;
+    }
+
+    if ($pdo instanceof PDO && botUserColumnExists($pdo, 'is_admin')) {
+        try {
+            $stmt = $pdo->prepare("SELECT is_admin FROM users WHERE telegram_id = ? LIMIT 1");
+            $stmt->execute([$tgId]);
+            $flag = $stmt->fetchColumn();
+            if ($flag !== false && (int) $flag === 1) {
+                return true;
+            }
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    return false;
+}
+
+function buildQaCommandReply(PDO $pdo, array $commandParts): string
+{
+    $rawArg = trim((string) ($commandParts[1] ?? ''));
+    if ($rawArg === '') {
+        $limit = 5;
+        $stmt = $pdo->prepare("
+            SELECT id, user_id, telegram_id, username, first_name, type, severity, screen, status, report_text, created_at
+            FROM qa_bug_reports
+            ORDER BY id DESC
+            LIMIT ?
+        ");
+        $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        $hint = "\n\n<i>Подсказка:</i> <code>/qa &lt;id&gt;</code> — детали репорта, <code>/qa_status &lt;id&gt; &lt;status&gt; [note]</code> — обновить статус";
+        return rtrim(formatQaLastReportsReply($stmt->fetchAll(), $limit)) . $hint;
+    }
+
+    $reportId = (int) $rawArg;
+    if ($reportId <= 0) {
+        return "Использование:\n/qa — последние 5 репортов\n/qa 42 — подробный репорт #42\n/qa_status 42 triaged [note] — обновить статус";
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT id, user_id, telegram_id, username, first_name, is_tester, is_admin,
+               type, severity, screen, report_text, status, admin_note, created_at, updated_at
+        FROM qa_bug_reports
+        WHERE id = ?
+        LIMIT 1
+    ");
+    $stmt->execute([$reportId]);
+    $report = $stmt->fetch();
+    if (!$report) {
+        return "QA report #<b>" . htmlspecialchars((string) $reportId) . "</b> не найден";
+    }
+
+    return formatQaReportDetailsReply($report);
+}
+
+function formatLogTestReply(array $diag): string
+{
+    $bool = static function ($v): string {
+        if ($v === null) {
+            return 'null';
+        }
+        return $v ? 'true' : 'false';
+    };
+    $val = static function ($v): string {
+        if ($v === null || $v === '') {
+            return '—';
+        }
+        return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    };
+
+    $statusEmoji = !empty($diag['telegram_ok']) ? getSfEmoji('success') : getSfEmoji('error');
+    $msg = $statusEmoji . " <b>TelegramLogger test</b>\n\n"
+        . "has_log_chat_id: <b>" . $bool($diag['has_log_chat_id'] ?? false) . "</b>\n"
+        . "chat_id_masked: <b>" . $val($diag['chat_id_masked'] ?? null) . "</b>\n"
+        . "telegram_ok: <b>" . $bool($diag['telegram_ok'] ?? null) . "</b>\n"
+        . "telegram_error_code: <b>" . $val($diag['telegram_error_code'] ?? null) . "</b>\n"
+        . "telegram_description: <b>" . $val($diag['telegram_description'] ?? null) . "</b>";
+
+    if (!empty($diag['curl_error'])) {
+        $msg .= "\ncurl_error: <b>" . $val($diag['curl_error']) . "</b>";
+    }
+
+    return $msg;
+}
 
 function reply($chatId, $text)
 {
@@ -815,6 +940,13 @@ function sendTelegram($method, $data)
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
     curl_setopt($ch, CURLOPT_TIMEOUT, 15);
     $res = curl_exec($ch);
+    if (curl_errno($ch)) {
+        $err = (string) curl_error($ch);
+        if (class_exists('TelegramLogger')) {
+            $err = TelegramLogger::sanitizeSecretText($err);
+        }
+        error_log("BOT sendTelegram({$method}) CURL ERROR: " . $err);
+    }
     curl_close($ch);
     return $res;
 }
@@ -1065,19 +1197,37 @@ function getAdminUserSelectColumns($pdo)
 function botUserColumnExists($pdo, $column)
 {
     static $cache = [];
-    if (array_key_exists($column, $cache)) {
-        return $cache[$column];
+    if (!$pdo instanceof PDO) {
+        return false;
+    }
+
+    $cacheKey = spl_object_id($pdo) . ':' . (string) $column;
+    if (array_key_exists($cacheKey, $cache)) {
+        return $cache[$cacheKey];
     }
 
     try {
-        $stmt = $pdo->prepare("SHOW COLUMNS FROM users LIKE ?");
-        $stmt->execute([$column]);
-        $cache[$column] = (bool) $stmt->fetch();
+        $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'sqlite') {
+            $cols = $pdo->query("PRAGMA table_info(users)")->fetchAll();
+            $found = false;
+            foreach ($cols as $col) {
+                if (isset($col['name']) && (string) $col['name'] === (string) $column) {
+                    $found = true;
+                    break;
+                }
+            }
+            $cache[$cacheKey] = $found;
+        } else {
+            $stmt = $pdo->prepare("SHOW COLUMNS FROM users LIKE ?");
+            $stmt->execute([$column]);
+            $cache[$cacheKey] = (bool) $stmt->fetch();
+        }
     } catch (Throwable $e) {
-        $cache[$column] = false;
+        $cache[$cacheKey] = false;
     }
 
-    return $cache[$column];
+    return $cache[$cacheKey];
 }
 
 function formatAdminUserInfoReply($user)
@@ -1205,6 +1355,7 @@ function getAdminHelpMessage()
         . getSfEmoji('users') . " /users [limit] — последние регистрации\n"
         . "<tg-emoji emoji-id=\"6024039683904772353\">👤</tg-emoji> /user &lt;telegram_id|@username&gt; — карточка пользователя\n"
         . "<tg-emoji emoji-id=\"6019102674832595118\">⚠️</tg-emoji> /build — текущая сборка и server_time\n"
+        . "<tg-emoji emoji-id=\"6019102674832595118\">⚠️</tg-emoji> /log_test — тест доставки логов в Telegram-канал\n"
         . getSfEmoji('public') . " /public — публичные комнаты\n\n"
         . "<b>Тестеры</b>\n"
         . "<tg-emoji emoji-id=\"6021835657012320577\">💉</tg-emoji> /tester &lt;telegram_id|@username&gt; — статус tester flag\n"
@@ -1213,7 +1364,7 @@ function getAdminHelpMessage()
         . "<tg-emoji emoji-id=\"6026029580907715757\">📋</tg-emoji> /tester_list — список тестеров\n\n"
         . "<b>QA reports</b>\n"
         . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa_last [5|10] — последние QA-репорты\n"
-        . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa &lt;id&gt; — подробный QA-репорт\n"
+        . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa [id] — последние 5 репортов или подробный репорт\n"
         . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa_status &lt;id&gt; &lt;status&gt; [note] — обновить статус\n"
         . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa_help — краткая справка по QA-командам\n\n"
         . "<b>Сервис</b>\n"
@@ -1226,7 +1377,7 @@ function getQaCommandHelp()
 {
     return "🐞 <b>QA reports</b>\n\n"
         . "/qa_last [5|10] — последние QA-репорты\n"
-        . "/qa &lt;id&gt; — подробный QA-репорт\n"
+        . "/qa [id] — последние 5 репортов или подробный QA-репорт\n"
         . "/qa_status &lt;id&gt; &lt;status&gt; [note] — обновить статус\n\n"
         . "Статусы: new, triaged, in_progress, fixed, duplicate, wontfix, need_info";
 }
@@ -1381,6 +1532,9 @@ function botTextLength($value)
 
 function isBotAdminUser($user)
 {
+    if (!empty($user['is_admin'])) {
+        return true;
+    }
     $adminIds = defined('ADMIN_IDS') ? ADMIN_IDS : [];
     $adminIds = array_map('intval', (array) $adminIds);
     return in_array((int) ($user['telegram_id'] ?? 0), $adminIds, true);

@@ -63,6 +63,44 @@ function action_submit_qa_bug_report($pdo, $user, $data)
     echo json_encode(['status' => 'ok', 'report_id' => $reportId]);
 }
 
+function qa_format_logger_message($text): string
+{
+    $raw = (string) $text;
+    $maxPreChars = 3800;
+    $truncate = static function (string $value, int $limit): string {
+        if (class_exists('TelegramLogger')) {
+            return TelegramLogger::truncateUtf8($value, $limit);
+        }
+        if (function_exists('mb_strlen') && function_exists('mb_substr')) {
+            return mb_strlen($value, 'UTF-8') <= $limit
+                ? $value
+                : mb_substr($value, 0, max(1, $limit - 1), 'UTF-8') . '…';
+        }
+        return strlen($value) <= $limit ? $value : substr($value, 0, max(1, $limit - 1)) . '…';
+    };
+    $utf8Len = static function (string $value): int {
+        return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
+    };
+
+    $prefix = "<b>QA bug report</b>\n<pre>";
+    $suffix = "</pre>";
+    $maxEscaped = 4096 - $utf8Len($prefix) - $utf8Len($suffix);
+
+    $limit = $maxPreChars;
+    $truncated = $truncate($raw, $limit);
+    $escaped = htmlspecialchars($truncated, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+    while ($utf8Len($escaped) > $maxEscaped && $limit > 100) {
+        $ratio = $maxEscaped / max(1, $utf8Len($escaped));
+        $nextLimit = max(100, min($limit - 100, (int) floor($limit * $ratio)));
+        $limit = $nextLimit;
+        $truncated = $truncate($raw, $limit);
+        $escaped = htmlspecialchars($truncated, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    return $prefix . $escaped . $suffix;
+}
+
 function qa_send_bug_report_to_logger($text)
 {
     if (!class_exists('TelegramLogger')) {
@@ -75,9 +113,7 @@ function qa_send_bug_report_to_logger($text)
 
     TelegramLogger::sendRequest('sendMessage', [
         'chat_id' => LOG_CHANNEL_ID,
-        'text' => "<b>QA bug report</b>\n<pre>"
-            . htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
-            . "</pre>",
+        'text' => qa_format_logger_message($text),
         'parse_mode' => 'HTML'
     ]);
 

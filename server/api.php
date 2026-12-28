@@ -188,6 +188,66 @@ if ($action === 'dev_login') {
 }
 
 // === CLIENT ERROR LOGGING (Unauthenticated) ===
+function moodonShouldForwardClientErrorToTelegram(
+    string $errorMsg,
+    ?string $stateFile = null,
+    int $maxPerWindow = 3,
+    int $windowSec = 60,
+    ?int $now = null
+): bool {
+    $nowTs = $now ?? time();
+    $file = $stateFile ?? (rtrim(sys_get_temp_dir(), '/\\') . '/pgb_client_err_tg_rl.json');
+    $normalized = function_exists('mb_strtolower')
+        ? mb_strtolower(trim($errorMsg), 'UTF-8')
+        : strtolower(trim($errorMsg));
+    $fingerprint = substr(hash('sha256', $normalized), 0, 16);
+
+    $fp = @fopen($file, 'c+');
+    if ($fp === false) {
+        return false;
+    }
+
+    $allowed = false;
+    if (@flock($fp, LOCK_EX)) {
+        $raw = stream_get_contents($fp);
+        $state = $raw ? json_decode($raw, true) : null;
+        if (!is_array($state) || !isset($state['window_start'], $state['count']) || ($nowTs - (int) $state['window_start']) >= $windowSec) {
+            $state = [
+                'window_start' => $nowTs,
+                'count' => 0,
+                'recent' => is_array($state['recent'] ?? null) ? $state['recent'] : [],
+            ];
+        }
+
+        $recent = is_array($state['recent'] ?? null) ? $state['recent'] : [];
+        foreach ($recent as $key => $ts) {
+            if (($nowTs - (int) $ts) >= $windowSec) {
+                unset($recent[$key]);
+            }
+        }
+
+        if (!isset($recent[$fingerprint]) && (int) $state['count'] < $maxPerWindow) {
+            $allowed = true;
+            $state['count'] = (int) $state['count'] + 1;
+            $recent[$fingerprint] = $nowTs;
+            if (count($recent) > 50) {
+                asort($recent);
+                $recent = array_slice($recent, -50, null, true);
+            }
+        }
+
+        $state['recent'] = $recent;
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, json_encode($state));
+        fflush($fp);
+        @flock($fp, LOCK_UN);
+    }
+    fclose($fp);
+
+    return $allowed;
+}
+
 if ($action === 'log_client_error') {
     $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
     $rateKey = hash('sha256', $clientIp);
@@ -241,6 +301,16 @@ if ($action === 'log_client_error') {
             'stack' => $stack,
             'context' => $context,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        if (class_exists('TelegramLogger') && moodonShouldForwardClientErrorToTelegram($errorMsg, null, 3, 60, $now)) {
+            TelegramLogger::logError('validation', [
+                'message' => 'Client JS: ' . $errorMsg,
+                'stack' => $stack . "\nContext: " . $context,
+            ], [
+                'action' => 'log_client_error',
+                'endpoint' => 'client',
+            ]);
+        }
     }
 
     echo json_encode(['status' => 'ok']);
