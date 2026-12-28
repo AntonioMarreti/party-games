@@ -140,24 +140,16 @@ function moodonGetBotPoolDefinitions(): array
     $defs = [];
     foreach ($specs as $difficulty => $group) {
         $base = (int) $group['base'];
-        $bgs = $group['bg'];
         foreach ($group['entries'] as $offset => $entry) {
             $tgId = $base - $offset;
             $name = $entry[0];
-            $emoji = $entry[1];
-            $bg = $bgs[$offset % count($bgs)];
-            $avatarJson = json_encode([
-                'type' => 'emoji',
-                'value' => $emoji,
-                'bg' => $bg,
-            ], JSON_UNESCAPED_UNICODE);
 
             $defs[] = [
                 'telegram_id' => $tgId,
                 'difficulty' => $difficulty,
                 'first_name' => $name,
                 'custom_name' => $name,
-                'custom_avatar' => $avatarJson ?: '',
+                'custom_avatar' => '',
             ];
         }
     }

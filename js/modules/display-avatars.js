@@ -88,6 +88,15 @@ function getFallbackName(user) {
     return name || 'Игрок';
 }
 
+function isBotUser(user) {
+    return Boolean(user && (user.is_bot == 1 || String(user.is_bot) === '1'));
+}
+
+function getBotAvatarUrl(user) {
+    const botSeed = `${user?.id || ''}_${user?.first_name || user?.custom_name || 'bot'}`;
+    return `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(botSeed)}`;
+}
+
 function getAvatarImg(src, style, altText = 'Avatar', onerrorCode = "this.style.display='none';", extraAttrs = '') {
     const safeSrc = escapeAvatarHtml(src);
     const safeAlt = escapeAvatarHtml(altText);
@@ -135,13 +144,15 @@ export function renderAvatar(user, sizeStr = 'md', isLink = false, disableClick 
 
     const seed = getAvatarSeed(user);
     const palette = AVATAR_PALETTES[seed % AVATAR_PALETTES.length];
+    const isBot = isBotUser(user);
 
     if (isLink) {
         // Return just the style string for background-image (Legacy support)
         const safePhotoUrl = getSafeAvatarUrl(user.photo_url);
         if (safePhotoUrl && user.photo_url !== '🤖') {
             return `background-image: url('${safePhotoUrl.replace(/'/g, "%27")}')`;
-        } else if (user.custom_avatar) {
+        }
+        if (user.custom_avatar) {
             try {
                 const cfg = JSON.parse(user.custom_avatar);
                 const safeCfgSrc = getSafeAvatarImageSrc(cfg.src);
@@ -158,9 +169,10 @@ export function renderAvatar(user, sizeStr = 'md', isLink = false, disableClick 
                     return `background-image: url('${String(path).replace(/'/g, "%27")}')`;
                 }
             }
-        } else if (user.is_bot == 1 || String(user.is_bot) === '1') {
-            const botSeed = String(user.id || 'bot');
-            return `background-image: url('https://api.dicebear.com/9.x/adventurer/svg?seed=${botSeed}')`;
+        }
+        if (isBot) {
+            const botAvatarUrl = getBotAvatarUrl(user);
+            return `background-image: url('${botAvatarUrl.replace(/'/g, "%27")}')`;
         }
         return `background: ${palette};`;
     }
@@ -172,18 +184,23 @@ export function renderAvatar(user, sizeStr = 'md', isLink = false, disableClick 
 
     const imgStyle = `position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover; border-radius:50%;`;
     const altName = getFallbackName(user);
+    const imgOnerror = isBot
+        ? "this.style.display='none'; if(this.previousElementSibling) this.previousElementSibling.style.display='flex';"
+        : "this.style.display='none';";
 
-    // 1. Custom Avatar (Prioritize over Telegram/Default photo)
+    // 1. Custom Avatar (Prioritize over Telegram/Default photo; ignore emoji JSON on bots)
     if (user.custom_avatar) {
         try {
             const cfg = JSON.parse(user.custom_avatar);
             if (cfg.type === 'emoji') {
-                isEmoji = true;
-                emojiVal = escapeAvatarHtml(cfg.value || '👤');
-                bgColor = /^#[0-9a-f]{3,8}$/i.test(cfg.bg || '') ? cfg.bg : palette;
+                if (!isBot) {
+                    isEmoji = true;
+                    emojiVal = escapeAvatarHtml(cfg.value || '👤');
+                    bgColor = /^#[0-9a-f]{3,8}$/i.test(cfg.bg || '') ? cfg.bg : palette;
+                }
             } else {
                 const safeCfgSrc = getSafeAvatarImageSrc(cfg.src);
-                if (safeCfgSrc) innerContent = getAvatarImg(safeCfgSrc, imgStyle, altName);
+                if (safeCfgSrc) innerContent = getAvatarImg(safeCfgSrc, imgStyle, altName, imgOnerror);
             }
         } catch (e) {
             // Legacy path string
@@ -193,19 +210,18 @@ export function renderAvatar(user, sizeStr = 'md', isLink = false, disableClick 
                 path = 'server/' + path;
             }
             if (getSafeAvatarImageSrc(path)) {
-                innerContent = getAvatarImg(path, imgStyle, altName);
+                innerContent = getAvatarImg(path, imgStyle, altName, imgOnerror);
             }
         }
     }
     // 2. Photo URL (Telegram or External)
-    else if (getSafeAvatarUrl(user.photo_url)) {
-        innerContent = getAvatarImg(getSafeAvatarUrl(user.photo_url), imgStyle, altName);
+    if (!isEmoji && !innerContent && getSafeAvatarUrl(user.photo_url)) {
+        innerContent = getAvatarImg(getSafeAvatarUrl(user.photo_url), imgStyle, altName, imgOnerror);
     }
-    // 3. Bot Fallback (from Party Battle logic)
-    else if (user.is_bot == 1 || String(user.is_bot) === '1') {
-        const botSeed = String(user.id || 'bot');
-        const botAvatarUrl = `https://api.dicebear.com/9.x/adventurer/svg?seed=${botSeed}`;
-        innerContent = getAvatarImg(botAvatarUrl, imgStyle, altName);
+    // 3. Bot Illustrated Portrait (DiceBear Adventurer)
+    if (!isEmoji && !innerContent && isBot) {
+        const botAvatarUrl = getBotAvatarUrl(user);
+        innerContent = getAvatarImg(botAvatarUrl, imgStyle, altName, imgOnerror);
     }
 
     // Render Container
@@ -228,9 +244,10 @@ export function renderAvatar(user, sizeStr = 'md', isLink = false, disableClick 
     } else {
         const initials = escapeAvatarHtml(getUserInitials(user, sizeStr === 'sm'));
         const fontSize = sizeStr === 'sm' ? Math.floor(sizePx * 0.5) : Math.floor(sizePx * 0.45);
+        const initialsDisplay = (isBot && innerContent) ? 'none' : 'flex';
         avatarHtml = `
             <div class="avatar-wrapper" style="position:relative; display:flex; align-items:center; justify-content:center; flex:0 0 ${sizePx}px; width:${sizePx}px; height:${sizePx}px; min-width:${sizePx}px; max-width:${sizePx}px; border-radius:50%; overflow:hidden; background:${palette}; box-shadow:inset 0 1px 0 rgba(255,255,255,0.2); ${cursorStyle}" ${clickHandler}>
-                <span style="position:absolute; top:0; left:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:${fontSize}px; font-weight:700; user-select:none; text-shadow:0 1px 2px rgba(0,0,0,0.15); pointer-events:none;">${initials}</span>
+                <span style="position:absolute; top:0; left:0; width:100%; height:100%; display:${initialsDisplay}; align-items:center; justify-content:center; color:#fff; font-size:${fontSize}px; font-weight:700; user-select:none; text-shadow:0 1px 2px rgba(0,0,0,0.15); pointer-events:none;">${initials}</span>
                 ${innerContent}
             </div>
         `;
@@ -280,12 +297,16 @@ export function openAvatarViewer(uidOrStr) {
     const safeKey = escapeAvatarHtml(typeof uidOrStr === 'string' ? uidOrStr : JSON.stringify(uidOrStr));
     const extraAttrs = `data-avatar-viewer-key="${safeKey}"`;
 
+    const isBot = isBotUser(user);
+
     if (user.custom_avatar) {
         try {
             const cfg = JSON.parse(user.custom_avatar);
             if (cfg.type === 'emoji') {
-                const bg = /^#[0-9a-f]{3,8}$/i.test(cfg.bg || '') ? cfg.bg : palette;
-                content = `<div style="width:100%; height:100%; background:${bg}; display:flex; align-items:center; justify-content:center; font-size:120px;">${escapeAvatarHtml(cfg.value || '👤')}</div>`;
+                if (!isBot) {
+                    const bg = /^#[0-9a-f]{3,8}$/i.test(cfg.bg || '') ? cfg.bg : palette;
+                    content = `<div style="width:100%; height:100%; background:${bg}; display:flex; align-items:center; justify-content:center; font-size:120px;">${escapeAvatarHtml(cfg.value || '👤')}</div>`;
+                }
             } else {
                 const safeCfgSrc = getSafeAvatarImageSrc(cfg.src);
                 if (safeCfgSrc) content = getAvatarImg(safeCfgSrc, viewerStyle, altName, fallbackOnerror, extraAttrs);
@@ -301,12 +322,13 @@ export function openAvatarViewer(uidOrStr) {
                 content = getAvatarImg(path, viewerStyle, altName, fallbackOnerror, extraAttrs);
             }
         }
-    } else if (getSafeAvatarUrl(user.photo_url) && user.photo_url !== '🤖') {
+    }
+    if (!content && getSafeAvatarUrl(user.photo_url) && user.photo_url !== '🤖') {
         content = getAvatarImg(getSafeAvatarUrl(user.photo_url), viewerStyle, altName, fallbackOnerror, extraAttrs);
-    } else if (user.is_bot == 1 || String(user.is_bot) === '1') {
-        const botSeed = String(user.id || 'bot');
-        const botAvatarUrl = `https://api.dicebear.com/9.x/adventurer/svg?seed=${botSeed}`;
-        content = getAvatarImg(botAvatarUrl, viewerStyle, altName, fallbackOnerror, extraAttrs);
+    }
+    if (!content && isBot) {
+        const botAvatarUrl = getBotAvatarUrl(user);
+        content = getAvatarImg(botAvatarUrl, `${viewerStyle} background:${palette};`, altName, fallbackOnerror, extraAttrs);
     }
 
     if (!content) {

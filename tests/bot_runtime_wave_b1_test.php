@@ -384,10 +384,22 @@ if ($caseArg === 'pool_and_lobby') {
     $legacyName = (string) $pdo->query("SELECT first_name FROM users WHERE telegram_id = -100")->fetchColumn();
     wb1Assert($legacyName === 'LegacyEasy', 'Legacy -100 bot row must remain untouched');
 
-    // Verify JSON emoji avatar format on seeded bots
-    $sampleAvatar = (string) $pdo->query("SELECT custom_avatar FROM users WHERE telegram_id = -101")->fetchColumn();
-    $parsedAvatar = json_decode($sampleAvatar, true);
-    wb1Assert(($parsedAvatar['type'] ?? '') === 'emoji' && !empty($parsedAvatar['value']), 'Seeded bots must have valid emoji custom_avatar JSON');
+    // Verify seeded bots have NULL custom_avatar (no emoji JSON) and stamp uses bot_pool_48_v2
+    $stampFile = getBotPoolStampPath($tmpStampDir, 'wb1_test_db');
+    wb1Assert(str_contains(basename($stampFile), 'moodon_bot_pool_48_v2_'), "Stamp path must use bot_pool_48_v2, got: {$stampFile}");
+    $sampleAvatar = $pdo->query("SELECT custom_avatar FROM users WHERE telegram_id = -101")->fetchColumn();
+    wb1Assert($sampleAvatar === null || $sampleAvatar === false, 'Seeded bots must have NULL custom_avatar for DiceBear portraits');
+
+    // Verify applyBotUsersPoolSeed idempotently clears old emoji custom_avatar on bots without touching humans
+    $humanWithEmoji = createTestUser($pdo, 50099, 'HumanEmoji', 0);
+    $emojiJson = '{"type":"emoji","value":"🦊","bg":"#10b981"}';
+    $pdo->prepare("UPDATE users SET custom_avatar = ? WHERE telegram_id IN (-101, -201, -301) OR id = ?")
+        ->execute([$emojiJson, $humanWithEmoji['id']]);
+    applyBotUsersPoolSeed($pdo);
+    $remainingBotEmoji = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE is_bot = 1 AND custom_avatar IS NOT NULL AND custom_avatar != ''")->fetchColumn();
+    wb1Assert($remainingBotEmoji === 0, "applyBotUsersPoolSeed must clear all bot emoji custom_avatar rows to NULL (remaining: {$remainingBotEmoji})");
+    $humanAvatarAfter = (string) $pdo->query("SELECT custom_avatar FROM users WHERE id = {$humanWithEmoji['id']}")->fetchColumn();
+    wb1Assert($humanAvatarAfter === $emojiJson, 'applyBotUsersPoolSeed must NOT clear emoji custom_avatar on human users');
 
     // Add 15 bots of SAME difficulty (easy) to partybattle (1 host + 15 bots = 16)
     $host = createTestUser($pdo, 50001, 'HostOne');
@@ -468,11 +480,138 @@ if ($caseArg === 'pool_and_lobby') {
         }
     }
 
+    // JS runtime smoke check: LobbyStage (+ Позвать / + Бот / Свободно) & display-avatars (DiceBear bot portraits)
+    $repoRoot = realpath(__DIR__ . '/..');
+    $nodeScript = <<<'JS'
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const root = process.argv[2];
+const gamesConfigSrc = fs.readFileSync(path.join(root, 'js/config/games-config.js'), 'utf8');
+const lobbyStageSrc = fs.readFileSync(path.join(root, 'js/modules/lobby-stage.js'), 'utf8');
+const displayAvatarsSrc = fs.readFileSync(path.join(root, 'js/modules/display-avatars.js'), 'utf8');
+
+const sandbox = {
+    window: { location: { href: 'https://moodon.top/' } },
+    document: {
+        addEventListener() {},
+        getElementById() { return null; }
+    },
+    URL,
+    console,
+    setTimeout,
+    clearTimeout,
+};
+sandbox.window.window = sandbox.window;
+vm.createContext(sandbox);
+vm.runInContext(gamesConfigSrc, sandbox);
+vm.runInContext(lobbyStageSrc, sandbox);
+
+// Load ES module display-avatars.js by stripping export keywords for vm smoke evaluation
+const displayAvatarsCommon = displayAvatarsSrc.replace(/^\s*export\s+/gm, '');
+vm.runInContext(displayAvatarsCommon, sandbox);
+
+const LobbyStage = sandbox.window.LobbyStage;
+const renderAvatar = sandbox.window.renderAvatar;
+const openAvatarViewer = sandbox.window.openAvatarViewer;
+assert(LobbyStage && typeof LobbyStage.mount === 'function', 'LobbyStage must mount');
+assert(typeof renderAvatar === 'function', 'renderAvatar must be exposed');
+
+function makePlayers(count) {
+    const arr = [{ id: 1, first_name: 'Host', is_host: 1, is_bot: 0, is_ready: 1 }];
+    for (let i = 2; i <= count; i++) {
+        arr.push({ id: i, first_name: 'Bot' + i, is_host: 0, is_bot: 1, bot_difficulty: 'medium', is_ready: 1 });
+    }
+    return arr;
+}
+
+function renderLobbyHtml(gameId, playerCount, isHost = true) {
+    const container = {
+        dataset: {},
+        innerHTML: '',
+        querySelectorAll() { return []; },
+        querySelector() { return null; }
+    };
+    LobbyStage.mount(container, {
+        gameId,
+        isHost,
+        myUserId: 1,
+        players: makePlayers(playerCount)
+    });
+    return container.innerHTML;
+}
+
+// 1. Durak: at 2/5, 3/5, 4/5 Host sees BOTH "+ Позвать" and "+ Бот"; at 5/5 both disappear
+for (const cnt of [2, 3, 4]) {
+    const html = renderLobbyHtml('durak', cnt, true);
+    assert(html.includes('+ Позвать'), `durak ${cnt}/5 must render + Позвать`);
+    assert(html.includes('+ Бот'), `durak ${cnt}/5 must render + Бот`);
+    assert(!html.includes('Свободно'), `durak ${cnt}/5 must not render Свободно after minPlayers`);
+}
+const durakFull = renderLobbyHtml('durak', 5, true);
+assert(!durakFull.includes('+ Позвать'), 'durak 5/5 must hide + Позвать');
+assert(!durakFull.includes('+ Бот'), 'durak 5/5 must hide + Бот');
+
+// 2. Min-1 games (brainbattle, minesweeper_br, wordclash) at 1 player: Host sees BOTH "+ Позвать" and "+ Бот"
+for (const gid of ['brainbattle', 'minesweeper_br', 'wordclash']) {
+    const html = renderLobbyHtml(gid, 1, true);
+    assert(html.includes('+ Позвать'), `${gid} 1/N must render + Позвать`);
+    assert(html.includes('+ Бот'), `${gid} 1/N must render + Бот`);
+}
+
+// 3. Bunker at 1/12 (needed=3): Host sees "+ Позвать", "+ Бот" and 1 "Свободно" (capped at 3)
+const bunker1 = renderLobbyHtml('bunker', 1, true);
+assert(bunker1.includes('+ Позвать') && bunker1.includes('+ Бот') && bunker1.includes('Свободно'), 'bunker 1/12 host must render invite, bot, and placeholder');
+
+// 4. Bot avatar rendering ignores emoji JSON and renders DiceBear Adventurer with hidden initials behind SVG
+const botWithOldEmoji = {
+    id: 42,
+    first_name: 'Дима',
+    is_bot: 1,
+    custom_avatar: JSON.stringify({ type: 'emoji', value: '🚀', bg: '#3b82f6' }),
+    photo_url: null
+};
+const botHtml = renderAvatar(botWithOldEmoji, 'sm', false, true);
+assert(botHtml.includes('https://api.dicebear.com/9.x/adventurer/svg?seed=42_'), 'Bot must render DiceBear Adventurer portrait');
+assert(!botHtml.includes('🚀'), 'Bot must NOT render emoji avatar even if custom_avatar has emoji JSON');
+assert(botHtml.includes('display:none;'), 'Bot initials span must be hidden behind transparent SVG');
+assert(botHtml.includes("previousElementSibling.style.display='flex'"), 'Bot img onerror must reveal initials fallback');
+
+const botLink = renderAvatar(botWithOldEmoji, 'sm', true, true);
+assert(botLink.includes('https://api.dicebear.com/9.x/adventurer/svg?seed=42_'), 'Bot isLink must return DiceBear Adventurer URL');
+
+let viewerContainer = { style: {}, innerHTML: '' };
+sandbox.document.getElementById = (id) => id === 'avatar-view-container' ? viewerContainer : null;
+sandbox.window.showModal = () => {};
+openAvatarViewer(botWithOldEmoji);
+assert(viewerContainer.innerHTML.startsWith('<img ') && viewerContainer.innerHTML.includes('https://api.dicebear.com/9.x/adventurer/svg?seed=42_'), 'Bot openAvatarViewer must render DiceBear Adventurer img');
+assert(!viewerContainer.innerHTML.includes('font-size:120px'), 'Bot openAvatarViewer must not render emoji fallback div');
+
+// 5. Human emoji avatar remains untouched
+const humanEmoji = {
+    id: 7,
+    first_name: 'Анна',
+    is_bot: 0,
+    custom_avatar: JSON.stringify({ type: 'emoji', value: '🦊', bg: '#10b981' }),
+    photo_url: null
+};
+const humanHtml = renderAvatar(humanEmoji, 'sm', false, true);
+assert(humanHtml.includes('🦊') && !humanHtml.includes('dicebear.com'), 'Human emoji custom_avatar must still render emoji');
+JS;
+    $tmpNodeFile = $tmpStampDir . '/lobby_and_avatar_smoke.js';
+    file_put_contents($tmpNodeFile, $nodeScript);
+    $nodeOut = [];
+    $nodeExit = 0;
+    exec('node ' . escapeshellarg($tmpNodeFile) . ' ' . escapeshellarg((string) $repoRoot) . ' 2>&1', $nodeOut, $nodeExit);
+    wb1Assert($nodeExit === 0, "JS LobbyStage/display-avatars smoke test failed:\n" . implode("\n", $nodeOut));
+
     // Cleanup temp stamps
     array_map('unlink', glob($tmpStampDir . '/*') ?: []);
     @rmdir($tmpStampDir);
 
-    echo "PASS [pool_and_lobby]: 48-bot pool, limits, auto-trim, registry parity\n";
+    echo "PASS [pool_and_lobby]: 48-bot pool, limits, auto-trim, registry parity, JS LobbyStage & bot avatars\n";
     exit(0);
 }
 

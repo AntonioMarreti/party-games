@@ -203,8 +203,8 @@ function getBotPoolStampPath(?string $stampDir = null, ?string $dbKey = null): s
         $dbKey = implode('|', $parts);
     }
 
-    $hash = substr(hash('sha256', 'bot_pool_48_v1|' . $dbKey), 0, 16);
-    return $dir . DIRECTORY_SEPARATOR . 'moodon_bot_pool_48_v1_' . $hash . '.stamp';
+    $hash = substr(hash('sha256', 'bot_pool_48_v2|' . $dbKey), 0, 16);
+    return $dir . DIRECTORY_SEPARATOR . 'moodon_bot_pool_48_v2_' . $hash . '.stamp';
 }
 
 function applyBotUsersPoolSeed($pdo): int
@@ -286,13 +286,18 @@ function applyBotUsersPoolSeed($pdo): int
             $params[] = (string) $bot['custom_name'];
         }
         if ($hasCustomAvatar) {
-            $params[] = (string) $bot['custom_avatar'];
+            $avatarVal = trim((string) ($bot['custom_avatar'] ?? ''));
+            $params[] = $avatarVal !== '' ? $avatarVal : null;
         }
         if ($hasHiddenLb) {
             $params[] = 1;
         }
         $stmt->execute($params);
         $seeded++;
+    }
+
+    if ($hasCustomAvatar) {
+        $pdo->exec("UPDATE users SET custom_avatar = NULL WHERE is_bot = 1 AND custom_avatar LIKE '%\"type\":\"emoji\"%'");
     }
 
     return $seeded;
@@ -318,7 +323,7 @@ function ensureBotUsersPool($pdo, ?string $stampDir = null, ?string $dbKey = nul
 
         applyBotUsersPoolSeed($pdo);
 
-        @file_put_contents($stampPath, 'bot_pool_48_v1|' . gmdate('c') . "\n", LOCK_EX);
+        @file_put_contents($stampPath, 'bot_pool_48_v2|' . gmdate('c') . "\n", LOCK_EX);
         $checkedKeys[$stampPath] = true;
         return true;
     } catch (Throwable $e) {

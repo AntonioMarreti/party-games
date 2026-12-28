@@ -276,25 +276,23 @@
             `);
         });
 
-        // Compact empty slots: at most missingToMin + 1 interactive slot, capped at 3 slots total
+        // Empty action slots: always expose "+ Позвать" and (for Host) "+ Бот" while free seats exist;
+        // add extra "Свободно" placeholders only while still short of minPlayers (max 3 empty cards total).
         if (freeSeats > 0) {
-            const maxSlotsToShow = Math.min(freeSeats, Math.min(3, needed + 1));
             let renderedSlots = 0;
 
-            // 1. "+ Позвать" — available to BOTH Host and Guest
-            if (renderedSlots < maxSlotsToShow) {
-                seatsHtml.push(`
-                    <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-invite"
-                        onclick="if (typeof window.openQrModal === 'function') window.openQrModal()">
-                        <span class="lobby-seat-empty-icon"><i class="bi bi-person-plus" aria-hidden="true"></i></span>
-                        <span class="lobby-seat-empty-label">+ Позвать</span>
-                    </button>
-                `);
-                renderedSlots++;
-            }
+            // 1. "+ Позвать" — available to BOTH Host and Guest whenever players.length < bounds.maxPlayers
+            seatsHtml.push(`
+                <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-invite"
+                    onclick="if (typeof window.openQrModal === 'function') window.openQrModal()">
+                    <span class="lobby-seat-empty-icon"><i class="bi bi-person-plus" aria-hidden="true"></i></span>
+                    <span class="lobby-seat-empty-label">+ Позвать</span>
+                </button>
+            `);
+            renderedSlots++;
 
-            // 2. "+ Бот" — only Host and only when selected game supports bots
-            if (isHost && bounds.supportsBots && players.length < bounds.botLimit && renderedSlots < maxSlotsToShow) {
+            // 2. "+ Бот" — always shown for Host while game supports bots and room is below botLimit & maxPlayers
+            if (isHost && bounds.supportsBots && players.length < bounds.botLimit && players.length < bounds.maxPlayers) {
                 seatsHtml.push(`
                     <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-bot"
                         onclick="if (typeof window.showAddBotModal === 'function') window.showAddBotModal()">
@@ -305,8 +303,9 @@
                 renderedSlots++;
             }
 
-            // 3. Extra missing seat placeholder (if still short of minPlayers), clickable to invite
-            while (renderedSlots < Math.min(maxSlotsToShow, needed)) {
+            // 3. Extra missing seat placeholders (only while short of minPlayers, capped at 3 empty cards total)
+            const placeholderTarget = Math.min(freeSeats, 3, needed);
+            while (needed > 0 && renderedSlots < placeholderTarget) {
                 seatsHtml.push(`
                     <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-invite"
                         onclick="if (typeof window.openQrModal === 'function') window.openQrModal()">
