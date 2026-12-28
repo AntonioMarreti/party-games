@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../lib/gamification.php';
+require_once __DIR__ . '/../lib/company_streak.php';
 
 // === GAME HISTORY & STATS ===
 
@@ -546,70 +547,364 @@ function updateUserStats($pdo, $userId, $rank, $score, $gameId)
 
 // === LEADERBOARDS ===
 
+function leaderboardDisplayName(array $entry): string
+{
+    return sanitize_display_name(
+        $entry['custom_name'] ?? '',
+        '',
+        $entry['first_name'] ?? '',
+        'Игрок'
+    );
+}
+
+function leaderboardBuildWeeklyXpExpr($pdo): string
+{
+    $computedExpr = "(20 + CASE WHEN ghp.final_position = 1 THEN 100 WHEN ghp.final_position = 2 THEN 50 WHEN ghp.final_position = 3 THEN 20 ELSE 0 END + LEAST(150, FLOOR(GREATEST(0, COALESCE(ghp.final_score, 0)) / 10)))";
+    if (statsColumnExists($pdo, 'game_history_players', 'xp_gained')) {
+        return "CASE WHEN ghp.xp_gained IS NOT NULL AND ghp.xp_gained > 0 THEN ghp.xp_gained ELSE {$computedExpr} END";
+    }
+    return $computedExpr;
+}
+
+function leaderboardNormalizeRow(array $row, int $rank, int $currentUserId, string $period): array
+{
+    $allXp = (int) ($row['total_points_earned'] ?? 0);
+    $allWins = (int) ($row['total_wins'] ?? 0);
+    $allGames = (int) ($row['total_games_played'] ?? 0);
+    $periodXp = $period === 'week' ? (int) ($row['period_xp'] ?? 0) : $allXp;
+    $periodWins = $period === 'week' ? (int) ($row['period_wins'] ?? 0) : $allWins;
+    $periodGames = $period === 'week' ? (int) ($row['period_games'] ?? 0) : $allGames;
+
+    $entry = normalize_user_public_fields($row);
+    $entry['id'] = (int) ($row['id'] ?? 0);
+    $entry['rank'] = $rank;
+    $entry['rating'] = (int) ($row['rating'] ?? 1000);
+    $entry['total_points_earned'] = $allXp;
+    $entry['total_wins'] = $allWins;
+    $entry['total_games_played'] = $allGames;
+    $entry['xp'] = $periodXp;
+    $entry['wins'] = $periodWins;
+    $entry['games_played'] = $periodGames;
+    $entry['level'] = (int) calculateLevel($allXp);
+    $entry['is_current_user'] = ($entry['id'] === $currentUserId);
+    unset($entry['period_xp'], $entry['period_wins'], $entry['period_games']);
+
+    return $entry;
+}
+
 function action_get_leaderboard($pdo, $user, $data)
 {
-    $type = $data['type'] ?? 'global'; // 'global', 'friends'
-    $limit = (int) ($data['limit'] ?? 50);
-    if ($limit > 100)
-        $limit = 100;
+    $myId = (int) ($user['id'] ?? 0);
+    $rawScope = strtolower(trim((string) ($data['scope'] ?? $data['type'] ?? 'friends')));
+    $scope = in_array($rawScope, ['friends', 'global'], true) ? $rawScope : 'friends';
+
+    $rawPeriod = strtolower(trim((string) ($data['period'] ?? 'all')));
+    $period = in_array($rawPeriod, ['week', 'all'], true) ? $rawPeriod : 'all';
+
+    $limit = max(1, min(100, (int) ($data['limit'] ?? 50)));
 
     try {
-        if ($type === 'global') {
-            $sql = "
-                SELECT s.rating, s.total_wins, s.total_points_earned, u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge
-                FROM user_statistics s
-                JOIN users u ON u.id = s.user_id
-                WHERE u.is_hidden_in_leaderboard = 0
-                ORDER BY s.total_points_earned DESC, s.user_id ASC
-                LIMIT ?
-            ";
-            $stmt = $pdo->prepare($sql);
-            $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-            $stmt->execute();
-            $board = $stmt->fetchAll();
-            foreach ($board as &$entry) {
-                $entry['level'] = calculateLevel($entry['total_points_earned'] ?? 0); // Note: verify if total_points_earned is selected
-                $entry = normalize_user_public_fields($entry);
-            }
-        } elseif ($type === 'friends') {
-            // Get friends IDs first
-            // Reuse logic from get_friends query but simplified
+        $xpExpr = $period === 'week' ? leaderboardBuildWeeklyXpExpr($pdo) : '';
+        $board = [];
+        $currentUserEntry = null;
+        $nextRival = null;
+        $friendsCount = 0;
+
+        if ($scope === 'friends') {
             $friendsSql = "
-                SELECT CASE WHEN user_id = ? THEN friend_id ELSE user_id END as uid
-                FROM friendships 
+                SELECT CASE WHEN user_id = ? THEN friend_id ELSE user_id END AS uid
+                FROM friendships
                 WHERE (user_id = ? OR friend_id = ?) AND status = 'accepted'
             ";
             $stmt = $pdo->prepare($friendsSql);
-            $stmt->execute([$user['id'], $user['id'], $user['id']]);
-            $fids = $stmt->fetchAll(PDO::FETCH_COLUMN);
-            $fids[] = $user['id']; // Include self
+            $stmt->execute([$myId, $myId, $myId]);
+            $friendOnlyIds = array_values(array_unique(array_filter(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: []))));
+            $friendOnlyIds = array_values(array_filter($friendOnlyIds, static fn($id) => $id > 0 && $id !== $myId));
+            $friendsCount = count($friendOnlyIds);
 
-            $placeholders = implode(',', array_fill(0, count($fids), '?'));
+            $participantIds = array_merge([$myId], $friendOnlyIds);
+            $placeholders = implode(',', array_fill(0, count($participantIds), '?'));
 
-            $sql = "
-                SELECT s.rating, s.total_wins, s.total_points_earned, u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge
-                FROM user_statistics s
-                JOIN users u ON u.id = s.user_id
-                WHERE s.user_id IN ($placeholders)
-                ORDER BY s.total_points_earned DESC, s.user_id ASC
-                LIMIT ?
-            ";
-            $stmt = $pdo->prepare($sql);
-            foreach ($fids as $index => $fid) {
-                $stmt->bindValue($index + 1, (int) $fid, PDO::PARAM_INT);
+            if ($period === 'week') {
+                $sql = "
+                    SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge,
+                           COALESCE(s.rating, 1000) AS rating,
+                           COALESCE(s.total_wins, 0) AS total_wins,
+                           COALESCE(s.total_games_played, 0) AS total_games_played,
+                           COALESCE(s.total_points_earned, 0) AS total_points_earned,
+                           COALESCE(w.period_xp, 0) AS period_xp,
+                           COALESCE(w.period_wins, 0) AS period_wins,
+                           COALESCE(w.period_games, 0) AS period_games
+                    FROM users u
+                    LEFT JOIN user_statistics s ON s.user_id = u.id
+                    LEFT JOIN (
+                        SELECT ghp.user_id,
+                               SUM({$xpExpr}) AS period_xp,
+                               SUM(CASE WHEN ghp.final_position = 1 THEN 1 ELSE 0 END) AS period_wins,
+                               COUNT(*) AS period_games
+                        FROM game_history_players ghp
+                        JOIN game_history gh ON gh.id = ghp.game_history_id
+                        WHERE ghp.user_id IN ($placeholders)
+                          AND gh.created_at >= (NOW() - INTERVAL 7 DAY)
+                        GROUP BY ghp.user_id
+                    ) w ON w.user_id = u.id
+                    WHERE u.id IN ($placeholders)
+                    ORDER BY period_xp DESC, period_wins DESC, total_points_earned DESC, u.id ASC
+                    LIMIT ?
+                ";
+                $stmt = $pdo->prepare($sql);
+                $paramIdx = 1;
+                foreach ($participantIds as $pid) {
+                    $stmt->bindValue($paramIdx++, (int) $pid, PDO::PARAM_INT);
+                }
+                foreach ($participantIds as $pid) {
+                    $stmt->bindValue($paramIdx++, (int) $pid, PDO::PARAM_INT);
+                }
+                $stmt->bindValue($paramIdx, $limit, PDO::PARAM_INT);
+                $stmt->execute();
+                $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            } else {
+                $sql = "
+                    SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge,
+                           COALESCE(s.rating, 1000) AS rating,
+                           COALESCE(s.total_wins, 0) AS total_wins,
+                           COALESCE(s.total_games_played, 0) AS total_games_played,
+                           COALESCE(s.total_points_earned, 0) AS total_points_earned
+                    FROM users u
+                    LEFT JOIN user_statistics s ON s.user_id = u.id
+                    WHERE u.id IN ($placeholders)
+                    ORDER BY total_points_earned DESC, total_wins DESC, u.id ASC
+                    LIMIT ?
+                ";
+                $stmt = $pdo->prepare($sql);
+                $paramIdx = 1;
+                foreach ($participantIds as $pid) {
+                    $stmt->bindValue($paramIdx++, (int) $pid, PDO::PARAM_INT);
+                }
+                $stmt->bindValue($paramIdx, $limit, PDO::PARAM_INT);
+                $stmt->execute();
+                $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
             }
-            $stmt->bindValue(count($fids) + 1, $limit, PDO::PARAM_INT);
-            $stmt->execute();
-            $board = $stmt->fetchAll();
-            foreach ($board as &$entry) {
-                $entry['level'] = calculateLevel($entry['total_points_earned'] ?? 0);
-                $entry = normalize_user_public_fields($entry);
+
+            $myIndex = -1;
+            foreach ($rows as $idx => $row) {
+                $normalized = leaderboardNormalizeRow($row, $idx + 1, $myId, $period);
+                if ($normalized['is_current_user']) {
+                    $myIndex = $idx;
+                    $currentUserEntry = array_merge($normalized, ['in_top_list' => true]);
+                }
+                $board[] = $normalized;
+            }
+
+            if ($friendsCount > 0 && $myIndex >= 0 && count($board) > 1) {
+                if ($myIndex === 0) {
+                    $second = $board[1];
+                    $leadDelta = max(0, (int) $board[0]['xp'] - (int) $second['xp']);
+                    $nextRival = [
+                        'is_leader' => true,
+                        'my_rank' => 1,
+                        'total_participants' => count($board),
+                        'lead_delta' => $leadDelta,
+                        'second_name' => leaderboardDisplayName($second),
+                    ];
+                } else {
+                    $rival = $board[$myIndex - 1];
+                    $me = $board[$myIndex];
+                    $xpDelta = max(0, (int) $rival['xp'] - (int) $me['xp']);
+                    $winsDelta = max(0, (int) $rival['wins'] - (int) $me['wins']);
+                    $rivalXp = (int) $rival['xp'];
+                    $myXp = (int) $me['xp'];
+                    $progressPct = $rivalXp > 0
+                        ? (int) min(100, max(0, round(($myXp / $rivalXp) * 100)))
+                        : 100;
+
+                    $nextRival = [
+                        'is_leader' => false,
+                        'my_rank' => $myIndex + 1,
+                        'total_participants' => count($board),
+                        'rival_id' => (int) $rival['id'],
+                        'name' => leaderboardDisplayName($rival),
+                        'xp_delta' => $xpDelta,
+                        'wins_delta' => $winsDelta,
+                        'rival_xp' => $rivalXp,
+                        'my_xp' => $myXp,
+                        'progress_pct' => $progressPct,
+                    ];
+                }
             }
         } else {
-            $board = [];
+            // Global top
+            if ($period === 'week') {
+                $sql = "
+                    SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge,
+                           COALESCE(s.rating, 1000) AS rating,
+                           COALESCE(s.total_wins, 0) AS total_wins,
+                           COALESCE(s.total_games_played, 0) AS total_games_played,
+                           COALESCE(s.total_points_earned, 0) AS total_points_earned,
+                           w.period_xp,
+                           w.period_wins,
+                           w.period_games
+                    FROM (
+                        SELECT ghp.user_id,
+                               SUM({$xpExpr}) AS period_xp,
+                               SUM(CASE WHEN ghp.final_position = 1 THEN 1 ELSE 0 END) AS period_wins,
+                               COUNT(*) AS period_games
+                        FROM game_history_players ghp
+                        JOIN game_history gh ON gh.id = ghp.game_history_id
+                        WHERE gh.created_at >= (NOW() - INTERVAL 7 DAY)
+                        GROUP BY ghp.user_id
+                    ) w
+                    JOIN users u ON u.id = w.user_id
+                    LEFT JOIN user_statistics s ON s.user_id = u.id
+                    WHERE u.is_hidden_in_leaderboard = 0
+                      AND COALESCE(u.is_bot, 0) = 0
+                    ORDER BY w.period_xp DESC, w.period_wins DESC, u.id ASC
+                    LIMIT ?
+                ";
+                $stmt = $pdo->prepare($sql);
+                $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+                $stmt->execute();
+                $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            } else {
+                $sql = "
+                    SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge,
+                           COALESCE(s.rating, 1000) AS rating,
+                           COALESCE(s.total_wins, 0) AS total_wins,
+                           COALESCE(s.total_games_played, 0) AS total_games_played,
+                           COALESCE(s.total_points_earned, 0) AS total_points_earned
+                    FROM user_statistics s
+                    JOIN users u ON u.id = s.user_id
+                    WHERE u.is_hidden_in_leaderboard = 0
+                      AND COALESCE(u.is_bot, 0) = 0
+                    ORDER BY s.total_points_earned DESC, s.total_wins DESC, s.user_id ASC
+                    LIMIT ?
+                ";
+                $stmt = $pdo->prepare($sql);
+                $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+                $stmt->execute();
+                $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            }
+
+            foreach ($rows as $idx => $row) {
+                $normalized = leaderboardNormalizeRow($row, $idx + 1, $myId, $period);
+                if ($normalized['is_current_user']) {
+                    $currentUserEntry = array_merge($normalized, ['in_top_list' => true]);
+                }
+                $board[] = $normalized;
+            }
+
+            // Compute current_user_entry even when outside the top-N list
+            if ($currentUserEntry === null && $myId > 0) {
+                try {
+                    if ($period === 'week') {
+                        $meStmt = $pdo->prepare("
+                            SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge,
+                                   COALESCE(s.rating, 1000) AS rating,
+                                   COALESCE(s.total_wins, 0) AS total_wins,
+                                   COALESCE(s.total_games_played, 0) AS total_games_played,
+                                   COALESCE(s.total_points_earned, 0) AS total_points_earned,
+                                   COALESCE(w.period_xp, 0) AS period_xp,
+                                   COALESCE(w.period_wins, 0) AS period_wins,
+                                   COALESCE(w.period_games, 0) AS period_games
+                            FROM users u
+                            LEFT JOIN user_statistics s ON s.user_id = u.id
+                            LEFT JOIN (
+                                SELECT ghp.user_id,
+                                       SUM({$xpExpr}) AS period_xp,
+                                       SUM(CASE WHEN ghp.final_position = 1 THEN 1 ELSE 0 END) AS period_wins,
+                                       COUNT(*) AS period_games
+                                FROM game_history_players ghp
+                                JOIN game_history gh ON gh.id = ghp.game_history_id
+                                WHERE ghp.user_id = ?
+                                  AND gh.created_at >= (NOW() - INTERVAL 7 DAY)
+                                GROUP BY ghp.user_id
+                            ) w ON w.user_id = u.id
+                            WHERE u.id = ?
+                            LIMIT 1
+                        ");
+                        $meStmt->execute([$myId, $myId]);
+                        $meRow = $meStmt->fetch(PDO::FETCH_ASSOC);
+
+                        if ($meRow) {
+                            $myPeriodXp = (int) ($meRow['period_xp'] ?? 0);
+                            $myPeriodWins = (int) ($meRow['period_wins'] ?? 0);
+                            $rankStmt = $pdo->prepare("
+                                SELECT COUNT(*) FROM (
+                                    SELECT ghp.user_id,
+                                           SUM({$xpExpr}) AS period_xp,
+                                           SUM(CASE WHEN ghp.final_position = 1 THEN 1 ELSE 0 END) AS period_wins
+                                    FROM game_history_players ghp
+                                    JOIN game_history gh ON gh.id = ghp.game_history_id
+                                    JOIN users u ON u.id = ghp.user_id
+                                    WHERE gh.created_at >= (NOW() - INTERVAL 7 DAY)
+                                      AND u.is_hidden_in_leaderboard = 0
+                                      AND COALESCE(u.is_bot, 0) = 0
+                                    GROUP BY ghp.user_id
+                                ) ranked
+                                WHERE ranked.period_xp > ?
+                                   OR (ranked.period_xp = ? AND ranked.period_wins > ?)
+                                   OR (ranked.period_xp = ? AND ranked.period_wins = ? AND ranked.user_id < ?)
+                            ");
+                            $rankStmt->execute([$myPeriodXp, $myPeriodXp, $myPeriodWins, $myPeriodXp, $myPeriodWins, $myId]);
+                            $myRank = (int) ($rankStmt->fetchColumn() ?: 0) + 1;
+                            $currentUserEntry = array_merge(
+                                leaderboardNormalizeRow($meRow, $myRank, $myId, $period),
+                                ['in_top_list' => false]
+                            );
+                        }
+                    } else {
+                        $meStmt = $pdo->prepare("
+                            SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge,
+                                   COALESCE(s.rating, 1000) AS rating,
+                                   COALESCE(s.total_wins, 0) AS total_wins,
+                                   COALESCE(s.total_games_played, 0) AS total_games_played,
+                                   COALESCE(s.total_points_earned, 0) AS total_points_earned
+                            FROM users u
+                            LEFT JOIN user_statistics s ON s.user_id = u.id
+                            WHERE u.id = ?
+                            LIMIT 1
+                        ");
+                        $meStmt->execute([$myId]);
+                        $meRow = $meStmt->fetch(PDO::FETCH_ASSOC);
+
+                        if ($meRow) {
+                            $myXp = (int) ($meRow['total_points_earned'] ?? 0);
+                            $myWins = (int) ($meRow['total_wins'] ?? 0);
+                            $rankStmt = $pdo->prepare("
+                                SELECT COUNT(*)
+                                FROM user_statistics s
+                                JOIN users u ON u.id = s.user_id
+                                WHERE u.is_hidden_in_leaderboard = 0
+                                  AND COALESCE(u.is_bot, 0) = 0
+                                  AND (
+                                      s.total_points_earned > ?
+                                      OR (s.total_points_earned = ? AND s.total_wins > ?)
+                                      OR (s.total_points_earned = ? AND s.total_wins = ? AND s.user_id < ?)
+                                  )
+                            ");
+                            $rankStmt->execute([$myXp, $myXp, $myWins, $myXp, $myWins, $myId]);
+                            $myRank = (int) ($rankStmt->fetchColumn() ?: 0) + 1;
+                            $currentUserEntry = array_merge(
+                                leaderboardNormalizeRow($meRow, $myRank, $myId, $period),
+                                ['in_top_list' => false]
+                            );
+                        }
+                    }
+                } catch (Throwable $e) {
+                    $currentUserEntry = null;
+                }
+            }
         }
 
-        echo json_encode(['status' => 'ok', 'leaderboard' => $board]);
+        echo json_encode([
+            'status' => 'ok',
+            'scope' => $scope,
+            'period' => $period,
+            'friends_count' => $friendsCount,
+            'leaderboard' => $board,
+            'current_user_entry' => $currentUserEntry,
+            'next_rival' => $nextRival,
+        ]);
 
     } catch (Exception $e) {
         TelegramLogger::log("Leaderboard Error", ['error' => $e->getMessage()]);
@@ -639,9 +934,6 @@ function action_get_stats($pdo, $user, $data)
         ];
     }
 
-    $stats['level'] = calculateLevel($stats['total_points_earned']);
-
-    // Add Level
     $stats['level'] = calculateLevel($stats['total_points_earned'] ?? 0);
 
     // Add Achievements
@@ -654,6 +946,9 @@ function action_get_stats($pdo, $user, $data)
     ");
     $stmt->execute([$targetId]);
     $stats['achievements'] = $stmt->fetchAll();
+
+    // Weekly social streak ("Серия компании")
+    $stats['company_streak'] = computeCompanyWeeklyStreak($pdo, $targetId);
 
     echo json_encode(['status' => 'ok', 'stats' => $stats]);
 }

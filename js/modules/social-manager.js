@@ -28,27 +28,108 @@ async function loadMyProfileStats() {
         cachedUserStats = stats;
 
         // Update Main View Counts
+        const achievementsCount = (stats.achievements || []).length;
         if (window.safeText) {
-            window.safeText('profile-stat-wins', stats.total_wins || 0);
-            window.safeText('profile-stat-xp', (stats.total_points_earned || 0));
-            window.safeText('profile-stat-achievements', (stats.achievements || []).length);
+            window.safeText('profile-stat-wins', formatNumberSpaced(stats.total_wins || 0));
+            window.safeText('profile-stat-xp', formatNumberSpaced(stats.total_points_earned || 0));
+            window.safeText('profile-stat-achievements', formatNumberSpaced(achievementsCount));
         }
 
         // Ensure Level is sync
         const xp = stats.total_points_earned || 0;
         const lvl = typeof window.calculateLevel === 'function' ? window.calculateLevel(xp) : 1;
         const progress = getLevelProgress(xp, lvl);
+        const remainingXp = Math.max(0, Math.round(progress.nextThreshold - xp));
         if (window.safeText) {
             window.safeText('profile-level-text', 'Уровень ' + lvl);
-            window.safeText('profile-xp-text', xp + ' XP');
+            window.safeText('profile-xp-text', remainingXp > 0 ? `Ещё ${remainingXp} XP до ур. ${lvl + 1}` : `Ур. ${lvl + 1} открыт`);
         }
         const profileProgress = document.getElementById('profile-xp-progress');
         if (profileProgress) profileProgress.style.width = progress.percent + '%';
+
+        // Weekly Company Streak card
+        renderProfileCompanyStreak(stats.company_streak || null);
     } catch (err) {
         console.warn('Profile Stats Error:', err);
     }
 
     loadProfileDailyTasks();
+}
+
+function renderProfileCompanyStreak(streak) {
+    const card = document.getElementById('profile-company-streak-card');
+    const friendsBadge = document.getElementById('friends-streak-badge');
+
+    const weeklyGames = Math.max(0, Number(streak?.weekly_social_games) || 0);
+    const weeklyGoal = Math.max(1, Number(streak?.weekly_goal) || 3);
+    const weekStreak = Math.max(0, Number(streak?.company_week_streak) || 0);
+    const companions = Array.isArray(streak?.week_companions) ? streak.week_companions : [];
+
+    if (friendsBadge) {
+        if (weekStreak >= 1) {
+            const fullLabel = `Серия компании: ${weekStreak} ${getRussianPlural(weekStreak, 'неделя', 'недели', 'недель')}`;
+            friendsBadge.innerHTML = `<i class="bi bi-fire" aria-hidden="true"></i><span>${weekStreak} нед.</span>`;
+            friendsBadge.setAttribute('aria-label', fullLabel);
+            friendsBadge.setAttribute('title', fullLabel);
+            friendsBadge.style.display = 'inline-flex';
+        } else {
+            friendsBadge.style.display = 'none';
+        }
+    }
+
+    if (!card) return;
+    card.style.display = 'block';
+
+    const pct = Math.min(100, Math.round((weeklyGames / weeklyGoal) * 100));
+    const gamesWord = getRussianPlural(weeklyGames, 'партия', 'партии', 'партий');
+    const subEl = document.getElementById('profile-streak-sub');
+    const pillEl = document.getElementById('profile-streak-pill');
+    const fillEl = document.getElementById('profile-streak-progress-fill');
+    const avatarsEl = document.getElementById('profile-streak-avatars');
+    const captionEl = document.getElementById('profile-streak-caption');
+
+    if (subEl) {
+        subEl.textContent = weeklyGames >= weeklyGoal
+            ? `Цель выполнена · ${weeklyGames} ${gamesWord} за неделю`
+            : `${weeklyGames} из ${weeklyGoal} партий за неделю`;
+    }
+    if (pillEl) {
+        if (weekStreak >= 1) {
+            pillEl.textContent = `${weekStreak} ${getRussianPlural(weekStreak, 'неделя', 'недели', 'недель')}`;
+            pillEl.classList.add('is-active');
+        } else {
+            pillEl.textContent = `${Math.min(weeklyGames, weeklyGoal)}/${weeklyGoal}`;
+            pillEl.classList.remove('is-active');
+        }
+    }
+    if (fillEl) {
+        fillEl.style.width = `${pct}%`;
+    }
+
+    if (avatarsEl) {
+        if (companions.length > 0) {
+            avatarsEl.innerHTML = companions.slice(0, 4).map((c) => {
+                const avatarHtml = typeof window.renderAvatar === 'function'
+                    ? window.renderAvatar(c, 'xs')
+                    : `<span class="profile-streak-avatar-fallback">${escapeProfileHtml(String(c.display_name || 'И').charAt(0).toUpperCase())}</span>`;
+                return `<span class="profile-streak-avatar-item" title="${getSafeUserDisplayName(c)}">${avatarHtml}</span>`;
+            }).join('');
+            avatarsEl.style.display = 'inline-flex';
+        } else {
+            avatarsEl.innerHTML = '';
+            avatarsEl.style.display = 'none';
+        }
+    }
+
+    if (captionEl) {
+        if (companions.length > 0) {
+            const names = companions.slice(0, 2).map((c) => getSafeUserDisplayName(c));
+            const extra = companions.length > 2 ? ` и ещё ${companions.length - 2}` : '';
+            captionEl.textContent = `Вместе играли: ${names.join(', ')}${extra}`;
+        } else {
+            captionEl.textContent = 'Засчитываются партии с друзьями и живыми игроками';
+        }
+    }
 }
 
 function getLevelProgress(xp, level) {
@@ -907,8 +988,9 @@ function setRewardsView(view) {
     }
 }
 
-async function openDetailedStatsModal() {
-    rewardsView = 'overview';
+async function openDetailedStatsModal(initialView = 'overview') {
+    const targetView = ['daily', 'achievements'].includes(initialView) ? initialView : 'overview';
+    rewardsView = targetView;
     if (!cachedUserStats) {
         if (window.showToast) window.showToast("Загрузка статистики...", "info");
         await loadMyProfileStats();
@@ -945,7 +1027,11 @@ async function openDetailedStatsModal() {
     const progBar = document.getElementById('detail-xp-progress');
     if (progBar) progBar.style.width = progressPct + '%';
 
-    renderRewardsCurrentView();
+    if (targetView === 'achievements') {
+        setRewardsView('achievements');
+    } else {
+        renderRewardsCurrentView();
+    }
 
     if (window.showModal) window.showModal('modal-detailed-stats');
 }
@@ -1241,89 +1327,264 @@ async function openFriendsModal() {
 async function loadFriends() {
     const res = await window.apiRequest({ action: 'get_friends' });
     if (res.status === 'ok') {
-        renderFriends(res.friends, res.requests);
+        renderFriends(res.friends || [], res.requests || [], res.friends_activity_summary || null);
+        if (res.company_streak) {
+            renderProfileCompanyStreak(res.company_streak);
+        }
     }
 }
 
-function updateFriendBadges(count) {
-    const safeCount = Number(count) || 0;
-    const badgeIds = ['friends-req-count', 'friends-req-badge', 'friends-count-badge', 'home-friends-badge'];
-    badgeIds.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) {
-            el.textContent = safeCount;
-            el.style.display = safeCount > 0 ? (id === 'home-friends-badge' ? 'inline-flex' : 'inline-block') : 'none';
-        }
-    });
+const invitedFriendIdsSession = new Set();
+let lastFriendsActivitySummary = null;
+
+function resolveFriendGameName(gameType) {
+    const id = String(gameType || '').trim();
+    if (!id || id === 'lobby') return 'Комната';
+    if (Array.isArray(window.AVAILABLE_GAMES)) {
+        const found = window.AVAILABLE_GAMES.find((g) => g && g.id === id);
+        if (found && found.name) return String(found.name);
+    }
+    const fallbacks = {
+        bunker: 'Бункер',
+        spyfall: 'Шпион',
+        spy: 'Шпион',
+        partybattle: 'Party Battle',
+        wordclash: 'Word Clash',
+        wordclash_party: 'Word Clash',
+        brainbattle: 'Brain Battle',
+        durak: 'Дурак',
+        blokus: 'Блокус',
+        backgammon_game: 'Нарды',
+        minesweeper_br: 'Сапёр BR',
+        tictactoe: 'Крестики-нолики',
+        tictactoe_ultimate: 'Мега Крестики-нолики',
+    };
+    return fallbacks[id] || id;
 }
 
-function renderFriends(friends, requests = []) {
-    updateFriendBadges(requests.length);
-    const reqContainer = document.getElementById('friends-req-container');
+function formatFriendLastSeen(lastSeenAt) {
+    if (!lastSeenAt) return '';
+    const d = new Date(String(lastSeenAt).replace(' ', 'T'));
+    if (Number.isNaN(d.getTime())) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diffSec < 300) return 'в сети';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} мин назад`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `${diffHours} ч назад`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return 'вчера';
+    if (diffDays <= 7) return `${diffDays} дн. назад`;
+    return '';
+}
 
-    if (requests.length > 0) {
-        if (reqContainer) {
+function formatNumberSpaced(value) {
+    const n = Math.max(0, Math.round(Number(value) || 0));
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+}
+
+function updateFriendBadges(count, activitySummary = null) {
+    const pendingCount = Number(count) || 0;
+    if (activitySummary && typeof activitySummary === 'object') {
+        lastFriendsActivitySummary = activitySummary;
+    }
+    const summary = activitySummary || lastFriendsActivitySummary || {};
+    const activeFriendsCount = Math.max(0, Number(summary.active_friends_count) || 0);
+
+    ['friends-req-count', 'friends-req-badge', 'friends-count-badge'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.textContent = pendingCount;
+            el.style.display = pendingCount > 0 ? 'inline-block' : 'none';
+        }
+    });
+
+    const homeBadge = document.getElementById('home-friends-badge');
+    const homeBtn = document.getElementById('home-friends-button');
+    if (homeBadge) {
+        if (pendingCount > 0) {
+            homeBadge.textContent = String(pendingCount);
+            homeBadge.classList.remove('is-online');
+            homeBadge.classList.add('is-requests');
+            homeBadge.style.display = 'inline-flex';
+            if (homeBtn) homeBtn.setAttribute('aria-label', `Друзья (${pendingCount} заявок)`);
+        } else if (activeFriendsCount > 0) {
+            homeBadge.textContent = String(activeFriendsCount);
+            homeBadge.classList.remove('is-requests');
+            homeBadge.classList.add('is-online');
+            homeBadge.style.display = 'inline-flex';
+            if (homeBtn) homeBtn.setAttribute('aria-label', `Друзья (${activeFriendsCount} онлайн)`);
+        } else {
+            homeBadge.classList.remove('is-requests', 'is-online');
+            homeBadge.style.display = 'none';
+            if (homeBtn) homeBtn.setAttribute('aria-label', 'Друзья');
+        }
+    }
+}
+
+function renderInlineIncomingRequests(requests) {
+    const wrap = document.getElementById('friends-inline-requests');
+    if (!wrap) return;
+    const list = Array.isArray(requests) ? requests : [];
+    if (!list.length) {
+        wrap.style.display = 'none';
+        wrap.innerHTML = '';
+        return;
+    }
+
+    const visible = list.slice(0, 3);
+    const hasMore = list.length > visible.length;
+    wrap.style.display = 'block';
+    wrap.innerHTML = `
+        <div class="friend-group-head">
+            <span class="friend-group-title">Входящие заявки</span>
+            <span class="friend-group-count">${list.length}</span>
+        </div>
+        <div class="friends-inline-requests-list">
+            ${visible.map((req) => `
+                <div class="friend-user-row friend-request-row" onclick="openUserProfile(${Number(req.id)})">
+                    <div class="friend-avatar-wrap">${typeof window.renderAvatar === 'function' ? window.renderAvatar(req, 'md') : ''}</div>
+                    <div class="friend-user-main">
+                        <div class="friend-user-name">${getSafeUserDisplayName(req)}</div>
+                        <div class="friend-user-meta">Хочет добавить вас</div>
+                    </div>
+                    <div class="friend-user-action d-flex align-items-center gap-2">
+                        <button type="button" class="btn-unstyled friend-action-accept" onclick="acceptFriend(${Number(req.id)}, event)" aria-label="Принять заявку" title="Принять">
+                            <i class="bi bi-check-lg" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn-unstyled friend-action-danger" onclick="rejectFriend(${Number(req.id)}, event)" aria-label="Отклонить заявку" title="Отклонить">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('')}
+        </div>
+        ${hasMore ? `<button type="button" class="btn-unstyled friends-inline-more-btn mt-2" onclick="switchFriendsTab('requests')">Все заявки (${list.length}) →</button>` : ''}
+    `;
+}
+
+function buildFriendRowElement(f) {
+    const presence = String(f.presence || 'offline');
+    const fid = Number(f.id) || 0;
+    const xp = Math.max(0, Number(f.total_points_earned) || 0);
+    const level = typeof window.calculateLevel === 'function'
+        ? Math.max(1, window.calculateLevel(xp))
+        : Math.max(1, Number(f.level) || 1);
+
+    let avatarWrapClass = 'friend-avatar-wrap';
+    let dotHtml = '';
+    let metaHtml = '';
+    let actionHtml = '';
+
+    if (presence === 'in_room_waiting') {
+        avatarWrapClass += ' is-in-room';
+        dotHtml = '<span class="friend-presence-dot is-room" aria-hidden="true"></span>';
+        const gameName = escapeProfileHtml(resolveFriendGameName(f.game_type));
+        const pCount = Math.max(1, Number(f.players_count) || 1);
+        metaHtml = `<span class="friend-meta-live">${gameName} · ${pCount} игр.</span>`;
+
+        const roomCodeEsc = escapeProfileHtml(String(f.room_code || ''));
+        const hasPassword = Boolean(f.has_password);
+        const hasInvite = Boolean(f.has_active_invite && f.invite_token);
+        const inviteTokenEsc = hasInvite ? escapeProfileHtml(String(f.invite_token || '')) : '';
+        const needsPasswordPrompt = hasPassword && !hasInvite;
+        const btnLabel = needsPasswordPrompt
+            ? 'Войти <i class="bi bi-lock-fill ms-1" aria-hidden="true"></i>'
+            : 'Войти';
+        const ariaLabel = needsPasswordPrompt ? 'Войти в комнату по паролю' : 'Войти в комнату';
+
+        actionHtml = `
+            <button type="button" class="btn-unstyled friend-pill-btn friend-pill-btn-primary"
+                onclick="joinFriendRoom('${roomCodeEsc}', ${needsPasswordPrompt ? 'true' : 'false'}, '${inviteTokenEsc}', event)"
+                aria-label="${ariaLabel}">
+                ${btnLabel}
+            </button>
+        `;
+    } else if (presence === 'in_room_playing') {
+        avatarWrapClass += ' is-playing';
+        dotHtml = '<span class="friend-presence-dot is-playing" aria-hidden="true"></span>';
+        const gameName = escapeProfileHtml(resolveFriendGameName(f.game_type));
+        metaHtml = `${gameName} · идёт партия`;
+        actionHtml = '';
+    } else if (presence === 'online') {
+        avatarWrapClass += ' is-online';
+        dotHtml = '<span class="friend-presence-dot is-online" aria-hidden="true"></span>';
+        metaHtml = `В сети · Уровень ${level}`;
+        const alreadySent = invitedFriendIdsSession.has(fid);
+        actionHtml = `
+            <button type="button" class="btn-unstyled friend-pill-btn ${alreadySent ? 'friend-pill-btn-sent' : 'friend-pill-btn-secondary'}"
+                ${alreadySent ? 'disabled' : ''}
+                onclick="quickInviteFriend(${fid}, this, event)"
+                aria-label="${alreadySent ? 'Приглашение отправлено' : 'Позвать играть'}">
+                ${alreadySent ? 'Отправлено ✓' : 'Позвать'}
+            </button>
+        `;
+    } else {
+        const relSeen = formatFriendLastSeen(f.last_seen_at);
+        metaHtml = relSeen
+            ? `Уровень ${level} · ${escapeProfileHtml(relSeen)}`
+            : `Уровень ${level} · ${formatNumberSpaced(xp)} XP`;
+        const alreadySent = invitedFriendIdsSession.has(fid);
+        actionHtml = `
+            <button type="button" class="btn-unstyled friend-pill-btn ${alreadySent ? 'friend-pill-btn-sent' : 'friend-pill-btn-secondary'}"
+                ${alreadySent ? 'disabled' : ''}
+                onclick="quickInviteFriend(${fid}, this, event)"
+                aria-label="${alreadySent ? 'Приглашение отправлено' : 'Позвать играть'}">
+                ${alreadySent ? 'Отправлено ✓' : 'Позвать'}
+            </button>
+        `;
+    }
+
+    const div = document.createElement('div');
+    div.className = `friend-user-row friend-row--${presence}`;
+    div.onclick = () => openUserProfile(fid);
+    div.innerHTML = `
+        <div class="${avatarWrapClass}">
+            <div class="friend-user-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f, 'md') : ''}</div>
+            ${dotHtml}
+        </div>
+        <div class="friend-user-main">
+            <div class="friend-user-name">${getSafeUserDisplayName(f)}</div>
+            <div class="friend-user-meta">${metaHtml}</div>
+        </div>
+        <div class="friend-user-action">
+            ${actionHtml}
+        </div>
+    `;
+    return div;
+}
+
+function renderFriends(friends, requests = [], activitySummary = null) {
+    updateFriendBadges(requests.length, activitySummary);
+    renderInlineIncomingRequests(requests);
+    currentFriendsList = Array.isArray(friends) ? friends : [];
+    window.currentFriendsList = currentFriendsList;
+    renderFriendList(currentFriendsList);
+
+    const reqContainer = document.getElementById('friends-req-container');
+    if (reqContainer) {
+        if (requests.length > 0) {
             reqContainer.innerHTML = '';
             requests.forEach(req => {
                 const div = document.createElement('div');
-                div.className = 'd-flex align-items-center justify-content-between p-2 mb-2 bg-light rounded-4';
+                div.className = 'friend-user-row friend-request-row';
+                div.onclick = () => openUserProfile(req.id);
                 div.innerHTML = `
-                    <div class="d-flex align-items-center gap-2" style="cursor:pointer;" onclick="openUserProfile(${req.id})">
-                        ${typeof window.renderAvatar === 'function' ? window.renderAvatar(req, 'sm') : ''}
-                        <div class="fw-bold">${getSafeUserDisplayName(req)}</div>
+                    <div class="friend-avatar-wrap">${typeof window.renderAvatar === 'function' ? window.renderAvatar(req, 'md') : ''}</div>
+                    <div class="friend-user-main">
+                        <div class="friend-user-name">${getSafeUserDisplayName(req)}</div>
+                        <div class="friend-user-meta">Хочет добавить вас</div>
                     </div>
-                    <div class="d-flex align-items-center gap-1">
-                         <button class="btn btn-sm btn-success rounded-circle" onclick="acceptFriend(${req.id}, event)" title="Принять"><i class="bi bi-check-lg"></i></button>
-                         <button class="btn btn-sm btn-outline-danger rounded-circle" onclick="rejectFriend(${req.id}, event)" title="Отклонить"><i class="bi bi-x-lg"></i></button>
+                    <div class="friend-user-action d-flex align-items-center gap-2">
+                         <button type="button" class="btn-unstyled friend-action-accept" onclick="acceptFriend(${req.id}, event)" aria-label="Принять" title="Принять"><i class="bi bi-check-lg"></i></button>
+                         <button type="button" class="btn-unstyled friend-action-danger" onclick="rejectFriend(${req.id}, event)" aria-label="Отклонить" title="Отклонить"><i class="bi bi-x-lg"></i></button>
                     </div>
                 `;
                 reqContainer.appendChild(div);
             });
+        } else {
+            reqContainer.innerHTML = '<p class="text-center text-muted mt-4">Нет новых заявок</p>';
         }
-    } else {
-        if (reqContainer) reqContainer.innerHTML = '<p class="text-center text-muted mt-4">Нет новых заявок</p>';
-    }
-
-    const listContainer = document.getElementById('friends-list-container');
-    if (listContainer) {
-        listContainer.innerHTML = '';
-        if (friends.length === 0) {
-            listContainer.innerHTML = `
-                <div class="friend-empty-state text-center py-4">
-                    <i class="bi bi-people h1 d-block mb-2 text-muted"></i>
-                    <div class="fw-bold mb-1">Пока нет друзей</div>
-                    <p class="text-muted small mb-3">Найдите знакомых по имени или Telegram username</p>
-                    <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="switchFriendsTab('find')">
-                        <i class="bi bi-search me-1"></i>Найти игроков
-                    </button>
-                </div>
-            `;
-            return;
-        }
-        friends.forEach(f => {
-            const metaText = f.username
-                ? `@${escapeProfileHtml(String(f.username).replace(/^@/, ''))}`
-                : (f.level ? `Уровень ${Number(f.level)}` : 'Друг');
-            const div = document.createElement('div');
-            div.className = 'friend-user-row';
-            div.onclick = () => openUserProfile(f.id);
-            div.innerHTML = `
-                <div class="friend-user-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f, 'md') : ''}</div>
-                <div class="friend-user-main">
-                    <div class="friend-user-name">${getSafeUserDisplayName(f)}</div>
-                    <div class="friend-user-meta">${metaText}</div>
-                </div>
-                <div class="friend-user-action d-flex align-items-center gap-2">
-                    <button type="button" class="btn-unstyled friend-action-invite" onclick="inviteFriendToPlay(${f.id}, event)" aria-label="Позвать играть" title="Позвать играть">
-                        <i class="bi bi-controller"></i>
-                    </button>
-                    <button type="button" class="btn-unstyled friend-action-danger" onclick="removeFriend(${f.id}, event)" aria-label="Удалить друга" title="Удалить друга">
-                        <i class="bi bi-person-dash"></i>
-                    </button>
-                </div>
-            `;
-            listContainer.appendChild(div);
-        });
     }
 }
 
@@ -1353,7 +1614,7 @@ function renderFriendList(friends, query = '') {
                 <i class="bi bi-people h1 d-block mb-2 text-muted"></i>
                 <div class="fw-bold mb-1">Пока нет друзей</div>
                 <p class="text-muted small mb-3">Найдите знакомых по имени или Telegram username</p>
-                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold" onclick="switchFriendsTab('find')">
+                <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" style="min-height:44px;" onclick="switchFriendsTab('find')">
                     <i class="bi bi-search me-1"></i>Найти игроков
                 </button>
             </div>
@@ -1367,30 +1628,134 @@ function renderFriendList(friends, query = '') {
         return;
     }
 
-    friends.forEach(f => {
-        const metaText = f.username
-            ? `@${escapeProfileHtml(String(f.username).replace(/^@/, ''))}`
-            : (f.level ? `Уровень ${Number(f.level)}` : 'Друг');
-        const div = document.createElement('div');
-        div.className = 'friend-user-row';
-        div.onclick = () => openUserProfile(f.id);
-        div.innerHTML = `
-            <div class="friend-user-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(f, 'md') : ''}</div>
-            <div class="friend-user-main">
-                <div class="friend-user-name">${getSafeUserDisplayName(f)}</div>
-                <div class="friend-user-meta">${metaText}</div>
-            </div>
-            <div class="friend-user-action d-flex align-items-center gap-2">
-                <button type="button" class="btn-unstyled friend-action-invite" onclick="inviteFriendToPlay(${f.id}, event)" aria-label="Позвать играть" title="Позвать играть">
-                    <i class="bi bi-controller"></i>
-                </button>
-                <button type="button" class="btn-unstyled friend-action-danger" onclick="removeFriend(${f.id}, event)" aria-label="Удалить друга" title="Удалить друга">
-                    <i class="bi bi-person-dash"></i>
-                </button>
-            </div>
+    const inRoomFriends = friends.filter((f) => f.presence === 'in_room_waiting' || f.presence === 'in_room_playing');
+    const onlineFriends = friends.filter((f) => f.presence === 'online');
+    const offlineFriends = friends.filter((f) => !['in_room_waiting', 'in_room_playing', 'online'].includes(f.presence));
+
+    const hasActiveGroups = inRoomFriends.length > 0 || onlineFriends.length > 0;
+    const groups = [
+        { key: 'in_room', title: 'Сейчас за столом', items: inRoomFriends },
+        { key: 'online', title: 'В сети', items: onlineFriends },
+        { key: 'all', title: hasActiveGroups ? 'Не в сети' : 'Все друзья', items: offlineFriends },
+    ];
+
+    groups.forEach((group) => {
+        if (!group.items.length) return;
+        const section = document.createElement('section');
+        section.className = `friend-group-section friend-group--${group.key}`;
+
+        const head = document.createElement('div');
+        head.className = 'friend-group-head';
+        head.innerHTML = `
+            <span class="friend-group-title">${group.title}</span>
+            <span class="friend-group-count">${group.items.length}</span>
         `;
-        listContainer.appendChild(div);
+        section.appendChild(head);
+
+        const rowsWrap = document.createElement('div');
+        rowsWrap.className = 'friend-group-rows';
+        group.items.forEach((f) => {
+            rowsWrap.appendChild(buildFriendRowElement(f));
+        });
+        section.appendChild(rowsWrap);
+        listContainer.appendChild(section);
     });
+}
+
+async function joinFriendRoom(roomCode, requiresPassword, inviteToken, event) {
+    if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+    }
+    const cleanCode = String(roomCode || '').trim().toUpperCase();
+    if (!cleanCode) return;
+
+    if (requiresPassword && !inviteToken) {
+        if (typeof window.openJoinModalForPassword === 'function') {
+            window.openJoinModalForPassword(cleanCode);
+        } else if (window.showAlert) {
+            window.showAlert('Комната с паролем', `Введите код ${cleanCode} и пароль для входа`, 'info');
+        }
+        return;
+    }
+
+    if (typeof window.joinRoom === 'function') {
+        await window.joinRoom(cleanCode, '', { inviteToken: inviteToken || '' });
+    }
+}
+
+async function quickInviteFriend(friendId, btnEl, event) {
+    if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+    }
+    const friendKey = Number(friendId);
+    if (!friendKey || friendInviteInFlight.has(friendKey)) return;
+
+    const pool = Array.isArray(currentFriendsList) ? currentFriendsList : [];
+    const friend = pool.find((f) => Number(f.id) === friendKey);
+    const friendName = friend ? getSafeUserDisplayName(friend) : 'друга';
+
+    const inWaitingRoom = Boolean(
+        window.currentRoomId &&
+        window.currentRoomCode &&
+        (window.currentRoomStatus || 'waiting') === 'waiting'
+    );
+
+    if (inWaitingRoom) {
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = '...';
+        }
+        const ok = await doSendFriendRoomInvite(window.currentRoomId, friendKey, friendName, { silentAlert: true });
+        if (ok) {
+            invitedFriendIdsSession.add(friendKey);
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.classList.remove('friend-pill-btn-secondary', 'friend-pill-btn-ghost');
+                btnEl.classList.add('friend-pill-btn-sent');
+                btnEl.textContent = 'Отправлено ✓';
+            }
+            if (window.showToast) window.showToast(`Приглашение отправлено: ${friendName}`, 'success');
+        } else if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = 'Позвать';
+        }
+        return;
+    }
+
+    // No active waiting room: 1-tap create room and automatically invite this friend
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = '...';
+    }
+    window.pendingInviteFriendContext = {
+        friendId: friendKey,
+        friendName: friendName,
+        autoSend: true,
+        roomCreated: false,
+        createdAt: Date.now(),
+    };
+
+    if (typeof window.closeUserProfileModal === 'function') {
+        window.closeUserProfileModal();
+    }
+    if (typeof window.quickCreateRoom === 'function') {
+        const res = await window.quickCreateRoom();
+        if (!res || res.status !== 'ok') {
+            window.pendingInviteFriendContext = null;
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = 'Позвать';
+            }
+        }
+    } else {
+        window.pendingInviteFriendContext = null;
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = 'Позвать';
+        }
+    }
 }
 
 function debounceFilterFriends() {
@@ -1570,55 +1935,288 @@ async function removeFriend(id, event) {
 
 // === LEADERBOARD ===
 
-function openLeaderboardScreen() {
-    if (window.showScreen) window.showScreen('leaderboard');
-    loadLeaderboardList('global');
+let leaderboardScope = 'friends';
+let leaderboardPeriod = 'all';
+let leaderboardReturnTarget = 'profile';
+let leaderboardLoadSeq = 0;
+
+function syncLeaderboardControls() {
+    const btnFriends = document.getElementById('btn-lb-friends');
+    const btnGlobal = document.getElementById('btn-lb-global');
+    if (btnFriends) {
+        const active = leaderboardScope === 'friends';
+        btnFriends.classList.toggle('active', active);
+        btnFriends.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    if (btnGlobal) {
+        const active = leaderboardScope === 'global';
+        btnGlobal.classList.toggle('active', active);
+        btnGlobal.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+
+    const btnWeek = document.getElementById('btn-lb-period-week');
+    const btnAll = document.getElementById('btn-lb-period-all');
+    if (btnWeek) {
+        const active = leaderboardPeriod === 'week';
+        btnWeek.classList.toggle('active', active);
+        btnWeek.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    if (btnAll) {
+        const active = leaderboardPeriod === 'all';
+        btnAll.classList.toggle('active', active);
+        btnAll.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
 }
 
-async function loadLeaderboardList(type = 'global') {
+function openLeaderboardScreen(scope = null, period = null) {
+    const lbScreen = document.getElementById('screen-leaderboard');
+    const alreadyOnLeaderboard = Boolean(lbScreen && lbScreen.classList.contains('active-screen'));
+    const friendsScreen = document.getElementById('screen-friends');
+
+    if (!alreadyOnLeaderboard) {
+        leaderboardReturnTarget = (friendsScreen && friendsScreen.classList.contains('active-screen'))
+            ? 'friends'
+            : 'profile';
+    }
+
+    if (scope === 'global' || scope === 'friends') {
+        leaderboardScope = scope;
+    } else if (!alreadyOnLeaderboard) {
+        leaderboardScope = 'friends';
+    }
+    if (period === 'week' || period === 'all') {
+        leaderboardPeriod = period;
+    }
+
+    if (window.showScreen) window.showScreen('leaderboard');
+    syncLeaderboardControls();
+    return loadLeaderboardList(leaderboardScope, leaderboardPeriod);
+}
+
+function closeLeaderboardScreen() {
+    if (leaderboardReturnTarget === 'friends') {
+        if (window.showScreen) window.showScreen('friends');
+        return;
+    }
+    if (window.showScreen) window.showScreen('lobby');
+    if (window.switchTab) window.switchTab('profile');
+}
+
+function setLeaderboardScope(scope) {
+    leaderboardScope = scope === 'global' ? 'global' : 'friends';
+    syncLeaderboardControls();
+    loadLeaderboardList(leaderboardScope, leaderboardPeriod);
+}
+
+function setLeaderboardPeriod(period) {
+    leaderboardPeriod = period === 'week' ? 'week' : 'all';
+    syncLeaderboardControls();
+    loadLeaderboardList(leaderboardScope, leaderboardPeriod);
+}
+
+function renderLeaderboardRivalCard(res, scope) {
+    const card = document.getElementById('leaderboard-rival-card');
+    if (!card) return;
+
+    if (scope !== 'friends') {
+        card.style.display = 'none';
+        card.innerHTML = '';
+        return;
+    }
+
+    const friendsCount = Number(res.friends_count);
+    const boardLen = Array.isArray(res.leaderboard) ? res.leaderboard.length : 0;
+    const hasFriends = Number.isFinite(friendsCount) ? friendsCount > 0 : boardLen > 1;
+
+    if (!hasFriends) {
+        card.style.display = 'block';
+        card.innerHTML = `
+            <div class="lb-rival-empty">
+                <div class="lb-rival-empty-copy">
+                    <div class="lb-rival-title">Пока нет друзей в таблице</div>
+                    <div class="lb-rival-sub">Добавьте друзей, чтобы сравнивать XP и победы</div>
+                </div>
+                <button type="button" class="btn-unstyled lb-rival-cta" onclick="openFriendsScreen('find')">
+                    Найти друзей
+                </button>
+            </div>
+        `;
+        return;
+    }
+
+    const rival = res.next_rival || null;
+    if (!rival) {
+        card.style.display = 'none';
+        card.innerHTML = '';
+        return;
+    }
+
+    card.style.display = 'block';
+    if (rival.is_leader) {
+        const leadDelta = Math.max(0, Number(rival.lead_delta) || 0);
+        const leadText = leadDelta > 0 ? `Отрыв +${formatNumberSpaced(leadDelta)} XP` : 'Наравне со 2 местом';
+        card.innerHTML = `
+            <div class="lb-rival-top">
+                <span class="lb-rival-badge is-leader"><i class="bi bi-trophy-fill" aria-hidden="true"></i> 1 место среди друзей</span>
+                <span class="lb-rival-delta">${leadText}</span>
+            </div>
+            <div class="lb-rival-progress" aria-hidden="true">
+                <div class="lb-rival-progress-fill" style="width: 100%;"></div>
+            </div>
+        `;
+        return;
+    }
+
+    const myRank = Math.max(2, Number(rival.my_rank) || 2);
+    const rivalName = escapeProfileHtml(rival.name || 'друга');
+    const xpDelta = Math.max(0, Number(rival.xp_delta) || 0);
+    const pct = Math.min(100, Math.max(4, Number(rival.progress_pct) || 0));
+
+    card.innerHTML = `
+        <div class="lb-rival-top">
+            <span class="lb-rival-rank">#${myRank} среди друзей</span>
+            <span class="lb-rival-delta">${rivalName} впереди на ${formatNumberSpaced(xpDelta)} XP</span>
+        </div>
+        <div class="lb-rival-progress" aria-hidden="true">
+            <div class="lb-rival-progress-fill" style="width: ${pct}%;"></div>
+        </div>
+    `;
+}
+
+function renderLeaderboardRankBadge(rank) {
+    const num = Math.max(1, Number(rank) || 1);
+    if (num === 1) return `<div class="lb-rank-badge rank-1" aria-label="1 место">1</div>`;
+    if (num === 2) return `<div class="lb-rank-badge rank-2" aria-label="2 место">2</div>`;
+    if (num === 3) return `<div class="lb-rank-badge rank-3" aria-label="3 место">3</div>`;
+    return `<div class="lb-rank-badge rank-other" aria-label="${num} место">${num}</div>`;
+}
+
+function renderLeaderboardMyRankBar(entry, scope, period) {
+    const dock = document.getElementById('leaderboard-my-rank-dock');
+    const bar = document.getElementById('leaderboard-my-rank-bar');
+    if (!bar) return;
+
+    if (scope !== 'global' || !entry || (entry.in_top_list && Number(entry.rank) <= 10)) {
+        if (dock) dock.style.display = 'none';
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+    }
+
+    const rank = Math.max(1, Number(entry.rank) || 1);
+    const xp = Math.max(0, Number(entry.xp ?? entry.total_points_earned) || 0);
+    const totalXp = Math.max(0, Number(entry.total_points_earned ?? xp) || 0);
+    const wins = Math.max(0, Number(entry.wins ?? entry.total_wins) || 0);
+    const games = Math.max(0, Number(entry.games_played ?? entry.total_games_played) || 0);
+    const level = typeof window.calculateLevel === 'function'
+        ? Math.max(1, window.calculateLevel(totalXp))
+        : Math.max(1, Number(entry.level) || 1);
+    const winsLabel = `${wins} ${getRussianPlural(wins, 'победа', 'победы', 'побед')}`;
+    const metaText = period === 'week'
+        ? `${games} ${getRussianPlural(games, 'игра', 'игры', 'игр')} · ${winsLabel}`
+        : `${winsLabel} · Ур. ${level}`;
+
+    if (dock) dock.style.display = 'block';
+    bar.style.display = 'grid';
+    bar.innerHTML = `
+        <span class="lb-rank-badge rank-me">#${rank}</span>
+        <div class="lb-my-rank-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(entry, 'sm') : ''}</div>
+        <div class="lb-my-rank-text">
+            <div class="lb-my-rank-title">Ваше место</div>
+            <div class="lb-my-rank-meta">${metaText}</div>
+        </div>
+        <div class="lb-xp-pill is-me">${formatNumberSpaced(xp)} XP</div>
+    `;
+}
+
+async function loadLeaderboardList(type = leaderboardScope, period = leaderboardPeriod) {
+    const scope = type === 'global' ? 'global' : 'friends';
+    const activePeriod = period === 'week' ? 'week' : 'all';
+    leaderboardScope = scope;
+    leaderboardPeriod = activePeriod;
+    syncLeaderboardControls();
+
     const container = document.getElementById('leaderboard-screen-container');
+    const rivalCard = document.getElementById('leaderboard-rival-card');
+    const myDock = document.getElementById('leaderboard-my-rank-dock');
+    const myBar = document.getElementById('leaderboard-my-rank-bar');
     if (!container) return;
 
+    const seq = ++leaderboardLoadSeq;
     container.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary spinner-border-sm"></div></div>';
+    if (myDock) myDock.style.display = 'none';
+    if (myBar) myBar.style.display = 'none';
 
-    const res = await window.apiRequest({ action: 'get_leaderboard', type: type });
+    const res = await window.apiRequest({
+        action: 'get_leaderboard',
+        scope: scope,
+        type: scope,
+        period: activePeriod,
+    });
+    if (seq !== leaderboardLoadSeq) return;
+
     if (res.status === 'ok') {
+        const list = Array.isArray(res.leaderboard) ? res.leaderboard : [];
+        renderLeaderboardRivalCard(res, scope);
+        renderLeaderboardMyRankBar(res.current_user_entry || null, scope, activePeriod);
+
         container.innerHTML = '';
-        if (res.leaderboard.length === 0) {
-            container.innerHTML = '<div class="text-center text-muted mt-5">Пока пусто 🏜️</div>';
+        if (list.length === 0) {
+            const emptyText = activePeriod === 'week'
+                ? 'За последние 7 дней ещё нет завершённых партий'
+                : 'Список рейтинга пока пуст';
+            container.innerHTML = `<div class="lb-empty-state">${emptyText}</div>`;
             return;
         }
-        res.leaderboard.forEach((u, index) => {
-            let rankClass = '';
-            let rankContent = index + 1;
-            if (index === 0) { rankClass = 'top-1'; rankContent = '🥇'; }
-            else if (index === 1) { rankClass = 'top-2'; rankContent = '🥈'; }
-            else if (index === 2) { rankClass = 'top-3'; rankContent = '🥉'; }
-            else { rankClass = 'text-muted'; rankContent = index + 1; }
+
+        const myId = Number(window.globalUser?.id) || 0;
+        list.forEach((u, index) => {
+            const rank = Number(u.rank) || (index + 1);
+            const uid = Number(u.user_id || u.id) || 0;
+            const isMe = Boolean(u.is_current_user) || (myId > 0 && uid === myId);
+            const xp = Math.max(0, Number(u.xp ?? u.total_points_earned) || 0);
+            const totalXp = Math.max(0, Number(u.total_points_earned ?? xp) || 0);
+            const wins = Math.max(0, Number(u.wins ?? u.total_wins) || 0);
+            const games = Math.max(0, Number(u.games_played ?? u.total_games_played) || 0);
+            const level = typeof window.calculateLevel === 'function'
+                ? Math.max(1, window.calculateLevel(totalXp))
+                : Math.max(1, Number(u.level) || 1);
+            const winsText = `${wins} ${getRussianPlural(wins, 'победа', 'победы', 'побед')}`;
+            const baseMeta = activePeriod === 'week'
+                ? `${games} ${getRussianPlural(games, 'игра', 'игры', 'игр')} · ${winsText}`
+                : `${winsText} · Ур. ${level}`;
+            const metaHtml = isMe
+                ? `<span class="lb-me-inline">Вы</span> · ${baseMeta}`
+                : baseMeta;
 
             const div = document.createElement('div');
-            div.className = 'lb-card';
-            div.onclick = () => openUserProfile(u.user_id || u.id);
-            div.style.cursor = 'pointer';
+            div.className = `lb-card lb-row${isMe ? ' is-me' : ''}`;
+            div.onclick = () => openUserProfile(uid);
+            div.setAttribute('role', 'button');
+            div.setAttribute('tabindex', '0');
+            div.onkeydown = (ev) => {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    openUserProfile(uid);
+                }
+            };
 
             div.innerHTML = `
-                <div class="lb-rank ${rankClass}" style="min-width: 30px; text-align: center; font-size: ${index < 3 ? '24px' : '16px'}">${rankContent}</div>
-                <div class="me-3">${typeof window.renderAvatar === 'function' ? window.renderAvatar(u, 'md') : ''}</div>
+                ${renderLeaderboardRankBadge(rank)}
+                <div class="lb-row-avatar">${typeof window.renderAvatar === 'function' ? window.renderAvatar(u, 'md') : ''}</div>
                 <div class="lb-info">
-                    <div class="lb-name">${getSafeUserDisplayName(u)}</div>
-                    <div class="lb-detail">
-                        <span class="level-pill">LVL ${typeof window.calculateLevel === 'function' ? window.calculateLevel(u.total_points_earned) : 1}</span>
+                    <div class="lb-name-line">
+                        <span class="lb-name">${getSafeUserDisplayName(u)}</span>
                     </div>
+                    <div class="lb-detail">${metaHtml}</div>
                 </div>
-                <div class="lb-score">
-                    ${u.total_points_earned || 0}
-                    <small>XP</small>
-                </div>
+                <div class="lb-xp-pill${isMe ? ' is-me' : ''}">${formatNumberSpaced(xp)} XP</div>
             `;
             container.appendChild(div);
         });
     } else {
-        container.innerHTML = '<p class="text-center text-danger">Ошибка загрузки</p>';
+        if (rivalCard) rivalCard.style.display = 'none';
+        container.innerHTML = '<p class="text-center text-danger py-4">Ошибка загрузки рейтинга</p>';
     }
 }
 
@@ -1647,12 +2245,21 @@ async function loadFriendsList() {
         if (res.status === 'ok') {
             container.innerHTML = '';
             const friends = res.friends || [];
+            const requests = res.requests || [];
+            const outgoing = res.outgoing_requests || [];
             currentFriendsList = friends;
             window.currentFriendsList = friends;
+            currentOutgoingRequests = outgoing;
+
+            renderInlineIncomingRequests(requests);
             renderFriendList(friends);
-            const inCount = res.requests ? res.requests.length : 0;
-            const outCount = res.outgoing_requests ? res.outgoing_requests.length : 0;
-            updateFriendBadges(inCount);
+            if (res.company_streak) {
+                renderProfileCompanyStreak(res.company_streak);
+            }
+
+            const inCount = requests.length;
+            const outCount = outgoing.length;
+            updateFriendBadges(inCount, res.friends_activity_summary || null);
             const subInBadge = document.getElementById('friends-sub-in-badge');
             if (subInBadge) {
                 subInBadge.textContent = inCount;
@@ -1774,7 +2381,7 @@ async function cancelFriendRequest(id, event) {
 
 const friendInviteInFlight = new Set();
 
-async function doSendFriendRoomInvite(roomId, friendId, friendName) {
+async function doSendFriendRoomInvite(roomId, friendId, friendName, options = {}) {
     const friendKey = Number(friendId);
     if (!roomId || !friendKey) return false;
     if (friendInviteInFlight.has(friendKey)) return false;
@@ -1787,9 +2394,12 @@ async function doSendFriendRoomInvite(roomId, friendId, friendName) {
             friends: [friendKey]
         });
         if (res.status === 'ok') {
-            const successMsg = `Приглашение отправлено игроку ${friendName}!`;
-            if (window.showAlert) window.showAlert('Приглашение отправлено', successMsg, 'success');
-            else if (window.showToast) window.showToast(successMsg, 'success');
+            invitedFriendIdsSession.add(friendKey);
+            if (!options.silentAlert) {
+                const successMsg = `Приглашение отправлено игроку ${friendName}!`;
+                if (window.showToast) window.showToast(successMsg, 'success');
+                else if (window.showAlert) window.showAlert('Приглашение отправлено', successMsg, 'success');
+            }
             return true;
         } else {
             const errMsg = res.message || 'Не удалось отправить приглашение';
@@ -1894,6 +2504,11 @@ function handlePendingFriendInviteOnRoomCreated() {
     const friendName = pending.friendName || 'друга';
 
     if (!roomId) return;
+
+    if (pending.autoSend) {
+        doSendFriendRoomInvite(roomId, friendId, friendName);
+        return;
+    }
 
     setTimeout(() => {
         const confirmMsg = `Комната #${roomCode} создана! Отправить приглашение игроку ${friendName}?`;
@@ -2475,7 +3090,13 @@ function refreshFriendBadges() {
     if (!window.globalUser || typeof window.apiRequest !== 'function') return;
     window.apiRequest({ action: 'get_friends' }).then(res => {
         if (res && res.status === 'ok') {
-            updateFriendBadges(res.requests ? res.requests.length : 0);
+            updateFriendBadges(
+                res.requests ? res.requests.length : 0,
+                res.friends_activity_summary || null
+            );
+            if (res.company_streak) {
+                renderProfileCompanyStreak(res.company_streak);
+            }
         }
     }).catch(() => {});
 }
@@ -2495,6 +3116,9 @@ window.SocialManager = {
     rejectFriend,
     removeFriend,
     openLeaderboardScreen,
+    closeLeaderboardScreen,
+    setLeaderboardScope,
+    setLeaderboardPeriod,
     loadLeaderboardList,
     openFriendsScreen,
     closeFriendsScreen,
@@ -2503,9 +3127,12 @@ window.SocialManager = {
     switchRequestsSubTab,
     cancelFriendRequest,
     inviteFriendToPlay,
+    quickInviteFriend,
+    joinFriendRoom,
     handlePendingFriendInviteOnRoomCreated,
     updateFriendBadges,
     refreshFriendBadges,
+    renderProfileCompanyStreak,
     getCachedUserStats: () => cachedUserStats,
     loadProfileDailyTasks,
     toggleProfileDailyTasks,
@@ -2561,6 +3188,9 @@ window.acceptFriend = acceptFriend;
 window.rejectFriend = rejectFriend;
 window.removeFriend = removeFriend;
 window.openLeaderboardScreen = openLeaderboardScreen;
+window.closeLeaderboardScreen = closeLeaderboardScreen;
+window.setLeaderboardScope = setLeaderboardScope;
+window.setLeaderboardPeriod = setLeaderboardPeriod;
 window.loadLeaderboardList = loadLeaderboardList;
 window.loadLeaderboard = loadLeaderboardList; // compat alias
 window.openFriendsScreen = openFriendsScreen;
@@ -2570,10 +3200,13 @@ window.loadFriendRequests = loadFriendRequests;
 window.switchRequestsSubTab = switchRequestsSubTab;
 window.cancelFriendRequest = cancelFriendRequest;
 window.inviteFriendToPlay = inviteFriendToPlay;
+window.quickInviteFriend = quickInviteFriend;
+window.joinFriendRoom = joinFriendRoom;
 window.handlePendingFriendInviteOnRoomCreated = handlePendingFriendInviteOnRoomCreated;
 window.switchFriendsTab = switchFriendsTab;
 window.updateFriendBadges = updateFriendBadges;
 window.refreshFriendBadges = refreshFriendBadges;
+window.renderProfileCompanyStreak = renderProfileCompanyStreak;
 window.toggleProfileBadgeSetting = toggleProfileBadgeSetting;
 window.getSafeUserDisplayName = getSafeUserDisplayName;
 

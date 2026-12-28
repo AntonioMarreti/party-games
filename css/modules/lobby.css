@@ -168,8 +168,16 @@ body.tg-platform-mac #tab-home .header-bg.home-hero {
     font-weight: 700;
     line-height: 17px;
     text-align: center;
+    align-items: center;
+    justify-content: center;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
     border: 1.5px solid var(--app-accent);
+}
+
+.home-header-icon-button .home-icon-badge.is-online {
+    background: var(--status-success, #00b894);
+    color: #052e25;
+    font-weight: 800;
 }
 
 .thermal-safe .home-daily-tasks-button::before,

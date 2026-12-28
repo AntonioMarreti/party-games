@@ -1,20 +1,29 @@
 <!-- Screen: Friends -->
 <div id="screen-friends" class="screen">
     <div class="friends-view-wrapper">
-        <div class="d-flex align-items-center mb-3">
-            <button type="button" class="btn-back friends-back-btn me-3" onclick="closeFriendsScreen()" aria-label="Назад">
-                <i class="bi bi-chevron-left" aria-hidden="true"></i>
-            </button>
-            <h4 class="fw-bold m-0">Друзья</h4>
+        <div class="friends-screen-header mb-3">
+            <div class="d-flex align-items-center min-w-0">
+                <button type="button" class="btn-back friends-back-btn me-2" onclick="closeFriendsScreen()" aria-label="Назад">
+                    <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                </button>
+                <h4 class="fw-bold m-0">Друзья</h4>
+            </div>
+            <div class="friends-header-actions">
+                <span id="friends-streak-badge" class="friends-streak-badge" style="display:none;"></span>
+                <button type="button" class="btn-unstyled friends-header-lb-btn" onclick="openLeaderboardScreen('friends')" aria-label="Рейтинг друзей">
+                    <i class="bi bi-trophy-fill" aria-hidden="true"></i>
+                    <span>Рейтинг</span>
+                </button>
+            </div>
         </div>
 
         <!-- Tabs -->
-        <div class="nav nav-pills nav-fill mb-3 rounded-pill p-1 friends-tabs-bar">
+        <div class="nav nav-pills nav-fill mb-2 rounded-pill p-1 friends-tabs-bar">
             <div class="nav-item" style="cursor:pointer">
                 <a class="nav-link active rounded-pill" id="btn-friends-my" onclick="switchFriendsTab('my')">Мои</a>
             </div>
             <div class="nav-item" style="cursor:pointer">
-                <a class="nav-link rounded-pill" id="btn-friends-find" onclick="switchFriendsTab('find')">Поиск</a>
+                <a class="nav-link rounded-pill" id="btn-friends-find" onclick="switchFriendsTab('find')">Добавить</a>
             </div>
             <div class="nav-item" style="cursor:pointer">
                 <a class="nav-link rounded-pill" id="btn-friends-requests" onclick="switchFriendsTab('requests')">Заявки
@@ -27,19 +36,20 @@
         <div class="friends-tab-content w-100">
             <!-- My Friends Tab -->
             <div id="tab-friends-my" class="friends-tab-pane active w-100" style="display: block;">
-                <div class="friend-search-shell mb-3">
-                    <label for="friends-search-input" class="friend-search-label">Фильтр по друзьям</label>
+                <div id="friends-inline-requests" class="friends-inline-requests mb-3" style="display:none;"></div>
+
+                <div class="friend-search-shell mb-2">
                     <div class="friend-search-input-wrap">
                         <span class="friend-search-icon bi bi-search" aria-hidden="true"></span>
                         <input type="text" id="friends-search-input" class="friend-search-field"
-                            placeholder="Имя или @username"
+                            aria-label="Фильтр по друзьям"
+                            placeholder="Поиск среди друзей"
                             autocomplete="off"
                             oninput="debounceFilterFriends()">
                     </div>
                 </div>
 
-                <div class="friend-section-label mb-2">Список друзей</div>
-                <!-- Friends List -->
+                <!-- Friends List (grouped by live presence sections) -->
                 <div id="friends-list-container">
                     <div class="text-center py-5">
                         <div class="spinner-border text-primary spinner-border-sm"></div>

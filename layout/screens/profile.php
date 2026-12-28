@@ -35,6 +35,30 @@
     </button>
 
     <div class="content-wrapper" style="padding-bottom: var(--app-bottom-nav-clearance);">
+        <!-- Weekly Company Streak Card -->
+        <section class="profile-streak-card" id="profile-company-streak-card" style="display:none;" aria-label="Серия компании">
+            <div class="profile-streak-top">
+                <div class="profile-streak-title-wrap">
+                    <div class="profile-streak-icon" aria-hidden="true">
+                        <i class="bi bi-fire"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="profile-streak-title">Серия компании</div>
+                        <div class="profile-streak-sub" id="profile-streak-sub">0 из 3 партий на этой неделе</div>
+                    </div>
+                </div>
+                <span class="profile-streak-pill" id="profile-streak-pill">0/3</span>
+            </div>
+            <div class="profile-streak-progress" aria-hidden="true">
+                <div class="profile-streak-progress-fill" id="profile-streak-progress-fill" style="width: 0%;"></div>
+            </div>
+            <div class="profile-streak-footer" id="profile-streak-footer">
+                <div class="profile-streak-avatars" id="profile-streak-avatars"></div>
+                <div class="profile-streak-caption" id="profile-streak-caption"></div>
+            </div>
+        </section>
+
+        <!-- Unified Daily Tasks & Rewards Card -->
         <section class="profile-daily-card daily-tasks-card" id="profile-daily-card" style="display:none;">
             <button type="button" class="btn-unstyled profile-daily-head daily-collapsed-card" onclick="toggleProfileDailyTasks()"
                 aria-expanded="false" id="profile-daily-head">
@@ -57,16 +81,39 @@
                     <div id="profile-daily-toggle" class="profile-daily-toggle" style="display:none;"></div>
                 </div>
             </div>
+            <div class="profile-daily-rewards-footer">
+                <button type="button" class="btn-unstyled profile-daily-rewards-link" onclick="openDetailedStatsModal('achievements')">
+                    <span class="profile-daily-rewards-link-left">
+                        <i class="bi bi-award-fill" aria-hidden="true"></i>
+                        <span>Все награды</span>
+                    </span>
+                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </button>
+            </div>
         </section>
 
         <!-- Menu Actions (Grouped Glass Style) -->
         <div class="settings-group profile-menu-group mb-3">
-            <button type="button" class="btn-unstyled settings-item clickable profile-menu-row" onclick="openDetailedStatsModal()">
+            <!-- Friends -->
+            <button type="button" class="btn-unstyled settings-item clickable profile-menu-row" onclick="openFriendsScreen()">
                 <div class="profile-menu-main">
                     <div class="profile-menu-icon">
-                        <i class="bi bi-award fs-5" aria-hidden="true"></i>
+                        <i class="bi bi-people fs-5" aria-hidden="true"></i>
                     </div>
-                    <span class="profile-menu-title">Задания и награды</span>
+                    <span class="profile-menu-title">Друзья</span>
+                    <span id="friends-count-badge" class="badge bg-danger rounded-pill ms-2"
+                        style="display:none;">0</span>
+                </div>
+                <i class="bi bi-chevron-right profile-menu-chevron" aria-hidden="true"></i>
+            </button>
+
+            <!-- Leaderboard -->
+            <button type="button" class="btn-unstyled settings-item clickable profile-menu-row" onclick="openLeaderboardScreen('friends')">
+                <div class="profile-menu-main">
+                    <div class="profile-menu-icon">
+                        <i class="bi bi-trophy fs-5" aria-hidden="true"></i>
+                    </div>
+                    <span class="profile-menu-title">Рейтинг</span>
                 </div>
                 <i class="bi bi-chevron-right profile-menu-chevron" aria-hidden="true"></i>
             </button>
@@ -89,19 +136,6 @@
                         <i class="bi bi-pencil-square fs-5" aria-hidden="true"></i>
                     </div>
                     <span class="profile-menu-title">Редактировать профиль</span>
-                </div>
-                <i class="bi bi-chevron-right profile-menu-chevron" aria-hidden="true"></i>
-            </button>
-
-            <!-- Friends -->
-            <button type="button" class="btn-unstyled settings-item clickable profile-menu-row" onclick="openFriendsScreen()">
-                <div class="profile-menu-main">
-                    <div class="profile-menu-icon">
-                        <i class="bi bi-people fs-5" aria-hidden="true"></i>
-                    </div>
-                    <span class="profile-menu-title">Друзья</span>
-                    <span id="friends-count-badge" class="badge bg-danger rounded-pill ms-2"
-                        style="display:none;">0</span>
                 </div>
                 <i class="bi bi-chevron-right profile-menu-chevron" aria-hidden="true"></i>
             </button>

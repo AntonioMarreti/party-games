@@ -1,36 +1,48 @@
 <!-- Screen: Leaderboard -->
 <div id="screen-leaderboard" class="screen">
-    <div class="header-bg">
-        <div class="d-flex align-items-center gap-3">
-            <button type="button" class="btn-back" onclick="showScreen('lobby'); switchTab('profile');" aria-label="Назад">
+    <div class="leaderboard-view-wrapper">
+        <div class="leaderboard-screen-header mb-3">
+            <button type="button" class="btn-back leaderboard-back-btn me-3" onclick="closeLeaderboardScreen()" aria-label="Назад">
                 <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
-            <div class="min-w-0">
-                <div class="header-title">Топ игроков</div>
-                <div class="header-subtitle">Лучшие из лучших</div>
+            <h4 class="fw-bold m-0">Рейтинг</h4>
+        </div>
+
+        <!-- Scope Segment: Friends (default) / Global -->
+        <div class="nav nav-pills nav-fill mb-3 rounded-pill p-1 leaderboard-tabs" role="tablist" aria-label="Раздел рейтинга">
+            <div class="nav-item">
+                <button type="button" class="nav-link active rounded-pill w-100" id="btn-lb-friends"
+                    onclick="setLeaderboardScope('friends')" role="tab" aria-selected="true">Друзья</button>
+            </div>
+            <div class="nav-item">
+                <button type="button" class="nav-link rounded-pill w-100" id="btn-lb-global"
+                    onclick="setLeaderboardScope('global')" role="tab" aria-selected="false">Общий топ</button>
             </div>
         </div>
-    </div>
 
-    <div class="content-wrapper pt-4">
-        <!-- Tabs -->
-        <ul class="nav nav-pills nav-fill mb-3 rounded-pill p-1 shadow-sm mx-3 leaderboard-tabs">
-            <li class="nav-item">
-                <a class="nav-link active rounded-pill d-flex align-items-center justify-content-center" style="min-height: 44px;" id="btn-lb-global" data-bs-toggle="pill" href="#tab-lb-global"
-                    onclick="loadLeaderboardList('global')">Глобальный</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link rounded-pill d-flex align-items-center justify-content-center" style="min-height: 44px;" id="btn-lb-friends" data-bs-toggle="pill" href="#tab-lb-friends"
-                    onclick="loadLeaderboardList('friends')">Друзья</a>
-            </li>
-        </ul>
+        <!-- Period Chips: Week / All time -->
+        <div class="leaderboard-period-bar mb-3" role="group" aria-label="Период рейтинга">
+            <button type="button" class="btn-unstyled leaderboard-period-chip" id="btn-lb-period-week"
+                onclick="setLeaderboardPeriod('week')" aria-pressed="false">За неделю</button>
+            <button type="button" class="btn-unstyled leaderboard-period-chip active" id="btn-lb-period-all"
+                onclick="setLeaderboardPeriod('all')" aria-pressed="true">За всё время</button>
+        </div>
+
+        <!-- Personal Goal Card (Friends scope) -->
+        <div id="leaderboard-rival-card" class="leaderboard-rival-card mb-3" style="display:none;"></div>
 
         <!-- Leaderboard List -->
-        <div id="leaderboard-screen-container" class="px-2 pb-5">
+        <div id="leaderboard-screen-container" class="leaderboard-list-container">
             <div class="text-center py-5">
                 <div class="spinner-border text-primary spinner-border-sm"></div>
             </div>
         </div>
-        <div style="height: 100px;"></div>
+
+        <div class="leaderboard-bottom-spacer"></div>
+    </div>
+
+    <!-- Pinned Current User Rank Dock (Global scope when outside top rows) -->
+    <div id="leaderboard-my-rank-dock" class="leaderboard-my-rank-dock" style="display:none;">
+        <div id="leaderboard-my-rank-bar" class="leaderboard-my-rank-bar"></div>
     </div>
 </div>

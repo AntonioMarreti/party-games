@@ -987,7 +987,7 @@ window.addEventListener('screenChanged', (e) => {
 window.addEventListener('tabChanged', (e) => {
     const tabId = e.detail.tabId;
     if (tabId === 'leaderboard') {
-        if (typeof loadLeaderboardList === 'function') loadLeaderboardList('global');
+        if (typeof loadLeaderboardList === 'function') loadLeaderboardList('friends');
     } else if (tabId === 'games') {
         if (window.renderLibrary) window.renderLibrary();
         const scheduledModeActive = document.querySelector('[data-rooms-mode="scheduled"]')?.classList.contains('active');

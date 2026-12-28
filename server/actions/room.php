@@ -590,6 +590,7 @@ function action_toggle_room_ready($pdo, $user, $data)
 function action_get_state($pdo, $user, $data)
 {
     ensurePhase2Schema($pdo);
+    touchUserLastSeen($pdo, (int) ($user['id'] ?? 0));
     $room = getRoom($user['id']);
 
     // Get User Favorites (Always needed)

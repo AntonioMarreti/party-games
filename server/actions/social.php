@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../lib/public_app_url.php';
 require_once __DIR__ . '/../lib/room_lifecycle.php';
+require_once __DIR__ . '/../lib/schema_ensure.php';
+require_once __DIR__ . '/../lib/company_streak.php';
 
 // === FRIENDSHIP ACTIONS ===
 
@@ -450,24 +452,252 @@ function action_cancel_friend_request($pdo, $user, $data) {
     }
 }
 
+function socialParseTimestampSeconds($value): ?int
+{
+    if ($value === null || $value === '') {
+        return null;
+    }
+    $ts = strtotime((string) $value);
+    return $ts !== false ? $ts : null;
+}
+
 function action_get_friends($pdo, $user, $data) {
     try {
-        // Get all ACCEPTED friendships
-        // We need to join users to get names/avatars
-        // Complex query because user could be user_id OR friend_id
-        
+        $myId = (int) ($user['id'] ?? 0);
+        ensurePhase4Schema($pdo);
+        touchUserLastSeen($pdo, $myId);
+
+        $hasLastSeenCol = usersHasLastSeenColumn($pdo);
+        $lastSeenSelect = $hasLastSeenCol ? ', u.last_seen_at' : '';
+
+        // Get all ACCEPTED friendships with stats in one query
         $sql = "
-            SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge, f.status
+            SELECT u.id, u.first_name, u.custom_name, u.username, u.photo_url, u.custom_avatar,
+                   u.is_tester, u.hide_profile_badge, f.status{$lastSeenSelect},
+                   COALESCE(s.total_points_earned, 0) AS total_points_earned,
+                   COALESCE(s.total_wins, 0) AS total_wins
             FROM friendships f
             JOIN users u ON (u.id = CASE WHEN f.user_id = ? THEN f.friend_id ELSE f.user_id END)
+            LEFT JOIN user_statistics s ON s.user_id = u.id
             WHERE (f.user_id = ? OR f.friend_id = ?) AND f.status = 'accepted'
         ";
-        
+
         $stmt = $pdo->prepare($sql);
-        $stmt->execute([$user['id'], $user['id'], $user['id']]);
-        $friends = $stmt->fetchAll();
-        
-        // Also get pending requests (incoming)
+        $stmt->execute([$myId, $myId, $myId]);
+        $friends = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $friendIds = array_values(array_unique(array_filter(array_map(
+            static fn($row) => (int) ($row['id'] ?? 0),
+            $friends
+        ))));
+
+        $liveRoomsByUser = [];
+        $sessionLastUsedByUser = [];
+        $activeInvitesByRoomId = [];
+
+        if (!empty($friendIds)) {
+            $in = implode(',', array_fill(0, count($friendIds), '?'));
+
+            // 1. Batch-fetch live rooms for all accepted friends (no N+1)
+            try {
+                $roomSql = "
+                    SELECT rp.user_id,
+                           rp.last_active,
+                           r.id AS room_id,
+                           r.room_code,
+                           r.game_type,
+                           r.status AS room_status,
+                           r.password,
+                           r.created_at AS room_created_at,
+                           (SELECT COUNT(*) FROM room_players rp2 WHERE rp2.room_id = r.id) AS players_count
+                    FROM room_players rp
+                    JOIN rooms r ON r.id = rp.room_id
+                    WHERE rp.user_id IN ($in)
+                      AND r.status IN ('waiting', 'playing')
+                      AND COALESCE(rp.last_active, r.created_at) > (NOW() - INTERVAL 30 MINUTE)
+                    ORDER BY COALESCE(rp.last_active, r.created_at) DESC, rp.id DESC
+                ";
+                $roomStmt = $pdo->prepare($roomSql);
+                $roomStmt->execute($friendIds);
+                $roomRows = $roomStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                $candidateRoomIds = [];
+                foreach ($roomRows as $rr) {
+                    $fuid = (int) ($rr['user_id'] ?? 0);
+                    if ($fuid > 0 && !isset($liveRoomsByUser[$fuid])) {
+                        $liveRoomsByUser[$fuid] = $rr;
+                        $rid = (int) ($rr['room_id'] ?? 0);
+                        if ($rid > 0) {
+                            $candidateRoomIds[$rid] = $rid;
+                        }
+                    }
+                }
+
+                // 2. Batch-fetch current user's explicit unread room_invite notifications for these rooms
+                if (!empty($candidateRoomIds)) {
+                    $roomIdsList = array_values($candidateRoomIds);
+                    $roomIn = implode(',', array_fill(0, count($roomIdsList), '?'));
+                    try {
+                        $invStmt = $pdo->prepare("
+                            SELECT related_id
+                            FROM notifications
+                            WHERE user_id = ?
+                              AND type = 'room_invite'
+                              AND is_read = 0
+                              AND created_at > (NOW() - INTERVAL 30 MINUTE)
+                              AND related_id IN ($roomIn)
+                        ");
+                        $invStmt->execute(array_merge([$myId], $roomIdsList));
+                        foreach (($invStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) as $invRow) {
+                            $rid = (int) ($invRow['related_id'] ?? 0);
+                            if ($rid > 0) {
+                                $activeInvitesByRoomId[$rid] = true;
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        $activeInvitesByRoomId = [];
+                    }
+                }
+            } catch (Throwable $e) {
+                $liveRoomsByUser = [];
+            }
+
+            // 3. Batch-fetch recent session timestamps for online presence fallback
+            try {
+                $sessStmt = $pdo->prepare("
+                    SELECT user_id, MAX(last_used) AS last_used
+                    FROM user_sessions
+                    WHERE user_id IN ($in)
+                    GROUP BY user_id
+                ");
+                $sessStmt->execute($friendIds);
+                foreach (($sessStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) as $sRow) {
+                    $suid = (int) ($sRow['user_id'] ?? 0);
+                    if ($suid > 0 && !empty($sRow['last_used'])) {
+                        $sessionLastUsedByUser[$suid] = (string) $sRow['last_used'];
+                    }
+                }
+            } catch (Throwable $e) {
+                $sessionLastUsedByUser = [];
+            }
+        }
+
+        $nowTs = time();
+        $onlineWindowSec = 300; // 5 minutes
+        $inRoomCount = 0;
+        $onlineCount = 0;
+
+        $normalizedFriends = [];
+        foreach ($friends as $rawFriend) {
+            $fid = (int) ($rawFriend['id'] ?? 0);
+            $points = (int) ($rawFriend['total_points_earned'] ?? 0);
+            $wins = (int) ($rawFriend['total_wins'] ?? 0);
+            $friend = normalize_user_public_fields($rawFriend);
+            $friend['total_points_earned'] = $points;
+            $friend['total_wins'] = $wins;
+            $friend['level'] = (int) calculateLevel($points);
+
+            $liveRoom = $liveRoomsByUser[$fid] ?? null;
+
+            // Compute most recent activity timestamp across users.last_seen_at, user_sessions.last_used, room_players.last_active
+            $activityCandidates = [
+                $rawFriend['last_seen_at'] ?? null,
+                $sessionLastUsedByUser[$fid] ?? null,
+                $liveRoom['last_active'] ?? null,
+            ];
+            $latestActivityTs = null;
+            $latestActivityStr = null;
+            foreach ($activityCandidates as $cand) {
+                $ts = socialParseTimestampSeconds($cand);
+                if ($ts !== null && ($latestActivityTs === null || $ts > $latestActivityTs)) {
+                    $latestActivityTs = $ts;
+                    $latestActivityStr = (string) $cand;
+                }
+            }
+
+            $presence = 'offline';
+            $roomCode = null;
+            $gameType = null;
+            $playersCount = null;
+            $hasPassword = false;
+            $hasActiveInvite = false;
+            $inviteToken = null;
+
+            if ($liveRoom) {
+                $roomStatus = (string) ($liveRoom['room_status'] ?? '');
+                $pCount = (int) ($liveRoom['players_count'] ?? 0);
+                $roomId = (int) ($liveRoom['room_id'] ?? 0);
+                $isPasswordProtected = !empty($liveRoom['password']);
+
+                if ($roomStatus === 'waiting' && $pCount < 16) {
+                    $presence = 'in_room_waiting';
+                    $roomCode = (string) ($liveRoom['room_code'] ?? '');
+                    $gameType = (string) ($liveRoom['game_type'] ?: 'lobby');
+                    $playersCount = max(1, $pCount);
+                    $hasPassword = $isPasswordProtected;
+                    $hasActiveInvite = isset($activeInvitesByRoomId[$roomId]);
+                    // Password privacy: NEVER emit invite_token for another user's passworded room unless explicitly invited.
+                    if ($hasActiveInvite) {
+                        $inviteToken = buildRoomInviteToken([
+                            'id' => $roomId,
+                            'room_code' => $roomCode,
+                            'password' => $liveRoom['password'] ?? '',
+                        ]);
+                    }
+                    $inRoomCount++;
+                } elseif ($roomStatus === 'playing') {
+                    $presence = 'in_room_playing';
+                    $gameType = (string) ($liveRoom['game_type'] ?: 'lobby');
+                    $playersCount = max(1, $pCount);
+                    $inRoomCount++;
+                }
+            }
+
+            if ($presence === 'offline' && $latestActivityTs !== null && ($nowTs - $latestActivityTs) <= $onlineWindowSec) {
+                $presence = 'online';
+                $onlineCount++;
+            }
+
+            $friend['presence'] = $presence;
+            $friend['last_seen_at'] = $latestActivityStr;
+            if ($presence === 'in_room_waiting') {
+                $friend['room_code'] = $roomCode;
+                $friend['game_type'] = $gameType;
+                $friend['players_count'] = $playersCount;
+                $friend['has_password'] = $hasPassword;
+                $friend['has_active_invite'] = $hasActiveInvite;
+                if ($hasActiveInvite && $inviteToken !== null && $inviteToken !== '') {
+                    $friend['invite_token'] = $inviteToken;
+                }
+            } elseif ($presence === 'in_room_playing') {
+                $friend['game_type'] = $gameType;
+                $friend['players_count'] = $playersCount;
+            }
+
+            $normalizedFriends[] = $friend;
+        }
+
+        // Stable presence-first sorting: in_room_waiting -> in_room_playing -> online -> offline
+        $presenceOrder = [
+            'in_room_waiting' => 0,
+            'in_room_playing' => 1,
+            'online' => 2,
+            'offline' => 3,
+        ];
+        usort($normalizedFriends, static function (array $a, array $b) use ($presenceOrder): int {
+            $pa = $presenceOrder[$a['presence'] ?? 'offline'] ?? 3;
+            $pb = $presenceOrder[$b['presence'] ?? 'offline'] ?? 3;
+            if ($pa !== $pb) {
+                return $pa <=> $pb;
+            }
+            $xpA = (int) ($a['total_points_earned'] ?? 0);
+            $xpB = (int) ($b['total_points_earned'] ?? 0);
+            if ($xpA !== $xpB) {
+                return $xpB <=> $xpA;
+            }
+            return ((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0));
+        });
+
+        // Incoming pending requests
         $sqlPending = "
             SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge
             FROM friendships f
@@ -475,10 +705,10 @@ function action_get_friends($pdo, $user, $data) {
             WHERE f.friend_id = ? AND f.status = 'pending'
         ";
         $stmt = $pdo->prepare($sqlPending);
-        $stmt->execute([$user['id']]);
-        $requests = $stmt->fetchAll();
+        $stmt->execute([$myId]);
+        $requests = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // Also get pending requests (outgoing)
+        // Outgoing pending requests
         $sqlOutgoing = "
             SELECT u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_tester, u.hide_profile_badge
             FROM friendships f
@@ -486,16 +716,26 @@ function action_get_friends($pdo, $user, $data) {
             WHERE f.user_id = ? AND f.status = 'pending'
         ";
         $stmt = $pdo->prepare($sqlOutgoing);
-        $stmt->execute([$user['id']]);
-        $outgoingRequests = $stmt->fetchAll();
-        
+        $stmt->execute([$myId]);
+        $outgoingRequests = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $companyStreak = computeCompanyWeeklyStreak($pdo, $myId);
+
         echo json_encode([
             'status' => 'ok',
-            'friends' => normalize_user_public_list($friends),
+            'friends' => $normalizedFriends,
             'requests' => normalize_user_public_list($requests),
-            'outgoing_requests' => normalize_user_public_list($outgoingRequests)
+            'outgoing_requests' => normalize_user_public_list($outgoingRequests),
+            'friends_activity_summary' => [
+                'pending_requests_count' => count($requests),
+                'in_room_count' => $inRoomCount,
+                'online_count' => $onlineCount,
+                'active_friends_count' => $inRoomCount + $onlineCount,
+                'total_friends_count' => count($normalizedFriends),
+            ],
+            'company_streak' => $companyStreak,
         ]);
-        
+
     } catch (Exception $e) {
         TelegramLogger::logError('database', [
             'message' => $e->getMessage(),
