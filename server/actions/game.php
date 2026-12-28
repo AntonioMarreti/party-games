@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../lib/room_invite_cards.php';
+
 function failGameLifecycle($message, $data = [], $pdo = null)
 {
     if ($pdo && method_exists($pdo, 'inTransaction') && $pdo->inTransaction()) {
@@ -176,6 +178,7 @@ function action_start_game($pdo, $user, $data)
                     'previous_status' => $room['status'] ?? null,
                     'new_status' => 'playing',
                 ], 'Game started');
+                syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
 
                 echo json_encode(['status' => 'ok']);
             } else {
@@ -474,7 +477,7 @@ function action_send_reaction($pdo, $user, $data)
     if (!$room)
         sendError('No room');
 
-    $type = $data['type'] ?? 'emoji';
+    $type = preg_replace('/[^a-z0-9_]/i', '', (string) ($data['type'] ?? 'emoji')) ?: 'emoji';
     $payloadData = $data['payload'] ?? '[]';
 
     // If payload is a string (which it is from FormData), decode it first to avoid double encoding
@@ -486,8 +489,30 @@ function action_send_reaction($pdo, $user, $data)
     }
 
     try {
+        // Lightweight rate-limit for waiting-room emoji reactions
+        if (($room['status'] ?? '') === 'waiting' && $type === 'emoji') {
+            $rlStmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM room_events
+                WHERE room_id = ?
+                  AND user_id = ?
+                  AND type = 'emoji'
+                  AND created_at > (NOW() - INTERVAL 2 SECOND)
+            ");
+            $rlStmt->execute([$room['id'], $user['id']]);
+            if ((int) $rlStmt->fetchColumn() >= 3) {
+                echo json_encode(['status' => 'ok', 'throttled' => true]);
+                return;
+            }
+        }
+
+        $encodedPayload = json_encode($payloadData, JSON_UNESCAPED_UNICODE);
+        if (!is_string($encodedPayload) || strlen($encodedPayload) > 1024) {
+            sendError('Invalid reaction payload');
+        }
+
         $pdo->prepare("INSERT INTO room_events (room_id, user_id, type, payload) VALUES (?, ?, ?, ?)")
-            ->execute([$room['id'], $user['id'], $type, json_encode($payloadData)]);
+            ->execute([$room['id'], $user['id'], $type, $encodedPayload]);
         echo json_encode(['status' => 'ok']);
     } catch (Exception $e) {
         TelegramLogger::log("Reaction Error", ['error' => $e->getMessage()]);

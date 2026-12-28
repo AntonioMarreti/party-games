@@ -305,6 +305,8 @@ $routes = [
     'get_state' => 'actions/room.php',
     'add_bot' => 'actions/room.php',
     'remove_bot' => 'actions/room.php',
+    'toggle_room_ready' => 'actions/room.php',
+    'send_room_invite_card_to_me' => 'actions/social.php',
 
     // Sessions
     'get_sessions' => 'actions/sessions.php',

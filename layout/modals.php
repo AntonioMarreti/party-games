@@ -362,52 +362,72 @@
 
 <!-- 8.1 Scheduled Game Modal -->
 <div class="modal fade lobby-modal" id="scheduledGameModal" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false" data-bs-focus="false">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow" style="border-radius: 24px;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold" id="scheduled-game-modal-title">Собери игру</h5>
+                <h5 class="modal-title fw-bold" id="scheduled-game-modal-title">Запланировать игру</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
-            <div class="modal-body pt-2">
-                <form class="lobby-modal-form" onsubmit="createScheduledGame(); return false;">
+            <div class="modal-body pt-2 scheduled-modal-body">
+                <form class="lobby-modal-form" id="scheduled-game-form" onsubmit="createScheduledGame(); return false;">
                     <input type="hidden" id="scheduled-game-edit-id" value="">
+
+                    <!-- 1. Горизонтальная лента всех 12 игр -->
                     <div class="lobby-modal-field">
                         <label class="lobby-modal-label" for="scheduled-game-type">Игра</label>
-                        <select id="scheduled-game-type" class="form-select"></select>
+                        <select id="scheduled-game-type" class="form-select visually-hidden" tabindex="-1" aria-hidden="true"></select>
+                        <div class="scheduled-games-strip" id="scheduled-game-carousel" role="radiogroup" aria-label="Выбор игры"></div>
                     </div>
+
+                    <!-- 2. Быстрые пресеты времени -->
                     <div class="lobby-modal-field">
-                        <label class="lobby-modal-label" for="scheduled-game-title">Название комнаты</label>
-                        <input type="text" id="scheduled-game-title" class="form-control"
-                            placeholder="Например: Пятничная партия">
-                    </div>
-                    <div class="lobby-modal-field">
-                        <label class="lobby-modal-label" for="scheduled-game-starts">Дата и время</label>
-                        <input type="datetime-local" id="scheduled-game-starts" class="form-control">
-                    </div>
-                    <div class="row g-2">
-                        <div class="col-6">
-                            <label class="lobby-modal-label" for="scheduled-game-min-players">Старт от</label>
-                            <input type="number" min="1" max="16" id="scheduled-game-min-players"
-                                class="form-control" value="2" placeholder="2 игрока" inputmode="numeric"
-                                aria-describedby="scheduled-game-min-help">
-                            <div id="scheduled-game-min-help" class="form-text small">Минимум для старта</div>
-                        </div>
-                        <div class="col-6">
-                            <label class="lobby-modal-label" for="scheduled-game-max-players">Мест всего</label>
-                            <input type="number" min="2" max="16" id="scheduled-game-max-players"
-                                class="form-control" value="8" placeholder="8 игроков" inputmode="numeric"
-                                aria-describedby="scheduled-game-max-help">
-                            <div id="scheduled-game-max-help" class="form-text small">Лимит комнаты</div>
+                        <label class="lobby-modal-label">Когда</label>
+                        <div class="scheduled-time-chips" id="scheduled-time-chips" role="radiogroup" aria-label="Выбор времени"></div>
+                        <div class="scheduled-time-summary" id="scheduled-time-summary"></div>
+                        <div id="scheduled-game-custom-time-wrap" class="scheduled-custom-time-wrap" hidden>
+                            <label class="lobby-modal-label visually-hidden" for="scheduled-game-starts">Дата и время</label>
+                            <input type="datetime-local" id="scheduled-game-starts" class="form-control">
                         </div>
                     </div>
-                    <div class="lobby-modal-field">
-                        <label class="lobby-modal-label" for="scheduled-game-description">Описание (необязательно)</label>
-                        <textarea id="scheduled-game-description" class="form-control" rows="2"
-                            placeholder="Коротко о формате игры"></textarea>
+
+                    <!-- 3. Сворачиваемые дополнительные настройки -->
+                    <div class="scheduled-extra-section" id="scheduled-extra-section">
+                        <button type="button" class="btn-unstyled scheduled-extra-toggle" id="scheduled-game-extra-toggle"
+                            onclick="toggleScheduledGameExtra()" aria-expanded="false" aria-controls="scheduled-game-extra-wrap">
+                            <span>Дополнительные настройки</span>
+                            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                        </button>
+                        <div id="scheduled-game-extra-wrap" class="scheduled-extra-wrap" hidden>
+                            <div class="lobby-modal-field">
+                                <label class="lobby-modal-label" for="scheduled-game-title">Название сбора</label>
+                                <input type="text" id="scheduled-game-title" class="form-control" maxlength="120"
+                                    placeholder="Например: Пятничная партия">
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <label class="lobby-modal-label" for="scheduled-game-min-players">Старт от</label>
+                                    <input type="number" min="1" max="16" id="scheduled-game-min-players"
+                                        class="form-control" value="2" placeholder="2" inputmode="numeric">
+                                </div>
+                                <div class="col-6">
+                                    <label class="lobby-modal-label" for="scheduled-game-max-players">Мест всего</label>
+                                    <input type="number" min="2" max="16" id="scheduled-game-max-players"
+                                        class="form-control" value="8" placeholder="8" inputmode="numeric">
+                                </div>
+                            </div>
+                            <div class="lobby-modal-field">
+                                <label class="lobby-modal-label" for="scheduled-game-description">Описание</label>
+                                <textarea id="scheduled-game-description" class="form-control" rows="2" maxlength="500"
+                                    placeholder="Коротко о формате игры"></textarea>
+                            </div>
+                        </div>
                     </div>
+
                     <div id="scheduled-game-edit-hint" class="form-text small" hidden>Записавшиеся увидят обновлённое время в расписании.</div>
-                    <button type="submit" id="scheduled-game-submit" class="btn btn-primary lobby-modal-primary-btn">Собрать игру</button>
                 </form>
+            </div>
+            <div class="modal-footer border-0 scheduled-modal-footer">
+                <button type="submit" form="scheduled-game-form" id="scheduled-game-submit" class="btn btn-primary lobby-modal-primary-btn">Запланировать</button>
             </div>
         </div>
     </div>
@@ -441,22 +461,31 @@
                         class="btn qr-modal-telegram-btn py-3 rounded-4 fw-bold shadow-sm d-flex align-items-center justify-content-center"
                         onclick="sendToTelegram()">
                         <i class="bi bi-telegram me-2" style="font-size: 19px;"></i>
-                        <span>Отправить в чат</span>
+                        <span>Отправить ссылку</span>
                     </button>
                     <button type="button"
                         class="btn system-modal-btn-secondary py-2 rounded-4 fw-bold d-flex align-items-center justify-content-center"
                         style="font-size: 15px; min-height: 46px;"
-                        id="btn-copy-invite" onclick="copyInviteLink()">
-                        <i class="bi bi-link-45deg me-2" id="btn-copy-icon" style="font-size: 19px;"></i>
-                        <span id="btn-copy-text">Скопировать ссылку</span>
+                        id="btn-send-invite-card-to-me" onclick="sendRoomInviteCardToMe()">
+                        <i class="bi bi-card-heading me-2" style="font-size: 17px;"></i>
+                        <span>Карточка в Telegram</span>
                     </button>
-                    <button type="button"
-                        class="btn system-modal-btn-secondary py-2 rounded-4 fw-bold d-flex align-items-center justify-content-center"
-                        style="font-size: 15px; min-height: 46px;"
-                        onclick="closeModal('qrInviteModal'); openInviteModal()">
-                        <i class="bi bi-person-plus-fill me-2" style="font-size: 17px;"></i>
-                        <span>Позвать из друзей</span>
-                    </button>
+                    <div class="qr-modal-secondary-row">
+                        <button type="button"
+                            class="btn system-modal-btn-secondary py-2 rounded-4 fw-bold d-flex align-items-center justify-content-center"
+                            style="font-size: 13.5px; min-height: 44px;"
+                            id="btn-copy-invite" onclick="copyInviteLink()">
+                            <i class="bi bi-link-45deg me-1" id="btn-copy-icon" style="font-size: 18px;"></i>
+                            <span id="btn-copy-text">Копировать</span>
+                        </button>
+                        <button type="button"
+                            class="btn system-modal-btn-secondary py-2 rounded-4 fw-bold d-flex align-items-center justify-content-center"
+                            style="font-size: 13.5px; min-height: 44px;"
+                            onclick="closeModal('qrInviteModal'); openInviteModal()">
+                            <i class="bi bi-person-plus-fill me-1" style="font-size: 15px;"></i>
+                            <span>Друзьям</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

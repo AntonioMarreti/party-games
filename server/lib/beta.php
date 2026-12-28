@@ -137,8 +137,8 @@ function betaForward(?array $session, string $key): never
             betaCookie('room', betaSeal(['room'=>$room,'uid'=>$user,'expires'=>$session['expires']], $key), $session['expires']);
         }
     } elseif ($ws && in_array($action, ['create_room','join_room','leave_room','kick_player','add_bot',
-        'remove_bot','start_game','stop_game','finish_game_session','game_action','send_reaction',
-        'make_room_public','open_scheduled_game'], true) && ($result['status'] ?? 'ok') === 'ok') {
+        'remove_bot','toggle_room_ready','start_game','stop_game','finish_game_session','game_action','send_reaction',
+        'make_room_public','update_room_settings','open_scheduled_game'], true) && ($result['status'] ?? 'ok') === 'ok') {
         $seen = betaOpen($_COOKIE['__Host-moodon_room'] ?? '', $key);
         $rooms = ($seen['uid'] ?? 0) === $user && isset($seen['room']) ? [$seen['room']] : [];
         try {

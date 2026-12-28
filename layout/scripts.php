@@ -35,6 +35,7 @@ if (!defined('TG_CLIENT_ID')) {
 <script src="js/modules/game-summary-provider.js?v=<?php echo $v; ?>"></script>
 <script src="js/modules/game-manager.js?v=<?php echo $v; ?>"></script>
 <script src="js/modules/room-realtime.js?v=<?php echo $v; ?>"></script>
+<script src="js/modules/lobby-stage.js?v=<?php echo $v; ?>"></script>
 <script src="js/modules/room-manager.js?v=<?php echo $v; ?>"></script>
 <script src="js/modules/ai-manager.js?v=<?php echo $v; ?>"></script>
 <script src="js/modules/avatar-editor.js?v=<?php echo $v; ?>"></script>

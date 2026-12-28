@@ -577,6 +577,33 @@ function action_get_achievements($pdo, $user, $data) {
 
 // === INVITE SYSTEM ===
 
+require_once __DIR__ . '/../lib/room_invite_cards.php';
+
+function action_send_room_invite_card_to_me($pdo, $user, $data) {
+    $room = getRoom($user['id']);
+    if (!$room) {
+        sendError('Комната не найдена');
+    }
+    if (!isRoomWaitingState($room)) {
+        sendError('Карточку можно отправить только до старта игры');
+    }
+    if (empty($user['telegram_id'])) {
+        sendError('Привяжите Telegram, чтобы получить карточку от бота');
+    }
+
+    $senderName = !empty($user['custom_name']) ? $user['custom_name'] : ($user['first_name'] ?? '');
+    $res = sendLiveRoomInviteCard($pdo, (int) $room['id'], $user['telegram_id'], $senderName);
+    if (empty($res['ok'])) {
+        sendError('Не удалось отправить карточку в чат с ботом');
+    }
+
+    echo json_encode([
+        'status' => 'ok',
+        'message_id' => $res['message_id'] ?? null,
+        'is_rich' => !empty($res['is_rich']),
+    ]);
+}
+
 function action_invite_friends($pdo, $user, $data) {
     if (!isset($data['friends']) || !is_array($data['friends']) || empty($data['friends'])) {
         sendError('Не выбраны друзья для приглашения');
@@ -663,47 +690,12 @@ function action_invite_friends($pdo, $user, $data) {
         if (!empty($friend['telegram_id'])) {
             try {
                 $senderName = !empty($user['custom_name']) ? $user['custom_name'] : $user['first_name'];
-                $senderHtml = htmlspecialchars((string) $senderName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                $publicBotUsername = defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '' ? PUBLIC_BOT_USERNAME : 'moodonapp';
-                $roomUrl = "https://t.me/" . $publicBotUsername . "/app?startapp={$startAppParam}";
-                $urlHtml = htmlspecialchars($roomUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-                $richHtml = '<h3>🎮 Приглашение в игру</h3>'
-                    . "<p>{$senderHtml} зовёт тебя поиграть!</p>"
-                    . '<p>Заходи, пока место не заняли!</p>'
-                    . '<tg-button-row align="center">'
-                    . '<tg-button type="url" style="primary" url="' . $urlHtml . '">Зайти в комнату</tg-button>'
-                    . '</tg-button-row>';
+                $sendRes = sendLiveRoomInviteCard($pdo, $roomId, $friend['telegram_id'], $senderName, null, array_merge($room, ['status' => 'waiting']));
 
-                $method = 'sendRichMessage';
-                $result = TelegramLogger::sendRequest($method, [
-                    'chat_id' => $friend['telegram_id'],
-                    'rich_message' => ['html' => $richHtml],
-                ]);
-                $response = is_string($result) ? json_decode($result, true) : null;
-
-                // Only an explicit API rejection is safe to retry with the legacy format.
-                // A timeout or invalid response may hide a delivered message.
-                if (is_array($response) && ($response['ok'] ?? null) === false) {
-                    $message = "<tg-emoji emoji-id=\"6023852878597200124\">🎮</tg-emoji> <b>Приглашение в игру!</b>\n\n";
-                    $message .= "{$senderHtml} зовет тебя поиграть!\n";
-                    $message .= "Заходи, пока место не заняли!";
-                    $method = 'sendMessage';
-                    $result = TelegramLogger::sendRequest($method, [
-                        'chat_id' => $friend['telegram_id'],
-                        'text' => $message,
-                        'parse_mode' => 'HTML',
-                        'reply_markup' => ['inline_keyboard' => [[[
-                            'text' => 'Зайти в комнату',
-                            'url' => $roomUrl,
-                        ]]]],
-                    ]);
-                    $response = is_string($result) ? json_decode($result, true) : null;
-                }
-
-                if (!is_array($response) || ($response['ok'] ?? null) !== true) {
+                if (empty($sendRes['ok'])) {
                     // Do not log raw transport data: it can contain tokens or personal data.
-                    error_log('Room invite delivery: ' . $method . ' '
-                        . (is_array($response) && ($response['ok'] ?? null) === false ? 'rejected' : 'ambiguous'));
+                    error_log('Room invite delivery: ' . ($sendRes['method'] ?? 'unknown') . ' '
+                        . (!empty($sendRes['rejected']) ? 'rejected' : 'ambiguous'));
                     continue;
                 }
                 $sentCount++;

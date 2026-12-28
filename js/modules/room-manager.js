@@ -1352,42 +1352,262 @@ function getScheduledInputDateValue(value) {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+let _scheduledActivePresetKey = 'in_1h';
+let _scheduledCustomPlayersTouched = false;
+
+function formatLocalDateTimeInput(date) {
+    const pad = (part) => String(part).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function buildScheduledTimePresets(nowDate = new Date()) {
+    const now = new Date(nowDate.getTime());
+    const presets = [];
+
+    // 1. Через час (rounded up to 5 min)
+    const in1h = new Date(now.getTime() + 60 * 60 * 1000);
+    in1h.setMinutes(Math.ceil(in1h.getMinutes() / 5) * 5, 0, 0);
+    presets.push({ key: 'in_1h', label: 'Через час', date: in1h });
+
+    // 2. Smart evening preset: never in the past!
+    const minsNow = now.getHours() * 60 + now.getMinutes();
+    if (minsNow <= 19 * 60 + 45) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 20, 0, 0, 0);
+        presets.push({ key: 'evening', label: 'Сегодня 20:00', date: d });
+    } else if (minsNow <= 21 * 60 + 45) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 22, 0, 0, 0);
+        presets.push({ key: 'evening', label: 'Сегодня 22:00', date: d });
+    } else {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 19, 0, 0, 0);
+        presets.push({ key: 'evening', label: 'Завтра 19:00', date: d });
+    }
+
+    // 3. Завтра 20:00
+    const tomorrow20 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 20, 0, 0, 0);
+    presets.push({ key: 'tomorrow_20', label: 'Завтра 20:00', date: tomorrow20 });
+
+    // 4. Другое…
+    presets.push({ key: 'custom', label: 'Другое…', date: null });
+
+    return presets;
+}
+
+function formatScheduledSummaryLine(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const isTomorrow = d.getFullYear() === tmr.getFullYear() && d.getMonth() === tmr.getMonth() && d.getDate() === tmr.getDate();
+    const pad = (v) => String(v).padStart(2, '0');
+    const hhmm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (sameDay) return `Старт сегодня в ${hhmm}`;
+    if (isTomorrow) return `Старт завтра в ${hhmm}`;
+    const months = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+    return `Старт ${d.getDate()} ${months[d.getMonth()]} в ${hhmm}`;
+}
+
+function selectScheduledGameType(gameId, options = {}) {
+    const select = document.getElementById('scheduled-game-type');
+    if (select && !select.disabled) {
+        select.value = gameId;
+    }
+
+    const carousel = document.getElementById('scheduled-game-carousel');
+    if (carousel) {
+        carousel.querySelectorAll('.scheduled-game-pill').forEach(btn => {
+            const active = btn.dataset.gameId === gameId;
+            btn.classList.toggle('is-selected', active);
+            btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+    }
+
+    if (!options.keepPlayers && !_scheduledCustomPlayersTouched) {
+        const bounds = window.LobbyStage?.parseGameBounds
+            ? window.LobbyStage.parseGameBounds(gameId)
+            : { minPlayers: 2, maxPlayers: 8 };
+        const minInput = document.getElementById('scheduled-game-min-players');
+        const maxInput = document.getElementById('scheduled-game-max-players');
+        if (minInput && !minInput.disabled) minInput.value = bounds.minPlayers;
+        if (maxInput && !maxInput.disabled) maxInput.value = bounds.maxPlayers;
+    }
+}
+
+function selectScheduledTimePreset(presetKey, presetsOverride = null) {
+    const presets = Array.isArray(presetsOverride) ? presetsOverride : buildScheduledTimePresets();
+    const chosen = presets.find(p => p.key === presetKey) || presets[0];
+    _scheduledActivePresetKey = chosen.key;
+
+    const chipsWrap = document.getElementById('scheduled-time-chips');
+    if (chipsWrap) {
+        chipsWrap.querySelectorAll('.scheduled-time-chip').forEach(btn => {
+            const active = btn.dataset.presetKey === chosen.key;
+            btn.classList.toggle('is-selected', active);
+            btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+    }
+
+    const customWrap = document.getElementById('scheduled-game-custom-time-wrap');
+    const startsInput = document.getElementById('scheduled-game-starts');
+    const summaryEl = document.getElementById('scheduled-time-summary');
+
+    if (chosen.key === 'custom') {
+        if (customWrap) customWrap.hidden = false;
+        if (startsInput && !startsInput.value) {
+            startsInput.value = getDefaultScheduledStartValue();
+        }
+        if (summaryEl) {
+            summaryEl.textContent = '';
+            summaryEl.hidden = true;
+        }
+    } else {
+        if (customWrap) customWrap.hidden = true;
+        if (startsInput && chosen.date) {
+            startsInput.value = formatLocalDateTimeInput(chosen.date);
+        }
+        if (summaryEl) {
+            summaryEl.textContent = formatScheduledSummaryLine(startsInput?.value || '');
+            summaryEl.hidden = false;
+        }
+    }
+}
+
+function toggleScheduledGameExtra(forceOpen = null) {
+    const wrap = document.getElementById('scheduled-game-extra-wrap');
+    const toggleBtn = document.getElementById('scheduled-game-extra-toggle');
+    if (!wrap) return;
+    const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
+    wrap.hidden = !shouldOpen;
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('is-open', shouldOpen);
+        toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+}
+
+function renderScheduledGameCarousel(selectedId, disabled = false) {
+    const carousel = document.getElementById('scheduled-game-carousel');
+    if (!carousel || !Array.isArray(window.AVAILABLE_GAMES)) return;
+
+    carousel.classList.toggle('is-disabled', Boolean(disabled));
+    carousel.innerHTML = window.AVAILABLE_GAMES.map(game => {
+        const isSelected = game.id === selectedId;
+        const iconBg = game.bgColor || 'var(--app-accent-soft)';
+        const iconColor = game.color || 'var(--app-accent-ink, var(--app-accent))';
+        return `
+            <button type="button" class="btn-unstyled scheduled-game-pill ${isSelected ? 'is-selected' : ''}"
+                role="radio" aria-checked="${isSelected ? 'true' : 'false'}"
+                data-game-id="${roomSafeHtml(game.id)}"
+                ${disabled ? 'disabled' : ''}>
+                <span class="scheduled-game-pill-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
+                <span class="scheduled-game-pill-icon" style="--game-icon-bg: ${iconBg}; --game-icon-color: ${iconColor};">
+                    <i class="bi ${roomSafeHtml(game.icon || 'bi-controller')}" aria-hidden="true"></i>
+                </span>
+                <span class="scheduled-game-pill-name">${roomSafeHtml(game.name || game.id)}</span>
+            </button>
+        `;
+    }).join('');
+
+    if (!disabled) {
+        carousel.querySelectorAll('.scheduled-game-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectScheduledGameType(btn.dataset.gameId);
+                if (window.ThemeManager?.triggerHaptic) {
+                    window.ThemeManager.triggerHaptic('selection');
+                }
+            });
+        });
+    }
+}
+
+function renderScheduledTimeChips(activeKey = 'in_1h') {
+    const chipsWrap = document.getElementById('scheduled-time-chips');
+    if (!chipsWrap) return;
+    const presets = buildScheduledTimePresets();
+    chipsWrap.innerHTML = presets.map(p => `
+        <button type="button" class="btn-unstyled scheduled-time-chip ${p.key === activeKey ? 'is-selected' : ''}"
+            role="radio" aria-checked="${p.key === activeKey ? 'true' : 'false'}"
+            data-preset-key="${p.key}">
+            ${roomSafeHtml(p.label)}
+        </button>
+    `).join('');
+
+    chipsWrap.querySelectorAll('.scheduled-time-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectScheduledTimePreset(btn.dataset.presetKey, presets);
+            if (window.ThemeManager?.triggerHaptic) {
+                window.ThemeManager.triggerHaptic('selection');
+            }
+        });
+    });
+
+    selectScheduledTimePreset(activeKey, presets);
+}
+
 function resetScheduledGameModalMode() {
     const editIdInput = document.getElementById('scheduled-game-edit-id');
     const titleEl = document.getElementById('scheduled-game-modal-title');
     const submitBtn = document.getElementById('scheduled-game-submit');
     const select = document.getElementById('scheduled-game-type');
+    const titleInput = document.getElementById('scheduled-game-title');
+    const minInput = document.getElementById('scheduled-game-min-players');
+    const maxInput = document.getElementById('scheduled-game-max-players');
+    const descriptionInput = document.getElementById('scheduled-game-description');
     const editHint = document.getElementById('scheduled-game-edit-hint');
+    const extraSection = document.getElementById('scheduled-extra-section');
+
+    _scheduledCustomPlayersTouched = false;
     if (editIdInput) editIdInput.value = '';
-    if (titleEl) titleEl.innerText = 'Собери игру';
-    if (submitBtn) submitBtn.innerText = 'Собрать игру';
+    if (titleEl) titleEl.innerText = 'Запланировать игру';
+    if (submitBtn) submitBtn.innerText = 'Запланировать';
     if (select) select.disabled = false;
+    if (titleInput) titleInput.disabled = false;
+    if (minInput) minInput.disabled = false;
+    if (maxInput) maxInput.disabled = false;
+    if (descriptionInput) descriptionInput.disabled = false;
     if (editHint) editHint.hidden = true;
+    if (extraSection) extraSection.hidden = false;
+    toggleScheduledGameExtra(false);
 }
 
 function populateScheduledGameForm(defaultGameType = null) {
     resetScheduledGameModalMode();
 
+    const targetGameId = defaultGameType || window.selectedGameId || window.AVAILABLE_GAMES?.[0]?.id || 'bunker';
     const select = document.getElementById('scheduled-game-type');
     if (select && Array.isArray(window.AVAILABLE_GAMES)) {
         select.innerHTML = window.AVAILABLE_GAMES
             .map(game => `<option value="${roomSafeHtml(game.id)}">${roomSafeHtml(game.name || game.id)}</option>`)
             .join('');
-        select.value = defaultGameType || window.selectedGameId || window.AVAILABLE_GAMES[0]?.id || '';
+        select.value = targetGameId;
     }
 
+    renderScheduledGameCarousel(targetGameId, false);
+    selectScheduledGameType(targetGameId);
+    renderScheduledTimeChips('in_1h');
+
     const titleInput = document.getElementById('scheduled-game-title');
-    if (titleInput) titleInput.value = 'Открытая игра';
+    const descriptionInput = document.getElementById('scheduled-game-description');
+    if (titleInput) titleInput.value = '';
+    if (descriptionInput) descriptionInput.value = '';
 
     const startsInput = document.getElementById('scheduled-game-starts');
-    if (startsInput) startsInput.value = getDefaultScheduledStartValue();
+    if (startsInput && !startsInput.dataset.summaryBound) {
+        startsInput.dataset.summaryBound = '1';
+        startsInput.addEventListener('input', () => {
+            const summaryEl = document.getElementById('scheduled-time-summary');
+            if (summaryEl) summaryEl.textContent = formatScheduledSummaryLine(startsInput.value);
+        });
+    }
 
     const minInput = document.getElementById('scheduled-game-min-players');
     const maxInput = document.getElementById('scheduled-game-max-players');
-    const descriptionInput = document.getElementById('scheduled-game-description');
-    if (minInput) minInput.value = 2;
-    if (maxInput) maxInput.value = 8;
-    if (descriptionInput) descriptionInput.value = '';
+    [minInput, maxInput].forEach(el => {
+        if (el && !el.dataset.touchedBound) {
+            el.dataset.touchedBound = '1';
+            el.addEventListener('input', () => { _scheduledCustomPlayersTouched = true; });
+        }
+    });
 }
 
 function openScheduledGameModal(gameType = null) {
@@ -1432,11 +1652,16 @@ function rescheduleScheduledGame(id) {
         select.value = game.game_type || select.value;
         select.disabled = true;
     }
+    renderScheduledGameCarousel(game.game_type || select?.value || '', true);
     if (titleInput) {
         titleInput.value = game.title || '';
         titleInput.disabled = true;
     }
     if (startsInput) startsInput.value = getScheduledInputDateValue(game.starts_at) || getDefaultScheduledStartValue();
+    renderScheduledTimeChips('custom');
+    if (startsInput) startsInput.value = getScheduledInputDateValue(game.starts_at) || getDefaultScheduledStartValue();
+    const summaryEl = document.getElementById('scheduled-time-summary');
+    if (summaryEl && startsInput) summaryEl.textContent = formatScheduledSummaryLine(startsInput.value);
     if (minInput) {
         minInput.value = game.min_players || 2;
         minInput.disabled = true;
@@ -1449,6 +1674,8 @@ function rescheduleScheduledGame(id) {
         descriptionInput.value = game.description || '';
         descriptionInput.disabled = true;
     }
+    const extraSection = document.getElementById('scheduled-extra-section');
+    if (extraSection) extraSection.hidden = true;
 
     const modalEl = document.getElementById('scheduledGameModal');
     if (modalEl && window.bootstrap?.Modal) {
@@ -1492,7 +1719,11 @@ async function createScheduledGame() {
 
     const editId = document.getElementById('scheduled-game-edit-id')?.value || '';
     const gameType = document.getElementById('scheduled-game-type')?.value || window.selectedGameId || '';
-    const title = document.getElementById('scheduled-game-title')?.value || '';
+    const rawTitle = String(document.getElementById('scheduled-game-title')?.value || '').trim();
+    const selectedGameObj = Array.isArray(window.AVAILABLE_GAMES)
+        ? window.AVAILABLE_GAMES.find(g => g && g.id === gameType)
+        : null;
+    const title = rawTitle || selectedGameObj?.name || 'Открытая игра';
     const startsAtRaw = document.getElementById('scheduled-game-starts')?.value || '';
     let startsAt = startsAtRaw;
     if (startsAtRaw) {
@@ -1882,6 +2113,123 @@ function stopPolling() {
 
 // === RENDERING ===
 
+let isToggleReadyPending = false;
+let isAddBotsAndStartPending = false;
+
+async function toggleRoomReady() {
+    if (isToggleReadyPending || window.isHost) return;
+    if (typeof window.apiRequest !== 'function') return;
+
+    const btn = document.getElementById('btn-guest-ready');
+    const myId = Number(window.globalUser?.id || 0);
+    const players = Array.isArray(window.currentGamePlayers) ? window.currentGamePlayers : [];
+    const me = players.find(p => Number(p.id) === myId);
+    const prevReady = Number(me?.is_ready || 0) === 1;
+    const nextReady = !prevReady;
+
+    isToggleReadyPending = true;
+    if (me) me.is_ready = nextReady ? 1 : 0;
+    updateGuestReadyButtonUI(nextReady);
+    if (window.LobbyStage && _lastLobbyState) {
+        window.LobbyStage.update({
+            players,
+            isHost: false,
+            gameId: window.selectedGameId || _lastLobbyState.room?.game_type || 'lobby',
+            myUserId: myId,
+            isTester: Boolean(window.globalUser?.is_tester)
+        });
+    }
+    if (window.ThemeManager?.triggerHaptic) {
+        window.ThemeManager.triggerHaptic('impact', 'light');
+    }
+
+    try {
+        const res = await window.apiRequest({
+            action: 'toggle_room_ready',
+            is_ready: nextReady ? '1' : '0'
+        });
+        if (res && res.status === 'ok') {
+            const serverReady = Number(res.is_ready) === 1;
+            if (me) me.is_ready = serverReady ? 1 : 0;
+            updateGuestReadyButtonUI(serverReady);
+            if (typeof window.checkState === 'function') {
+                window.checkState({ force: true });
+            }
+        } else {
+            if (me) me.is_ready = prevReady ? 1 : 0;
+            updateGuestReadyButtonUI(prevReady);
+            if (window.showToast && res?.message) {
+                window.showToast(res.message, 'warning');
+            }
+        }
+    } catch (e) {
+        if (me) me.is_ready = prevReady ? 1 : 0;
+        updateGuestReadyButtonUI(prevReady);
+    } finally {
+        isToggleReadyPending = false;
+        if (btn) btn.disabled = false;
+    }
+}
+
+function updateGuestReadyButtonUI(isReady) {
+    const btn = document.getElementById('btn-guest-ready');
+    if (!btn) return;
+    if (isReady) {
+        btn.classList.add('is-ready');
+        btn.textContent = 'Вы готовы ✓ · ждём старт';
+        btn.setAttribute('aria-pressed', 'true');
+    } else {
+        btn.classList.remove('is-ready');
+        btn.textContent = 'Я готов';
+        btn.setAttribute('aria-pressed', 'false');
+    }
+}
+
+async function addBotsAndStart(neededCount, gameId) {
+    if (isAddBotsAndStartPending || !window.isHost) return;
+    if (typeof window.apiRequest !== 'function') return;
+
+    const needed = Math.max(1, Math.min(8, Number(neededCount || 1)));
+    const startBtn = document.getElementById('btn-start-game');
+    const prevText = startBtn ? startBtn.textContent : '';
+    isAddBotsAndStartPending = true;
+    if (startBtn) {
+        startBtn.disabled = true;
+        startBtn.textContent = needed === 1 ? 'Добавляем бота...' : 'Добавляем ботов...';
+    }
+
+    try {
+        for (let i = 0; i < needed; i++) {
+            const addRes = await window.apiRequest({
+                action: 'add_bot',
+                difficulty: 'medium'
+            });
+            if (!addRes || addRes.status !== 'ok') {
+                if (window.showToast) {
+                    window.showToast(addRes?.message || 'Не удалось добавить бота', 'warning');
+                }
+                return;
+            }
+        }
+        if (typeof window.startGame === 'function') {
+            await window.startGame(gameId || window.selectedGameId);
+        }
+    } finally {
+        isAddBotsAndStartPending = false;
+        if (startBtn) {
+            startBtn.disabled = false;
+            if (prevText) startBtn.textContent = prevText;
+        }
+    }
+}
+
+function formatMissingPlayersLabel(needed) {
+    const n = Math.max(1, Number(needed || 1));
+    if (n === 1) return 'Нужен ещё 1 игрок';
+    if (n >= 2 && n <= 4) return `Нужно ещё ${n} игрока`;
+    return `Нужно ещё ${n} игроков`;
+}
+
 function renderLobby(res) {
     if (typeof window.document === 'undefined') return;
     document.body.classList.remove('wordclash-active'); // Cleanup WordClash state
@@ -1889,24 +2237,41 @@ function renderLobby(res) {
         window.cleanupBlokusLifecycle();
     }
 
+    _lastLobbyState = res;
     const codeDisplay = document.getElementById('room-code-display');
     if (codeDisplay) codeDisplay.innerText = res.room.room_code;
 
     window.currentRoomState = res.room;
     window.currentRoomInviteToken = res.room.invite_token || window.currentRoomInviteToken || '';
     window.currentRoomStatus = res.room.status || 'waiting';
-    updateRoomHeaderUI(res.room, res.is_host == 1);
-
-    renderPlayerList(res.players, 'players-list');
-
-    const hostControls = document.getElementById('host-controls');
-    const guestMsg = document.getElementById('guest-waiting-msg');
-    const guestBanner = document.getElementById('guest-waiting-banner');
-
-    const gameNameDisplay = document.getElementById('selected-game-name');
-    const selectedGameId = window.selectedGameId;
+    const isHost = res.is_host == 1;
+    const players = Array.isArray(res.players) ? res.players : [];
+    const myUserId = Number(res.user?.id || window.globalUser?.id || 0);
+    const selectedGameId = window.selectedGameId || res.room?.game_type || 'lobby';
     const currentGame = window.AVAILABLE_GAMES ? window.AVAILABLE_GAMES.find(g => g.id === selectedGameId) : null;
 
+    updateRoomHeaderUI(res.room, isHost);
+
+    // Mount / update modular LobbyStage
+    const stageRoot = document.getElementById('lobby-stage-root');
+    if (stageRoot && window.LobbyStage) {
+        window.LobbyStage.update({
+            players,
+            isHost,
+            gameId: selectedGameId,
+            myUserId,
+            isTester: Boolean(res.user?.is_tester || window.globalUser?.is_tester),
+            room: res.room
+        });
+    } else {
+        renderPlayerList(players, 'players-list');
+    }
+
+    const hostControls = document.getElementById('host-controls');
+    const guestReadyControls = document.getElementById('guest-ready-controls');
+    const hostReadinessHint = document.getElementById('host-readiness-hint');
+
+    const gameNameDisplay = document.getElementById('selected-game-name');
     if (gameNameDisplay) gameNameDisplay.innerText = currentGame ? currentGame.name : 'Выбрать игру';
 
     // Update Icon
@@ -1943,7 +2308,11 @@ function renderLobby(res) {
     const gameAction = document.getElementById('game-setting-action');
     const gameCaption = document.getElementById('game-setting-caption');
 
-    if (res.is_host == 1) {
+    const bounds = window.LobbyStage?.parseGameBounds
+        ? window.LobbyStage.parseGameBounds(selectedGameId)
+        : { minPlayers: 2, maxPlayers: 8, botLimit: 0, supportsBots: false };
+
+    if (isHost) {
         if (gameCard) {
             gameCard.setAttribute('data-bs-toggle', 'modal');
             gameCard.setAttribute('data-bs-target', '#gameSelectorModal');
@@ -1953,18 +2322,48 @@ function renderLobby(res) {
         if (gameCaption) gameCaption.innerText = 'Выбранная игра';
 
         if (hostControls) hostControls.style.display = 'block';
-        if (guestMsg) guestMsg.style.display = 'none';
-        if (guestBanner) guestBanner.style.display = 'none';
+        if (guestReadyControls) guestReadyControls.style.display = 'none';
 
         if (window.AVAILABLE_GAMES) {
             renderGameSelectorUI(res);
         }
 
         const startBtn = document.getElementById('btn-start-game');
-        if (startBtn && typeof window.startGame === 'function') {
-            startBtn.onclick = () => window.startGame(window.selectedGameId);
+        const needed = Math.max(0, bounds.minPlayers - players.length);
+        const humanGuests = players.filter(p => Number(p.is_host) !== 1 && Number(p.is_bot) !== 1);
+        const readyGuests = humanGuests.filter(p => Number(p.is_ready) === 1);
+
+        if (hostReadinessHint) {
+            if (needed === 0 && humanGuests.length > 0) {
+                hostReadinessHint.textContent = readyGuests.length === humanGuests.length
+                    ? 'Все гости готовы'
+                    : `Гости готовы: ${readyGuests.length} из ${humanGuests.length}`;
+                hostReadinessHint.hidden = false;
+            } else {
+                hostReadinessHint.hidden = true;
+                hostReadinessHint.textContent = '';
+            }
         }
 
+        if (startBtn) {
+            startBtn.classList.remove('is-waiting-players', 'is-bot-assist');
+            if (needed === 0) {
+                startBtn.textContent = 'Начать игру';
+                startBtn.onclick = () => {
+                    if (typeof window.startGame === 'function') window.startGame(window.selectedGameId);
+                };
+            } else if (bounds.supportsBots && (players.length + needed) <= bounds.botLimit) {
+                startBtn.classList.add('is-bot-assist');
+                startBtn.textContent = needed === 1
+                    ? 'Добавить бота и начать'
+                    : `Добавить ботов (${needed}) и начать`;
+                startBtn.onclick = () => addBotsAndStart(needed, selectedGameId);
+            } else {
+                startBtn.classList.add('is-waiting-players');
+                startBtn.textContent = formatMissingPlayersLabel(needed);
+                startBtn.onclick = () => openQrModal();
+            }
+        }
     } else {
         if (gameCard) {
             gameCard.removeAttribute('data-bs-toggle');
@@ -1974,19 +2373,11 @@ function renderLobby(res) {
         if (gameAction) gameAction.style.display = 'none';
         if (gameCaption) gameCaption.innerText = 'Выбрано ведущим';
 
-        const bannerTitle = document.getElementById('guest-waiting-banner-title');
-        const bannerText = document.getElementById('guest-waiting-banner-text');
-        const hasChosenGame = Boolean(currentGame && res.room?.game_type && res.room.game_type !== 'lobby');
-        if (bannerTitle) bannerTitle.textContent = 'Вы в комнате';
-        if (bannerText) {
-            bannerText.textContent = hasChosenGame
-                ? 'Игра выбрана — ждём старт от ведущего.'
-                : 'Ведущий выбирает игру — партия скоро начнётся.';
-        }
-
         if (hostControls) hostControls.style.display = 'none';
-        if (guestMsg) guestMsg.style.display = 'none';
-        if (guestBanner) guestBanner.style.display = 'flex';
+        if (guestReadyControls) guestReadyControls.style.display = 'block';
+
+        const me = players.find(p => Number(p.id) === myUserId);
+        updateGuestReadyButtonUI(Number(me?.is_ready || 0) === 1);
     }
 }
 
@@ -2388,13 +2779,46 @@ async function sendToTelegram() {
     }
 
     const inviteLink = getRoomInviteLink(roomCode, window.currentRoomInviteToken);
-    const text = 'Присоединяйся к игре в Mood On!';
+    const room = window.currentRoomState || {};
+    const gameType = (room.game_type && room.game_type !== 'lobby') ? room.game_type : (window.selectedGameId || '');
+    const gameName = getHomeCtaGameLabel(gameType);
+    const customTitle = String(room.custom_title || '').trim();
+    const playersCount = Array.isArray(window.currentGamePlayers) ? window.currentGamePlayers.length : 1;
+    const titlePart = gameName
+        ? (customTitle ? `${gameName} («${customTitle}»)` : gameName)
+        : (customTitle ? `комнату «${customTitle}»` : 'игру в Mood On');
+    const text = `Зову в ${titlePart} — за столом уже ${formatPlayersCountRussian(playersCount)}. Заходи!`;
     const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(text)}`;
 
     if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.openTelegramLink) {
         window.Telegram.WebApp.openTelegramLink(url);
     } else {
         window.open(url, '_blank');
+    }
+}
+
+async function sendRoomInviteCardToMe() {
+    if (typeof window.apiRequest !== 'function') return;
+    const btn = document.getElementById('btn-send-invite-card-to-me');
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span><span>Отправляем...</span>';
+    }
+    try {
+        const res = await window.apiRequest({ action: 'send_room_invite_card_to_me' });
+        if (res && res.status === 'ok') {
+            if (window.showToast) {
+                window.showToast('Карточка отправлена в чат с ботом — её можно переслать друзьям', 'success');
+            }
+        } else if (window.showAlert) {
+            window.showAlert('Не удалось отправить', res?.message || 'Попробуйте ещё раз', 'warning');
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+        }
     }
 }
 
@@ -2631,6 +3055,8 @@ window.RoomManager = {
     openScheduledGameModal,
     rescheduleScheduledGame,
     createScheduledGame,
+    toggleScheduledGameExtra,
+    buildScheduledTimePresets,
     subscribeScheduledGame,
     unsubscribeScheduledGame,
     openScheduledGame,
@@ -2641,6 +3067,8 @@ window.RoomManager = {
     stopPolling,
     renderLobby,
     renderPlayerList,
+    toggleRoomReady,
+    addBotsAndStart,
     getIsLeavingProcess: () => isLeavingProcess,
 
     // NEW
@@ -2661,7 +3089,8 @@ window.RoomManager = {
 
     kickPlayer,
     backToLobby,
-    sendToTelegram
+    sendToTelegram,
+    sendRoomInviteCardToMe
 };
 
 // Global aliases for backward compatibility
@@ -2676,6 +3105,11 @@ window.renderHomePrimaryCta = renderHomePrimaryCta;
 window.handleHomePrimaryCtaClick = handleHomePrimaryCtaClick;
 window.dismissHomeActiveInvite = dismissHomeActiveInvite;
 window.extractRoomInviteFromText = extractRoomInviteFromText;
+window.sendRoomInviteCardToMe = sendRoomInviteCardToMe;
+window.toggleScheduledGameExtra = toggleScheduledGameExtra;
+window.buildScheduledTimePresets = buildScheduledTimePresets;
+window.toggleRoomReady = toggleRoomReady;
+window.addBotsAndStart = addBotsAndStart;
 window.closeCreateRoomModal = closeCreateRoomModal;
 window.joinRoom = joinRoom;
 window.leaveRoom = leaveRoom;

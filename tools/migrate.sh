@@ -59,6 +59,7 @@ case "$MIGRATION_ID" in
     "017") MIGRATION_FILE="server/migrations/017_add_qr_auth_sessions.php" ;;
     "018") MIGRATION_FILE="server/migrations/018_add_scheduled_game_manual_reminders.php" ;;
     "019") MIGRATION_FILE="server/migrations/019_fix_users_auth_schema.php" ;;
+    "020") MIGRATION_FILE="server/migrations/020_phase2_lobby_and_invite_cards.php" ;;
     *)
         echo "Error: Migration ID '$MIGRATION_ID' is not in the allowlist."
         exit 1

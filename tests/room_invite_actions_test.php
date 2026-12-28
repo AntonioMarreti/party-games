@@ -66,6 +66,9 @@ class InviteTestPdo {
         if (str_contains($sql, 'FROM users u') && str_contains($sql, 'JOIN friendships f') && str_contains($sql, "f.status = 'accepted'")) {
             return new InviteTestStmt($this->friends);
         }
+        if (str_contains($sql, 'FROM public_rooms') || str_contains($sql, 'FROM room_players rp') || str_contains($sql, 'room_invite_messages')) {
+            return new InviteTestStmt([]);
+        }
         throw new LogicException('Unexpected test SQL: ' . $sql);
     }
 }
@@ -92,22 +95,22 @@ try {
     $call = TelegramLogger::$calls[0];
     inviteCheck($call['method'] === 'sendRichMessage', 'Rich method first');
     $html = $call['params']['rich_message']['html'];
-    inviteCheck(str_contains($html, '<h3>🎮 Приглашение в игру</h3>'), 'Existing invite heading');
-    inviteCheck(str_contains($html, '<p>Анна зовёт тебя поиграть!</p>'), 'Inviter name in rich body');
-    inviteCheck(str_contains($html, '<p>Заходи, пока место не заняли!</p>'), 'Existing invite meaning');
+    inviteCheck(str_contains($html, '<h3>🎮 Бункер</h3>'), 'Live card heading shows game title');
+    inviteCheck(str_contains($html, '<p>Анна зовёт за стол</p>'), 'Inviter name in rich body');
+    inviteCheck(str_contains($html, 'за столом'), 'Live card seats summary present');
     $expectedToken = buildRoomInviteToken(['id' => 1, 'room_code' => 'TEST42', 'password' => null]);
     inviteCheck(preg_match('/^inv_TEST42_[a-f0-9]{16}$/', $expectedToken) === 1, 'Invite token matches inv_<ROOMCODE>_<sig16>');
     $roomUrl = 'https://t.me/' . PUBLIC_BOT_USERNAME . '/app?startapp=' . $expectedToken;
     inviteCheck(str_contains($roomUrl, 'moodonapp') && !str_contains($roomUrl, 'party_games_test_bot'), 'Invite URL uses PUBLIC_BOT_USERNAME (moodonapp) rather than BOT_USERNAME');
-    inviteCheck(str_contains($html, '<tg-button-row align="center"><tg-button type="url" style="primary" url="' . $roomUrl . '">Зайти в комнату</tg-button></tg-button-row>'), 'Separate centered primary URL CTA');
+    inviteCheck(str_contains($html, '<tg-button-row align="center"><tg-button type="url" style="primary" url="' . $roomUrl . '">Войти в комнату</tg-button></tg-button-row>'), 'Separate centered primary URL CTA');
 
     $result = inviteRun([$rejected, $ok]);
     inviteCheck($result['sent_count'] === 1, 'Successful fallback counts once');
     inviteCheck(array_column(TelegramLogger::$calls, 'method') === ['sendRichMessage', 'sendMessage'], 'Explicit rejection invokes legacy fallback');
     $fallback = TelegramLogger::$calls[1]['params'];
-    inviteCheck($fallback['text'] === "<tg-emoji emoji-id=\"6023852878597200124\">🎮</tg-emoji> <b>Приглашение в игру!</b>\n\nАнна зовет тебя поиграть!\nЗаходи, пока место не заняли!", 'Fallback preserves existing text');
+    inviteCheck(str_contains($fallback['text'], '<tg-emoji emoji-id="6023852878597200124">🎮</tg-emoji> <b>Бункер</b>') && str_contains($fallback['text'], 'Анна зовёт за стол'), 'Fallback preserves live card text with tg-emoji');
     inviteCheck($fallback['parse_mode'] === 'HTML', 'Fallback HTML mode');
-    inviteCheck($fallback['reply_markup']['inline_keyboard'][0][0] === ['text' => 'Зайти в комнату', 'url' => $roomUrl], 'Fallback same deep link and CTA');
+    inviteCheck($fallback['reply_markup']['inline_keyboard'][0][0] === ['text' => 'Войти в комнату', 'url' => $roomUrl], 'Fallback same deep link and CTA');
 
     $result = inviteRun([$rejected, $rejected, $ok], 2);
     inviteCheck($result['sent_count'] === 1, 'Failed rich and fallback do not count; next recipient succeeds');

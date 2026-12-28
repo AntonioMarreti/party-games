@@ -17,7 +17,7 @@ function moodWatchMutation($pdo, $action, $user): void
     $key = moodRealtimeKey();
     if (!$key || !$user || !in_array($action, [
         'create_room','join_room','leave_room','kick_player','add_bot','remove_bot',
-        'start_game','stop_game','finish_game_session','game_action','send_reaction',
+        'toggle_room_ready','start_game','stop_game','finish_game_session','game_action','send_reaction',
         'make_room_public','update_room_settings','open_scheduled_game'
     ], true)) return;
 

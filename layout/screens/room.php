@@ -63,43 +63,21 @@
             </button>
         </div>
 
-        <!-- Игроки -->
-        <div class="room-players-section">
-            <div class="room-players-header">
-                <div class="room-players-title-wrap">
-                    <h6 class="room-players-title">Игроки</h6>
-                    <span class="room-players-chip"><span id="players-count">0</span><span id="players-max-count"></span></span>
-                </div>
-                <button type="button" class="btn-unstyled room-invite-link" onclick="openInviteModal()">
-                    <i class="bi bi-person-plus me-1"></i>Позвать
-                </button>
-            </div>
-            <div class="players-grid" id="players-list"></div>
-        </div>
-
-        <!-- Дружелюбная карточка ожидания для гостя в центральной зоне -->
-        <div id="guest-waiting-banner" class="guest-waiting-banner" style="display: none;" role="status" aria-live="polite">
-            <div class="guest-waiting-banner-icon" aria-hidden="true">
-                <span class="guest-waiting-pulse"></span>
-                <i class="bi bi-hourglass-split"></i>
-            </div>
-            <div class="guest-waiting-banner-body">
-                <div class="guest-waiting-banner-title" id="guest-waiting-banner-title">Вы в комнате</div>
-                <div class="guest-waiting-banner-text" id="guest-waiting-banner-text">Ждём старт от ведущего.</div>
-            </div>
-        </div>
+        <!-- За столом (модульный контейнер LobbyStage) -->
+        <div id="lobby-stage-root" class="lobby-stage" data-lobby-stage="table"></div>
 
         <!-- Фиксированная нижняя панель действий -->
         <div class="room-bottom-bar">
             <!-- Старт игры (только Хост) -->
             <div id="host-controls" style="display:none; width: 100%;">
-                <button class="btn-start-floating" id="btn-start-game">Начать игру</button>
+                <div class="room-bottom-readiness-hint" id="host-readiness-hint" hidden></div>
+                <button type="button" class="btn-start-floating" id="btn-start-game">Начать игру</button>
             </div>
 
-            <!-- Ожидание хоста (только Гость) -->
-            <div id="guest-waiting-msg" class="guest-waiting-card" style="display: none; width: 100%;">
-                <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
-                <span class="guest-waiting-text">Ожидаем старт от ведущего...</span>
+            <!-- Готовность (только Гость) -->
+            <div id="guest-ready-controls" style="display: none; width: 100%;">
+                <button type="button" class="btn-start-floating btn-lobby-ready" id="btn-guest-ready"
+                    onclick="toggleRoomReady()">Я готов</button>
             </div>
         </div>
 

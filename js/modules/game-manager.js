@@ -206,6 +206,12 @@ const GameManager = {
             const emoji = payload.emoji || '👍';
             const count = payload.count || 1;
 
+            // If currently in waiting room lobby, show bubble directly over player's seat card
+            if (window.currentRoomStatus === 'waiting' && window.LobbyStage?.showPlayerReaction) {
+                window.LobbyStage.showPlayerReaction(ev.user_id, emoji);
+                return;
+            }
+
             // ... (rest of emoji logic) ...
 
             // Find player info for attribution

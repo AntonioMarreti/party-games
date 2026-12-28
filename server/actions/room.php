@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../lib/gamification.php';
+require_once __DIR__ . '/../lib/room_invite_cards.php';
 
 // TODO(scheduled-games): keep this file focused on live rooms only.
 // Scheduled open games live in actions/scheduled_games.php and must not affect
@@ -199,6 +200,7 @@ function action_join_room($pdo, $user, $data)
             'players_total' => $updatedCounts['total_players'],
             'humans_total' => $updatedCounts['human_players'],
         ], $result['lifecycle_message']);
+        syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
         echo json_encode([
             'status' => 'ok',
             'room_code' => $code,
@@ -250,8 +252,15 @@ function action_leave_room($pdo, $user, $data)
             return;
         }
 
+        $prevRoomStmt = $pdo->prepare("SELECT room_id FROM room_players WHERE user_id = ? ORDER BY id DESC LIMIT 1");
+        $prevRoomStmt->execute([$user['id']]);
+        $prevRoomId = (int) ($prevRoomStmt->fetchColumn() ?: 0);
+
         clearUserRooms($pdo, $user['id']);
         $pdo->commit();
+        if ($prevRoomId > 0) {
+            syncRoomInviteCardsDeferred($pdo, $prevRoomId);
+        }
         echo json_encode(['status' => 'ok']);
     } catch (Exception $e) {
         if ($pdo->inTransaction()) {
@@ -325,6 +334,7 @@ function action_kick_player($pdo, $user, $data)
 
         clearUserRooms($pdo, $targetId, (int) $room['id']);
         $pdo->commit();
+        syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
 
         logRoomLifecycle('member_kicked', [
             'room_id' => (int) $room['id'],
@@ -418,6 +428,7 @@ function action_add_bot($pdo, $user, $data)
         ], 'Bot added to room');
 
         $pdo->commit();
+        syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
         echo json_encode(['status' => 'ok', 'user_id' => $botUserId]);
     } catch (Exception $e) {
         if ($pdo->inTransaction()) {
@@ -474,6 +485,7 @@ function action_remove_bot($pdo, $user, $data)
         ], 'Bot removed from room');
 
         $pdo->commit();
+        syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
         echo json_encode(['status' => 'ok']);
     } catch (Exception $e) {
         if ($pdo->inTransaction()) {
@@ -481,6 +493,95 @@ function action_remove_bot($pdo, $user, $data)
         }
         TelegramLogger::log("Remove Bot Error", ['error' => $e->getMessage()]);
         sendError('Could not remove bot');
+    }
+}
+
+function roomPlayersHasIsReadyColumn($pdo): bool
+{
+    static $cache = [];
+    $key = is_object($pdo) ? spl_object_id($pdo) : 0;
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+
+    try {
+        $stmt = $pdo->query("SHOW COLUMNS FROM room_players LIKE 'is_ready'");
+        $cache[$key] = (bool) ($stmt ? $stmt->fetch() : false);
+    } catch (Throwable $e) {
+        $cache[$key] = false;
+    }
+
+    return $cache[$key];
+}
+
+function action_toggle_room_ready($pdo, $user, $data)
+{
+    try {
+        $pdo->beginTransaction();
+
+        $room = lockRoomForRosterMutation($pdo, $user['id']);
+        if (!$room) {
+            $pdo->rollBack();
+            sendError('No room');
+        }
+        if (!isRoomWaitingState($room)) {
+            $pdo->rollBack();
+            sendError('Готовность доступна только до старта игры');
+        }
+
+        $roomId = (int) $room['id'];
+        if ((int) ($room['is_host'] ?? 0) === 1) {
+            $pdo->commit();
+            echo json_encode([
+                'status' => 'ok',
+                'room_id' => $roomId,
+                'is_ready' => 1,
+            ]);
+            return;
+        }
+
+        $hasCol = roomPlayersHasIsReadyColumn($pdo);
+        $hasExplicit = array_key_exists('is_ready', $data) && $data['is_ready'] !== '' && $data['is_ready'] !== null;
+        $explicitVal = null;
+        if ($hasExplicit) {
+            $raw = $data['is_ready'];
+            $explicitVal = is_bool($raw)
+                ? ($raw ? 1 : 0)
+                : (in_array(strtolower(trim((string) $raw)), ['1', 'true', 'yes', 'on'], true) ? 1 : 0);
+        }
+
+        if (!$hasCol) {
+            $pdo->commit();
+            echo json_encode([
+                'status' => 'ok',
+                'room_id' => $roomId,
+                'is_ready' => $explicitVal ?? 1,
+                'fallback' => true,
+            ]);
+            return;
+        }
+
+        $curStmt = $pdo->prepare("SELECT is_ready FROM room_players WHERE room_id = ? AND user_id = ? LIMIT 1");
+        $curStmt->execute([$roomId, $user['id']]);
+        $currentReady = (int) ($curStmt->fetchColumn() ?: 0);
+        $nextReady = $explicitVal !== null ? $explicitVal : ($currentReady ? 0 : 1);
+
+        $pdo->prepare("UPDATE room_players SET is_ready = ? WHERE room_id = ? AND user_id = ?")
+            ->execute([$nextReady, $roomId, $user['id']]);
+
+        $pdo->commit();
+
+        echo json_encode([
+            'status' => 'ok',
+            'room_id' => $roomId,
+            'is_ready' => $nextReady,
+        ]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        TelegramLogger::log("Toggle Room Ready Error", ['error' => $e->getMessage(), 'user_id' => $user['id']]);
+        sendError('Не удалось обновить готовность');
     }
 }
 
@@ -559,13 +660,20 @@ function action_get_state($pdo, $user, $data)
     // Note: We might want to do this less frequently or async, but SQL is fast enough for now
     $pdo->prepare("UPDATE room_players SET last_active = NOW() WHERE room_id = ? AND user_id = ? AND last_active < (NOW() - INTERVAL 60 SECOND)")->execute([$room['id'], $user['id']]);
 
-    $stmt = $pdo->prepare("SELECT u.id, u.first_name, u.photo_url, u.custom_name, u.custom_avatar, u.is_tester, u.hide_profile_badge, rp.is_host, rp.score, rp.is_bot, rp.bot_difficulty
+    $hasReadyCol = roomPlayersHasIsReadyColumn($pdo);
+    $readySelect = $hasReadyCol ? ', rp.is_ready' : '';
+    $stmt = $pdo->prepare("SELECT u.id, u.first_name, u.photo_url, u.custom_name, u.custom_avatar, u.is_tester, u.hide_profile_badge, rp.is_host, rp.score, rp.is_bot, rp.bot_difficulty{$readySelect}
                     FROM room_players rp 
                     JOIN users u ON u.id = rp.user_id 
                     WHERE rp.room_id = ?
                     ORDER BY rp.id ASC");
     $stmt->execute([$room['id']]);
     $players = normalize_user_public_list($stmt->fetchAll());
+    foreach ($players as &$pl) {
+        $isHostOrBot = ((int) ($pl['is_host'] ?? 0) === 1) || ((int) ($pl['is_bot'] ?? 0) === 1);
+        $pl['is_ready'] = $isHostOrBot ? 1 : (int) ($pl['is_ready'] ?? 0);
+    }
+    unset($pl);
 
     // Optimized Polling: Insert Notifications
     // We fetch unread notifications here to avoid separate polling request in game
@@ -848,6 +956,11 @@ function action_update_room_settings($pdo, $user, $data)
                 ->execute([$updatedGameType, $roomId]);
         }
 
+        if ($gameTypeChanged && roomPlayersHasIsReadyColumn($pdo)) {
+            $pdo->prepare("UPDATE room_players SET is_ready = 0 WHERE room_id = ? AND is_host = 0 AND is_bot = 0")
+                ->execute([$roomId]);
+        }
+
         // Load existing public_rooms metadata if present
         $existingPr = null;
         try {
@@ -924,6 +1037,7 @@ function action_update_room_settings($pdo, $user, $data)
             'has_custom_title' => $customTitle !== '' ? 1 : 0,
             'game_type' => $updatedGameType,
         ], 'Room settings updated');
+        syncRoomInviteCardsDeferred($pdo, $roomId);
 
         echo json_encode([
             'status' => 'ok',
