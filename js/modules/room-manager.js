@@ -129,27 +129,110 @@ function minimizeRoomToHome() {
     }
 }
 
+function resetPasswordInputVisibility(inputId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.type = 'password';
+    const btn = input.parentElement?.querySelector?.('.lobby-modal-pass-eye');
+    if (btn) {
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', 'Показать пароль');
+        const icon = btn.querySelector('i');
+        if (icon) {
+            icon.classList.remove('bi-eye-slash');
+            icon.classList.add('bi-eye');
+        }
+    }
+}
+
+function togglePasswordInputVisibility(inputId, btnEl = null) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    const btn = btnEl || input.parentElement?.querySelector?.('.lobby-modal-pass-eye');
+    if (btn) {
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        btn.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
+        const icon = btn.querySelector('i');
+        if (icon) {
+            icon.classList.toggle('bi-eye', !show);
+            icon.classList.toggle('bi-eye-slash', show);
+        }
+    }
+    input.focus();
+}
+
+function clearRoomSettingsPasswordError() {
+    const passInput = document.getElementById('room-settings-pass');
+    const errEl = document.getElementById('room-settings-pass-error');
+    const formErrEl = document.getElementById('room-settings-form-error');
+    if (passInput) {
+        passInput.classList.remove('is-invalid');
+        passInput.removeAttribute('aria-invalid');
+    }
+    if (errEl) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+    }
+    if (formErrEl) {
+        formErrEl.textContent = '';
+        formErrEl.hidden = true;
+    }
+}
+
+function showRoomSettingsPasswordError(message) {
+    const passInput = document.getElementById('room-settings-pass');
+    const errEl = document.getElementById('room-settings-pass-error');
+    if (passInput) {
+        passInput.classList.add('is-invalid');
+        passInput.setAttribute('aria-invalid', 'true');
+    }
+    if (errEl) {
+        errEl.textContent = message;
+        errEl.hidden = false;
+    }
+}
+
+function showRoomSettingsFormError(message) {
+    const formErrEl = document.getElementById('room-settings-form-error');
+    if (formErrEl) {
+        formErrEl.textContent = message;
+        formErrEl.hidden = false;
+    } else if (window.showAlert) {
+        window.showAlert('Ошибка', message, 'error');
+    }
+}
+
 function toggleRoomSettingsPassword(forceOpen = null) {
     const wrap = document.getElementById('room-settings-pass-wrap');
     const toggleEl = document.getElementById('room-settings-pass-toggle');
     const passInput = document.getElementById('room-settings-pass');
     const hintEl = document.getElementById('room-settings-pass-hint');
+    const toggleRow = toggleEl?.closest?.('.create-room-public-row');
     if (!wrap) return;
 
     const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
     wrap.hidden = !shouldOpen;
+    if (toggleRow) {
+        toggleRow.classList.toggle('is-pass-expanded', shouldOpen);
+    }
     if (toggleEl) {
         toggleEl.checked = shouldOpen;
         toggleEl.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
     }
+    clearRoomSettingsPasswordError();
     const alreadyHasPassword = Boolean(window.currentRoomState?.has_password);
     if (hintEl) {
         hintEl.hidden = !(shouldOpen && alreadyHasPassword);
     }
     if (passInput) {
-        passInput.placeholder = alreadyHasPassword ? 'Новый пароль' : 'Введите пароль';
+        passInput.placeholder = alreadyHasPassword
+            ? 'Пароль уже установлен (введите новый, чтобы сменить)'
+            : 'Введите пароль';
         if (!shouldOpen) {
             passInput.value = '';
+            resetPasswordInputVisibility('room-settings-pass');
         } else {
             setTimeout(() => passInput.focus(), 40);
         }
@@ -165,6 +248,8 @@ function openRoomSettingsModal() {
 
     if (titleInput) titleInput.value = String(room.custom_title || '');
     if (passInput) passInput.value = '';
+    resetPasswordInputVisibility('room-settings-pass');
+    clearRoomSettingsPasswordError();
     if (publicCheckbox) publicCheckbox.checked = Boolean(room.is_public);
     toggleRoomSettingsPassword(Boolean(room.has_password));
 
@@ -192,10 +277,10 @@ async function saveRoomSettings() {
     const hadPassword = Boolean(window.currentRoomState?.has_password);
     const isPublic = Boolean(publicCheckbox && publicCheckbox.checked);
 
+    clearRoomSettingsPasswordError();
+
     if (wantPassword && !hadPassword && !newPassword.trim()) {
-        if (window.showAlert) {
-            window.showAlert('Укажите пароль', 'Введите пароль или выключите защиту паролем', 'warning');
-        }
+        showRoomSettingsPasswordError('Введите новый пароль или выключите защиту');
         if (passInput) passInput.focus();
         return;
     }
@@ -243,8 +328,8 @@ async function saveRoomSettings() {
             if (typeof window.checkState === 'function') {
                 window.checkState({ force: true });
             }
-        } else if (window.showAlert) {
-            window.showAlert('Ошибка', res?.message || 'Не удалось сохранить настройки', 'error');
+        } else {
+            showRoomSettingsFormError(res?.message || 'Не удалось сохранить настройки');
         }
     } finally {
         if (submitBtn) {
@@ -254,6 +339,9 @@ async function saveRoomSettings() {
         isRoomSettingsSaving = false;
     }
 }
+
+window.togglePasswordInputVisibility = togglePasswordInputVisibility;
+window.clearRoomSettingsPasswordError = clearRoomSettingsPasswordError;
 
 function updateRoomHeaderUI(room, isHost) {
     const titleEl = document.getElementById('room-header-title');
@@ -647,10 +735,14 @@ function toggleCreateRoomPassword(forceOpen = null) {
     const wrap = document.getElementById('create-room-pass-wrap');
     const toggleEl = document.getElementById('create-room-pass-toggle');
     const passInput = document.getElementById('create-room-pass');
+    const toggleRow = toggleEl?.closest?.('.create-room-public-row');
     if (!wrap) return;
 
     const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
     wrap.hidden = !shouldOpen;
+    if (toggleRow) {
+        toggleRow.classList.toggle('is-pass-expanded', shouldOpen);
+    }
     if (toggleEl) {
         if (toggleEl.type === 'checkbox') {
             toggleEl.checked = shouldOpen;
@@ -659,6 +751,7 @@ function toggleCreateRoomPassword(forceOpen = null) {
     }
     if (!shouldOpen && passInput) {
         passInput.value = '';
+        resetPasswordInputVisibility('create-room-pass');
     }
     if (shouldOpen && passInput) {
         setTimeout(() => passInput.focus(), 40);

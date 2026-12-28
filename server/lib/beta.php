@@ -100,6 +100,222 @@ function betaLaunch(string $key, string $gateKey, ?array $session): never
     betaReply(['status'=>'ok','client'=>$session['client']]);
 }
 
+function betaHandleLegacyUnknownAction(string $action, array $params, array $session, callable $apiCall): ?array
+{
+    $token = (string) ($session['token'] ?? '');
+    if ($token === '') {
+        return null;
+    }
+
+    static $gameNames = [
+        'bunker' => 'Бункер',
+        'brainbattle' => 'Мозговая Битва',
+        'partybattle' => 'Party Battle',
+        'tictactoe_ultimate' => 'Крестики-нолики Ultimate',
+        'blokus' => 'Blokus',
+        'wordclash' => 'Битва Слов',
+        'wordclash_party' => 'Загадай слово',
+        'durak' => 'Дурак',
+        'tictactoe' => 'Крестики-Нолики',
+        'spyfall' => 'Шпион',
+        'minesweeper_br' => 'Сапёр Battle Royale',
+        'backgammon_game' => 'Длинные Нарды',
+    ];
+
+    if ($action === 'quick_play') {
+        $rawGame = strtolower(preg_replace('/[^a-z0-9_]/i', '', trim((string) ($params['game_type'] ?? ''))));
+        $filterGame = ($rawGame !== '' && $rawGame !== 'all' && $rawGame !== 'lobby' && isset($gameNames[$rawGame]))
+            ? $rawGame
+            : null;
+
+        $pub = $apiCall(['action' => 'get_public_rooms', 'token' => $token]);
+        $rooms = (is_array($pub) && ($pub['status'] ?? '') === 'ok' && is_array($pub['rooms'] ?? null))
+            ? $pub['rooms']
+            : [];
+
+        foreach ($rooms as $room) {
+            if (!is_array($room) || !empty($room['has_password'])) {
+                continue;
+            }
+            $roomCode = trim((string) ($room['room_code'] ?? ''));
+            if ($roomCode === '') {
+                continue;
+            }
+            $roomGame = (string) ($room['game_type'] ?? 'lobby');
+            if ($filterGame !== null && $roomGame !== $filterGame) {
+                continue;
+            }
+            $joined = $apiCall([
+                'action' => 'join_room',
+                'token' => $token,
+                'room_code' => $roomCode,
+            ]);
+            if (is_array($joined) && ($joined['status'] ?? '') === 'ok') {
+                return [
+                    'status' => 'ok',
+                    'mode' => 'joined',
+                    'room_code' => (string) ($joined['room_code'] ?? $roomCode),
+                    'room_id' => (int) ($room['room_id'] ?? 0),
+                    'game_type' => $roomGame,
+                    'invite_token' => '',
+                ];
+            }
+        }
+
+        $createGame = $filterGame ?? 'bunker';
+        $created = $apiCall(['action' => 'create_room', 'token' => $token]);
+        if (!is_array($created) || ($created['status'] ?? '') !== 'ok' || empty($created['room_code'])) {
+            return is_array($created) ? $created : ['status' => 'error', 'message' => 'Не удалось подобрать стол'];
+        }
+        $publicTitle = 'Открытый стол · ' . ($gameNames[$createGame] ?? 'Игра');
+        $apiCall([
+            'action' => 'make_room_public',
+            'token' => $token,
+            'title' => $publicTitle,
+            'description' => '',
+            'visibility' => 'public',
+        ]);
+        return [
+            'status' => 'ok',
+            'mode' => 'created_public',
+            'room_code' => (string) $created['room_code'],
+            'room_id' => (int) ($created['room_id'] ?? 0),
+            'game_type' => $createGame,
+            'invite_token' => '',
+        ];
+    }
+
+    if ($action === 'update_room_settings') {
+        $state = $apiCall(['action' => 'get_state', 'token' => $token]);
+        if (!is_array($state) || ($state['status'] ?? '') !== 'in_room' || !is_array($state['room'] ?? null)) {
+            return ['status' => 'error', 'message' => 'Вы не находитесь в комнате'];
+        }
+        $room = $state['room'];
+        if (empty($state['is_host']) && empty($room['is_host'])) {
+            return ['status' => 'error', 'message' => 'Только хост может менять настройки комнаты'];
+        }
+        if (($room['status'] ?? 'waiting') !== 'waiting') {
+            return ['status' => 'error', 'message' => 'Настройки комнаты доступны только до старта игры'];
+        }
+
+        $currentHasPass = !empty($room['has_password']) || !empty($room['password']);
+        $currentIsPublic = !empty($room['is_public']);
+        $currentTitle = trim((string) ($room['custom_title'] ?? ''));
+        $currentGameType = (string) ($room['game_type'] ?? 'lobby');
+
+        $hasTitle = array_key_exists('title', $params);
+        $title = $hasTitle ? trim((string) $params['title']) : $currentTitle;
+        if (mb_strlen($title, 'UTF-8') > 60) {
+            $title = mb_substr($title, 0, 60, 'UTF-8');
+        }
+
+        $hasPublic = array_key_exists('is_public', $params);
+        $wantPublic = $hasPublic
+            ? in_array(strtolower(trim((string) $params['is_public'])), ['1', 'true', 'yes', 'on'], true)
+            : $currentIsPublic;
+
+        $wantNewPass = array_key_exists('password', $params) && trim((string) $params['password']) !== '';
+        $wantRemovePass = array_key_exists('remove_password', $params)
+            && in_array(strtolower(trim((string) $params['remove_password'])), ['1', 'true', 'yes', 'on'], true)
+            && $currentHasPass;
+
+        $reqGame = array_key_exists('game_type', $params)
+            ? strtolower(preg_replace('/[^a-z0-9_]/i', '', trim((string) $params['game_type'])))
+            : '';
+        $onlyGameSwitch = $reqGame !== '' && !$hasTitle && !$hasPublic && !$wantNewPass && !$wantRemovePass;
+        if ($onlyGameSwitch) {
+            return [
+                'status' => 'ok',
+                'room_id' => (int) ($room['id'] ?? 0),
+                'room_code' => (string) ($room['room_code'] ?? ''),
+                'has_password' => $currentHasPass,
+                'is_public' => $currentIsPublic,
+                'custom_title' => $currentTitle,
+                'game_type' => isset($gameNames[$reqGame]) ? $reqGame : $currentGameType,
+                'invite_token' => '',
+                'beta_compat' => true,
+            ];
+        }
+
+        if ($wantNewPass || $wantRemovePass) {
+            return [
+                'status' => 'error',
+                'message' => 'Смена пароля внутри комнаты заработает после обновления основного сервера (moodon.top). Сейчас Telegram-бета использует API основного сервера; полная проверка доступна в QA-режиме (/__access).',
+            ];
+        }
+
+        if ($wantPublic) {
+            $pubRes = $apiCall([
+                'action' => 'make_room_public',
+                'token' => $token,
+                'title' => $title !== '' ? $title : 'Открытая комната',
+                'description' => '',
+                'visibility' => 'public',
+            ]);
+            if (!is_array($pubRes) || ($pubRes['status'] ?? '') !== 'ok') {
+                return is_array($pubRes) ? $pubRes : ['status' => 'error', 'message' => 'Не удалось сделать комнату публичной'];
+            }
+            return [
+                'status' => 'ok',
+                'room_id' => (int) ($room['id'] ?? 0),
+                'room_code' => (string) ($room['room_code'] ?? ''),
+                'has_password' => $currentHasPass,
+                'is_public' => true,
+                'custom_title' => $title,
+                'game_type' => $currentGameType,
+                'invite_token' => '',
+            ];
+        }
+
+        if ($currentIsPublic && !$wantPublic) {
+            return [
+                'status' => 'error',
+                'message' => 'Скрытие уже открытой комнаты заработает после обновления основного сервера (moodon.top).',
+            ];
+        }
+
+        if ($title !== '' && $title !== $currentTitle) {
+            $pubRes = $apiCall([
+                'action' => 'make_room_public',
+                'token' => $token,
+                'title' => $title,
+                'description' => '',
+                'visibility' => 'friends_only',
+            ]);
+            if (!is_array($pubRes) || ($pubRes['status'] ?? '') !== 'ok') {
+                return is_array($pubRes) ? $pubRes : ['status' => 'error', 'message' => 'Не удалось сохранить название комнаты'];
+            }
+        }
+
+        return [
+            'status' => 'ok',
+            'room_id' => (int) ($room['id'] ?? 0),
+            'room_code' => (string) ($room['room_code'] ?? ''),
+            'has_password' => $currentHasPass,
+            'is_public' => false,
+            'custom_title' => $title,
+            'game_type' => $currentGameType,
+            'invite_token' => '',
+        ];
+    }
+
+    if ($action === 'toggle_room_ready') {
+        return [
+            'status' => 'error',
+            'message' => 'Статус готовности заработает после обновления основного сервера (moodon.top).',
+        ];
+    }
+
+    if ($action === 'send_room_invite_card_to_me') {
+        return [
+            'status' => 'error',
+            'message' => 'Живая карточка приглашения заработает после обновления основного сервера (moodon.top).',
+        ];
+    }
+
+    return null;
+}
+
 function betaForward(?array $session, string $key): never
 {
     $action = $_POST['action'] ?? '';
@@ -124,6 +340,12 @@ function betaForward(?array $session, string $key): never
     }
     $params['token'] = $session['token'];
     $result = betaApi($params);
+    if (($result['status'] ?? '') === 'error' && ($result['message'] ?? '') === 'Unknown action') {
+        $compat = betaHandleLegacyUnknownAction($action, $params, $session, 'betaApi');
+        if ($compat !== null) {
+            $result = $compat;
+        }
+    }
     unset($result['token'], $result['user']['auth_token']);
     $ws = moodRealtimeKey();
     $user = $session['uid'];

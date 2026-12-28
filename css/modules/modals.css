@@ -888,6 +888,8 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 
 .lobby-modal .form-control,
 .lobby-modal .form-select {
+    -webkit-appearance: none;
+    appearance: none;
     min-height: 46px;
     padding: 10px 14px;
     border-radius: 14px !important;
@@ -897,7 +899,9 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     font-size: 16px;
     font-weight: 600;
     line-height: 1.25;
+    outline: none !important;
     box-shadow: none !important;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .lobby-modal .form-control {
@@ -914,7 +918,7 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     font-weight: 400 !important;
     text-transform: none !important;
     letter-spacing: normal !important;
-    font-size: 15px !important;
+    font-size: 14px !important;
 }
 
 .lobby-modal .form-control:focus,
@@ -922,7 +926,56 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     background-color: var(--app-bg) !important;
     border-color: var(--app-accent) !important;
     color: var(--app-text) !important;
-    box-shadow: 0 0 0 3px var(--app-focus-ring) !important;
+    outline: none !important;
+    box-shadow: inset 0 0 0 1px var(--app-accent) !important;
+}
+
+.lobby-modal .form-control.is-invalid,
+.lobby-modal .form-control.is-invalid:focus {
+    border-color: var(--app-danger, #dc2626) !important;
+    box-shadow: inset 0 0 0 1px var(--app-danger, #dc2626) !important;
+    background-image: none !important;
+}
+
+.lobby-modal-pass-input-wrap {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+}
+
+.lobby-modal .form-control.lobby-modal-pass-input {
+    padding-right: 46px !important;
+    text-overflow: ellipsis;
+}
+
+.lobby-modal-pass-eye {
+    position: absolute;
+    right: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--app-text-muted) !important;
+    font-size: 17px;
+    cursor: pointer;
+    z-index: 2;
+    transition: color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.lobby-modal-pass-eye:active {
+    transform: translateY(-50%) scale(0.92);
+    background-color: color-mix(in srgb, var(--app-text) 7%, transparent);
+}
+
+.lobby-modal-pass-eye[aria-pressed="true"] {
+    color: var(--app-accent-ink, var(--app-accent)) !important;
 }
 
 .lobby-modal-code-input {
@@ -1125,21 +1178,82 @@ body.thermal-safe .lobby-modal .lobby-modal-primary-btn svg {
     border-bottom: 1px solid var(--app-border);
 }
 
+.lobby-modal .create-room-public-row.is-pass-expanded,
+.lobby-modal .create-room-public-row:has(+ .create-room-pass-field:not([hidden])) {
+    border-bottom: 0;
+    padding-bottom: 4px;
+}
+
 .lobby-modal .create-room-toggles .create-room-public-row:last-child {
     border-bottom: 0;
 }
 
 .lobby-modal .create-room-pass-field {
-    padding: 0 0 12px;
+    margin-top: 6px;
+    padding: 2px 0 14px;
     border-bottom: 1px solid var(--app-border);
+    overflow: visible;
+}
+
+.lobby-modal .create-room-pass-field[hidden] {
+    display: none !important;
 }
 
 .lobby-modal .room-settings-pass-hint {
-    margin-top: 6px;
+    margin-top: 7px;
     font-size: 12px;
     font-weight: 500;
-    line-height: 1.3;
+    line-height: 1.35;
     color: var(--app-text-muted);
+}
+
+.lobby-modal .room-settings-pass-error {
+    margin-top: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--app-danger, #dc2626);
+}
+
+.lobby-modal .room-settings-pass-error[hidden],
+.lobby-modal .room-settings-form-error[hidden] {
+    display: none !important;
+}
+
+.lobby-modal .room-settings-form-error {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--app-danger, #dc2626) 11%, var(--app-bg));
+    border: 1px solid color-mix(in srgb, var(--app-danger, #dc2626) 32%, transparent);
+    color: var(--app-danger, #dc2626);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+body.dark-mode .lobby-modal .room-settings-pass-error,
+body[data-theme="dark"] .lobby-modal .room-settings-pass-error,
+body.dark-mode .lobby-modal .room-settings-form-error,
+body[data-theme="dark"] .lobby-modal .room-settings-form-error {
+    color: #f87171;
+}
+
+body.dark-mode .lobby-modal .room-settings-form-error,
+body[data-theme="dark"] .lobby-modal .room-settings-form-error {
+    background: color-mix(in srgb, #f87171 14%, var(--app-bg));
+    border-color: color-mix(in srgb, #f87171 38%, transparent);
+}
+
+body.dark-mode .lobby-modal .form-control.is-invalid,
+body[data-theme="dark"] .lobby-modal .form-control.is-invalid,
+body.dark-mode .lobby-modal .form-control.is-invalid:focus,
+body[data-theme="dark"] .lobby-modal .form-control.is-invalid:focus,
+body.dark-mode.thermal-safe .lobby-modal .form-control.is-invalid,
+body[data-theme="dark"].thermal-safe .lobby-modal .form-control.is-invalid,
+body.dark-mode.thermal-safe .lobby-modal .form-control.is-invalid:focus,
+body[data-theme="dark"].thermal-safe .lobby-modal .form-control.is-invalid:focus {
+    border-color: #f87171 !important;
+    box-shadow: inset 0 0 0 1px #f87171 !important;
 }
 
 #roomSettingsModal .btn-close,
@@ -1254,6 +1368,8 @@ body.thermal-safe .lobby-modal .form-select {
     background-color: var(--app-bg) !important;
     border-color: color-mix(in srgb, var(--app-border), var(--app-text) 12%) !important;
     color: var(--app-text) !important;
+    outline: none !important;
+    box-shadow: none !important;
 }
 
 body.thermal-safe .lobby-modal .form-control:focus,
@@ -1261,10 +1377,23 @@ body.thermal-safe .lobby-modal .form-select:focus {
     background-color: var(--app-bg) !important;
     border-color: var(--app-accent) !important;
     color: var(--app-text) !important;
+    outline: none !important;
+    box-shadow: inset 0 0 0 1px var(--app-accent) !important;
+}
+
+body.thermal-safe .lobby-modal .form-control.is-invalid,
+body.thermal-safe .lobby-modal .form-control.is-invalid:focus {
+    border-color: var(--app-danger, #dc2626) !important;
+    box-shadow: inset 0 0 0 1px var(--app-danger, #dc2626) !important;
 }
 
 body.thermal-safe .lobby-modal .create-room-public-row {
     border-color: var(--app-border) !important;
+}
+
+body.thermal-safe .lobby-modal .create-room-public-row.is-pass-expanded,
+body.thermal-safe .lobby-modal .create-room-public-row:has(+ .create-room-pass-field:not([hidden])) {
+    border-bottom: 0 !important;
 }
 
 .btn-close {

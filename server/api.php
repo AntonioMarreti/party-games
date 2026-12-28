@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/lib/opcache_sync.php';
+moodonSyncOpcache();
+
 $pgb_request_start = microtime(true);
 register_shutdown_function(function() use ($pgb_request_start) {
     global $action, $currentUser, $userData;
@@ -373,6 +376,7 @@ $routes = [
     'wordclash_dictionary_review_suggestion' => 'actions/wordclash_dictionary.php',
 
     'admin_stats' => 'actions/admin.php',
+    'admin_telegram_logger_check' => 'actions/admin.php',
     'reset_leaderboard' => 'actions/admin.php',
     'seed_achievements' => 'actions/admin.php',
     'setup_reactions' => 'actions/admin.php', // NEW
@@ -408,13 +412,13 @@ if (isset($routes[$action])) {
                 require_once __DIR__ . '/lib/realtime.php';
                 moodWatchMutation($pdo, $action, $currentUser);
                 $funcName($pdo, $currentUser, $_POST);
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 TelegramLogger::logError('api', [
                     'message' => $e->getMessage(),
                     'code' => $e->getCode(),
                     'stack' => $e->getTraceAsString()
                 ], [
-                    'user_id' => $currentUser['id'],
+                    'user_id' => $currentUser['id'] ?? null,
                     'action' => $action,
                     'endpoint' => $_SERVER['REQUEST_URI'] ?? '/server/api.php'
                 ]);
@@ -435,7 +439,28 @@ if (isset($routes[$action])) {
         sendError('Action file missing');
     }
 } else {
-    // Optional: Log unknown actions (could be noisy)
-    // TelegramLogger::log("Unknown Action", ['action' => $action]);
+    $safeAction = preg_replace('/[^a-zA-Z0-9_.-]/', '', (string) $action);
+    if ($safeAction === '') {
+        $safeAction = '(empty)';
+    }
+    if (mb_strlen($safeAction, 'UTF-8') > 64) {
+        $safeAction = mb_substr($safeAction, 0, 64, 'UTF-8');
+    }
+    $rateKey = hash('sha256', ($safeAction) . '|' . (string) ($_SERVER['HTTP_HOST'] ?? 'cli'));
+    $rateFile = rtrim(sys_get_temp_dir(), '/\\') . '/pgb_unknown_action_rl_' . substr($rateKey, 0, 20) . '.txt';
+    $now = time();
+    $lastLogged = is_file($rateFile) ? (int) @file_get_contents($rateFile) : 0;
+    if (($now - $lastLogged) >= 60) {
+        @file_put_contents($rateFile, (string) $now, LOCK_EX);
+        TelegramLogger::logError('api', [
+            'message' => 'Unknown action: ' . $safeAction,
+            'code' => 'UNKNOWN_ACTION',
+        ], [
+            'user_id' => $currentUser['id'] ?? null,
+            'action' => $safeAction,
+            'endpoint' => $_SERVER['REQUEST_URI'] ?? '/server/api.php',
+            'method' => $_SERVER['REQUEST_METHOD'] ?? 'POST',
+        ]);
+    }
     sendError('Unknown action');
 }

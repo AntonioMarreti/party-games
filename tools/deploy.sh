@@ -244,6 +244,9 @@ if [ "$MODE" == "apply" ]; then
             printf ' %q' "${VALID_FILES[@]}"
             printf ' )\n'
             printf 'for f in "${files[@]}"; do\n'
+            printf '    if [[ "$f" == *.php ]]; then\n'
+            printf '        touch -c "$deploy_path/$f" 2>/dev/null || true\n'
+            printf '    fi\n'
             printf '    shasum -a 256 "$deploy_path/$f"\n'
             printf 'done\n'
         } | ssh -o StrictHostKeyChecking="$HOST_KEY_POLICY" -i "${DEPLOY_KEY}" \

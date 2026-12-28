@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/lib/opcache_sync.php';
+moodonSyncOpcache();
 if (($_SERVER['HTTP_HOST'] ?? '') !== 'dev.moodon.top' || !getenv('MOODON_BETA_MODE')) {
     http_response_code(404);
     exit;

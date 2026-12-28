@@ -246,8 +246,15 @@
 
                     <div id="join-room-pass-wrap" class="lobby-modal-field" hidden>
                         <label class="lobby-modal-label" for="join-room-pass">Пароль комнаты</label>
-                        <input type="password" id="join-room-pass" class="form-control"
-                            placeholder="Введите пароль" autocomplete="off">
+                        <div class="lobby-modal-pass-input-wrap">
+                            <input type="password" id="join-room-pass" class="form-control lobby-modal-pass-input"
+                                placeholder="Введите пароль" autocomplete="off">
+                            <button type="button" class="btn-unstyled lobby-modal-pass-eye"
+                                onclick="togglePasswordInputVisibility('join-room-pass', this)"
+                                aria-label="Показать пароль" aria-pressed="false">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
                     </div>
 
                     <button type="submit" class="btn btn-primary lobby-modal-primary-btn">Присоединиться</button>
@@ -288,8 +295,15 @@
                         </label>
                         <div id="create-room-pass-wrap" class="lobby-modal-field create-room-pass-field" hidden>
                             <label class="lobby-modal-label visually-hidden" for="create-room-pass">Пароль комнаты</label>
-                            <input type="password" id="create-room-pass" class="form-control"
-                                placeholder="Введите пароль" autocomplete="off">
+                            <div class="lobby-modal-pass-input-wrap">
+                                <input type="password" id="create-room-pass" class="form-control lobby-modal-pass-input"
+                                    placeholder="Введите пароль" autocomplete="off">
+                                <button type="button" class="btn-unstyled lobby-modal-pass-eye"
+                                    onclick="togglePasswordInputVisibility('create-room-pass', this)"
+                                    aria-label="Показать пароль" aria-pressed="false">
+                                    <i class="bi bi-eye" aria-hidden="true"></i>
+                                </button>
+                            </div>
                         </div>
                         <label class="create-room-public-row" for="create-room-public">
                             <span class="create-room-public-copy">
@@ -337,8 +351,17 @@
                         </label>
                         <div id="room-settings-pass-wrap" class="lobby-modal-field create-room-pass-field" hidden>
                             <label class="lobby-modal-label visually-hidden" for="room-settings-pass">Пароль комнаты</label>
-                            <input type="password" id="room-settings-pass" class="form-control" maxlength="64"
-                                placeholder="Введите пароль" autocomplete="new-password">
+                            <div class="lobby-modal-pass-input-wrap">
+                                <input type="password" id="room-settings-pass" class="form-control lobby-modal-pass-input" maxlength="64"
+                                    placeholder="Введите пароль" autocomplete="new-password"
+                                    oninput="clearRoomSettingsPasswordError()">
+                                <button type="button" class="btn-unstyled lobby-modal-pass-eye"
+                                    onclick="togglePasswordInputVisibility('room-settings-pass', this)"
+                                    aria-label="Показать пароль" aria-pressed="false">
+                                    <i class="bi bi-eye" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <div id="room-settings-pass-error" class="room-settings-pass-error" role="alert" hidden></div>
                             <div id="room-settings-pass-hint" class="room-settings-pass-hint" hidden>
                                 Пусто — текущий пароль сохранится
                             </div>
@@ -353,6 +376,7 @@
                             </span>
                         </label>
                     </div>
+                    <div id="room-settings-form-error" class="room-settings-form-error" role="alert" hidden></div>
                     <button type="submit" id="room-settings-submit" class="btn btn-primary lobby-modal-primary-btn">Сохранить</button>
                 </form>
             </div>

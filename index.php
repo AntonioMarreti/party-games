@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/server/lib/opcache_sync.php';
+moodonSyncOpcache();
 // Retired legacy installation: keep old browser and Telegram entry links valid.
 // Match only the retired legacy hostname; the new production/dev domains are unaffected.
 if (in_array(strtolower($_SERVER['HTTP_HOST'] ?? ''), ['lapin.live', 'www.lapin.live'], true)) {

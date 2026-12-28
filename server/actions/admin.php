@@ -12,6 +12,17 @@ function action_admin_stats($pdo, $user, $data)
     action_admin_get_stats($pdo, $user, $data);
 }
 
+function action_admin_telegram_logger_check($pdo, $user, $data)
+{
+    require_admin($user);
+    $rawSend = $data['send_test'] ?? '0';
+    $sendTest = in_array(strtolower(trim((string) $rawSend)), ['1', 'true', 'yes', 'on'], true);
+    echo json_encode([
+        'status' => 'ok',
+        'diagnostics' => TelegramLogger::diagnose($sendTest),
+    ]);
+}
+
 function action_admin_get_stats($pdo, $user, $data)
 {
     require_admin($user);
