@@ -496,7 +496,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
     align-items: stretch;
-    overflow: hidden;
+    overflow: visible;
     border: 1px solid rgba(148, 163, 184, 0.22);
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.66);
@@ -505,16 +505,18 @@
 .durak-deck-section {
     min-width: 0;
     display: grid;
-    grid-template-rows: 46px 12px;
+    grid-template-rows: auto auto;
     justify-items: center;
     align-items: center;
-    gap: 3px;
+    align-content: center;
+    gap: 6px;
     border: 0;
     border-radius: 0;
-    padding: 4px;
+    padding: 10px 8px 8px;
     background: transparent;
     box-shadow: none;
     text-align: center;
+    overflow: visible;
 }
 
 .durak-deck-section + .durak-deck-section {
@@ -1741,7 +1743,7 @@ button.durak-card.is-waiting-target {
     max-width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 16px 14px 4px 2px;
+    padding: 16px 6px 4px;
     scrollbar-width: none;
     overscroll-behavior-x: contain;
     touch-action: pan-x;
@@ -1752,8 +1754,13 @@ button.durak-card.is-waiting-target {
     width: max-content;
     min-width: 100%;
     display: flex;
+    justify-content: center;
     align-items: flex-end;
-    padding: 0 10px 2px 2px;
+    padding: 0 6px 2px;
+}
+
+.durak-hand-wrap.is-scrollable .durak-hand-strip {
+    padding-right: 22px;
 }
 
 .durak-hand-strip .durak-card {
