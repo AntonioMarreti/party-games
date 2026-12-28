@@ -4,12 +4,25 @@
 
         <!-- Шапка комнаты -->
         <div class="room-top-bar">
-            <h2 class="room-title">Комната</h2>
-            <button type="button" class="btn room-leave-btn" onclick="leaveRoom()" aria-label="Выйти из комнаты">
-                <i class="bi bi-box-arrow-right"></i>
-                <span>Выйти</span>
-            </button>
+            <div class="room-top-bar-left">
+                <button type="button" class="btn-back room-back-btn" id="btn-room-minimize"
+                    onclick="minimizeRoomToHome()" aria-label="На главную" title="На главную">
+                    <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                </button>
+                <h2 class="room-title" id="room-header-title">Комната</h2>
+            </div>
+            <div class="room-top-bar-actions">
+                <button type="button" class="btn-unstyled room-settings-btn" id="btn-room-settings"
+                    onclick="openRoomSettingsModal()" aria-label="Настройки комнаты" title="Настройки комнаты" style="display: none;">
+                    <i class="bi bi-gear-fill" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn room-leave-btn" onclick="leaveRoom()" aria-label="Выйти из комнаты">
+                    <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                    <span>Выйти</span>
+                </button>
+            </div>
         </div>
+        <div class="room-status-badges" id="room-status-badges" hidden></div>
 
         <!-- Карточка с кодом комнаты -->
         <div class="room-code-card">
@@ -71,8 +84,8 @@
                 <i class="bi bi-hourglass-split"></i>
             </div>
             <div class="guest-waiting-banner-body">
-                <div class="guest-waiting-banner-title">Вы в комнате!</div>
-                <div class="guest-waiting-banner-text">Ведущий выбирает игру — партия скоро начнётся. Ничего нажимать не нужно.</div>
+                <div class="guest-waiting-banner-title" id="guest-waiting-banner-title">Вы в комнате</div>
+                <div class="guest-waiting-banner-text" id="guest-waiting-banner-text">Ждём старт от ведущего.</div>
             </div>
         </div>
 

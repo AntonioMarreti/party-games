@@ -2,6 +2,7 @@
 // Isolated regression: execute the real action with DB/Telegram stubs, no network/config.
 define('BOT_USERNAME', 'party_games_test_bot');
 define('PUBLIC_BOT_USERNAME', 'moodonapp');
+define('BOT_TOKEN', 'test_bot_token_for_hmac_invite');
 class TelegramLogger {
     public static array $responses = [];
     public static array $calls = [];
@@ -32,6 +33,7 @@ class InviteTestPdo {
     private array $friends;
     private string $roomCode;
     public bool $hasAccess = true;
+    public array $notifications = [];
     public function __construct(int $count, string $roomCode, bool $hasAccess = true) {
         $this->roomCode = $roomCode;
         $this->hasAccess = $hasAccess;
@@ -41,14 +43,25 @@ class InviteTestPdo {
         }
     }
     public function prepare($sql) {
-        if ($sql === 'SELECT id, room_code FROM rooms WHERE id = ?') {
-            return new InviteTestStmt([['id' => 1, 'room_code' => $this->roomCode]]);
+        if ($sql === "SELECT id, room_code, password, game_type FROM rooms WHERE id = ? AND status = 'waiting'") {
+            return new InviteTestStmt([['id' => 1, 'room_code' => $this->roomCode, 'password' => null, 'game_type' => 'bunker']]);
         }
         if ($sql === 'SELECT 1 FROM room_players WHERE room_id = ? AND user_id = ?') {
             return new InviteTestStmt($this->hasAccess ? [['1' => 1]] : []);
         }
         if ($sql === 'SELECT 1 FROM rooms WHERE id = ? AND host_user_id = ?') {
             return new InviteTestStmt($this->hasAccess ? [['1' => 1]] : []);
+        }
+        if (str_contains($sql, 'DELETE FROM notifications')) {
+            return new InviteTestStmt([]);
+        }
+        if (str_contains($sql, 'INSERT INTO notifications')) {
+            $pdo = $this;
+            return new class($pdo) {
+                private $pdo;
+                public function __construct($pdo) { $this->pdo = $pdo; }
+                public function execute($params) { $this->pdo->notifications[] = $params; }
+            };
         }
         if (str_contains($sql, 'FROM users u') && str_contains($sql, 'JOIN friendships f') && str_contains($sql, "f.status = 'accepted'")) {
             return new InviteTestStmt($this->friends);
@@ -82,7 +95,9 @@ try {
     inviteCheck(str_contains($html, '<h3>🎮 Приглашение в игру</h3>'), 'Existing invite heading');
     inviteCheck(str_contains($html, '<p>Анна зовёт тебя поиграть!</p>'), 'Inviter name in rich body');
     inviteCheck(str_contains($html, '<p>Заходи, пока место не заняли!</p>'), 'Existing invite meaning');
-    $roomUrl = 'https://t.me/' . PUBLIC_BOT_USERNAME . '/app?startapp=TEST42';
+    $expectedToken = buildRoomInviteToken(['id' => 1, 'room_code' => 'TEST42', 'password' => null]);
+    inviteCheck(preg_match('/^inv_TEST42_[a-f0-9]{16}$/', $expectedToken) === 1, 'Invite token matches inv_<ROOMCODE>_<sig16>');
+    $roomUrl = 'https://t.me/' . PUBLIC_BOT_USERNAME . '/app?startapp=' . $expectedToken;
     inviteCheck(str_contains($roomUrl, 'moodonapp') && !str_contains($roomUrl, 'party_games_test_bot'), 'Invite URL uses PUBLIC_BOT_USERNAME (moodonapp) rather than BOT_USERNAME');
     inviteCheck(str_contains($html, '<tg-button-row align="center"><tg-button type="url" style="primary" url="' . $roomUrl . '">Зайти в комнату</tg-button></tg-button-row>'), 'Separate centered primary URL CTA');
 

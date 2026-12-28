@@ -314,12 +314,13 @@ function replayHistoryGame(gameType) {
         hintEl.innerHTML = `<i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>${escapeHistoryHtml(gameName)}</span>`;
     }
 
-    if (window.switchTab) window.switchTab('home');
+    if (typeof window.quickCreateRoom === 'function') {
+        window.quickCreateRoom({ gameType });
+        return;
+    }
 
-    const createTrigger = document.querySelector('[data-bs-target="#createModal"]');
-    if (createTrigger) {
-        createTrigger.click();
-    } else if (window.showModal) {
+    if (window.switchTab) window.switchTab('home');
+    if (window.showModal) {
         window.showModal('createModal');
     }
 }

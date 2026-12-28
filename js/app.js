@@ -100,6 +100,8 @@ let loadedGames = {};
 const APP_REPO = 'AntonioMarreti/party-games';
 window.pendingScheduledGameDeepLinkId = window.pendingScheduledGameDeepLinkId || null;
 window.pendingScheduledGameDeepLinkHandled = window.pendingScheduledGameDeepLinkHandled || false;
+window.pendingRoomInviteDeepLink = window.pendingRoomInviteDeepLink || null;
+window.pendingRoomInviteDeepLinkHandled = window.pendingRoomInviteDeepLinkHandled || false;
 
 function extractStartAppParam(tg) {
     const telegramParam = tg?.initDataUnsafe?.start_param;
@@ -125,6 +127,52 @@ function parseScheduledDeepLinkId(rawParam) {
     const match = String(rawParam || '').match(/^scheduled_(\d+)$/);
     return match ? Number(match[1]) : 0;
 }
+
+function parseRoomInviteParam(rawParam) {
+    const raw = String(rawParam || '').trim();
+    if (!raw) return null;
+    if (/^scheduled_\d+$/i.test(raw) || /^gameinfo_/i.test(raw)) return null;
+
+    let candidate = raw;
+    try {
+        if (candidate.includes('startapp=')) {
+            const url = new URL(candidate);
+            const startapp = url.searchParams.get('startapp');
+            if (startapp) candidate = startapp.trim();
+        }
+    } catch (e) {
+        const m = candidate.match(/[?&]startapp=([^&#]+)/i);
+        if (m && m[1]) {
+            try {
+                candidate = decodeURIComponent(m[1]).trim();
+            } catch (_) {
+                candidate = m[1].trim();
+            }
+        }
+    }
+
+    const tokenMatch = candidate.match(/^inv_([A-Za-z0-9]{6})_([a-fA-F0-9]{16})$/);
+    if (tokenMatch) {
+        const roomCode = tokenMatch[1].toUpperCase();
+        const sig = tokenMatch[2].toLowerCase();
+        return {
+            roomCode,
+            inviteToken: `inv_${roomCode}_${sig}`
+        };
+    }
+
+    const codeMatch = candidate.match(/^(?:room_|join_)?([A-Za-z0-9]{6})$/i);
+    if (codeMatch) {
+        return {
+            roomCode: codeMatch[1].toUpperCase(),
+            inviteToken: ''
+        };
+    }
+
+    return null;
+}
+
+window.parseRoomInviteParam = parseRoomInviteParam;
 
 function getTelegramHashParam(name) {
     const rawHash = String(window.location.hash || '').replace(/^#/, '').replace(/\?/g, '&');
@@ -537,6 +585,55 @@ function routePendingScheduledDeepLink() {
 
 window.routePendingScheduledDeepLink = routePendingScheduledDeepLink;
 
+async function routePendingRoomInviteDeepLink(stateRes = null) {
+    const pending = window.pendingRoomInviteDeepLink;
+    if (!pending || window.pendingRoomInviteDeepLinkHandled) return false;
+
+    // Mark consumed immediately so leaving the room can never trigger a re-join loop.
+    window.pendingRoomInviteDeepLinkHandled = true;
+    window.pendingRoomInviteDeepLink = null;
+
+    const roomCode = String(pending.roomCode || '').trim().toUpperCase();
+    const inviteToken = String(pending.inviteToken || '').trim();
+    if (!roomCode) return false;
+
+    const currentCode = String(stateRes?.room?.room_code || window.currentRoomCode || '').toUpperCase();
+    const inRoom = (stateRes?.status === 'in_room') || Boolean(currentCode);
+
+    if (inRoom && currentCode === roomCode) {
+        window.roomMinimizedToHome = false;
+        const isPlaying = (stateRes?.room?.status === 'playing' || window.currentRoomStatus === 'playing');
+        if (typeof window.showScreen === 'function') {
+            window.showScreen(isPlaying ? 'game' : 'room');
+        }
+        return true;
+    }
+
+    if (inRoom && currentCode && currentCode !== roomCode) {
+        if (typeof window.showConfirmation === 'function') {
+            window.showConfirmation(
+                'Переход в комнату',
+                `Выйти из текущей комнаты и перейти в ${roomCode}?`,
+                async () => {
+                    if (typeof window.joinRoom === 'function') {
+                        await window.joinRoom(roomCode, '', { inviteToken });
+                    }
+                },
+                { confirmText: 'Перейти' }
+            );
+            return true;
+        }
+    }
+
+    if (typeof window.joinRoom === 'function') {
+        await window.joinRoom(roomCode, '', { inviteToken });
+        return true;
+    }
+    return false;
+}
+
+window.routePendingRoomInviteDeepLink = routePendingRoomInviteDeepLink;
+
 function getAppVersionFromDOM() {
     try {
         const scripts = document.getElementsByTagName('script');
@@ -683,6 +780,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (scheduledGameId > 0) {
         window.pendingScheduledGameDeepLinkId = scheduledGameId;
         window.pendingScheduledGameDeepLinkHandled = false;
+    } else {
+        const roomInviteDeepLink = parseRoomInviteParam(startAppParam);
+        if (roomInviteDeepLink) {
+            window.pendingRoomInviteDeepLink = roomInviteDeepLink;
+            window.pendingRoomInviteDeepLinkHandled = false;
+        }
     }
 
     fetchAppVersion();
@@ -809,6 +912,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.pendingScheduledGameDeepLinkId && !window.pendingScheduledGameDeepLinkHandled) {
         setTimeout(() => {
             routePendingScheduledDeepLink();
+        }, 0);
+    } else if (window.pendingRoomInviteDeepLink && !window.pendingRoomInviteDeepLinkHandled) {
+        setTimeout(() => {
+            routePendingRoomInviteDeepLink();
         }, 0);
     }
 
@@ -1009,11 +1116,15 @@ window.checkState = async function (options = {}) {
 
             window.currentRoomCode = res.room.room_code;
             window.currentRoomId = res.room.id;
+            window.currentRoomState = res.room;
+            window.currentRoomInviteToken = res.room.invite_token || '';
+            window.currentRoomStatus = res.room.status || 'waiting';
+            window.homeActiveInvite = null;
             window.RoomRealtime?.sync(res);
             delete res.ws_ticket;
             window.isHost = (res.is_host == 1);
 
-            const isMenuScreen = ['settings', 'profile-edit', 'game-detail', 'friends', 'history'].includes(window.location.hash.substring(1));
+            const isMenuScreen = ['settings', 'profile-edit', 'game-detail', 'game-catalog', 'friends', 'history', 'palettes', 'sessions', 'donate'].includes(window.location.hash.substring(1));
             const gameType = res.room.game_type; // Fix: Define gameType properly
             const roomStatus = res.room.status;
             const hasGameState = res.room.game_state !== null
@@ -1040,9 +1151,14 @@ window.checkState = async function (options = {}) {
                 if (gameArea && gameArea.innerHTML !== '') {
                     gameArea.innerHTML = '';
                 }
-                if (!isScreenActive('room') && !isMenuScreen) showScreen('room');
+                if (!isScreenActive('room') && !isMenuScreen && !window.roomMinimizedToHome) {
+                    showScreen('room');
+                }
                 if (window.renderLobby) renderLobby(res);
+                if (typeof window.renderHomePrimaryCta === 'function') window.renderHomePrimaryCta();
             } else {
+                window.roomMinimizedToHome = false;
+                if (typeof window.renderHomePrimaryCta === 'function') window.renderHomePrimaryCta();
                 if (window.GameManager && window.GameManager.loadGameScript) {
                     try {
                         if (!window[renderFnName]) {
@@ -1095,9 +1211,22 @@ window.checkState = async function (options = {}) {
             if (window.RoomManager) window.RoomManager.stopPolling();
             stopGameBackgroundWorkExcept(null, 'left_room');
             window.currentRoomCode = null;
+            window.currentRoomId = null;
+            window.currentRoomState = null;
+            window.currentRoomInviteToken = '';
+            window.currentRoomStatus = null;
+            window.roomMinimizedToHome = false;
             window.isHost = false;
             window.currentGamePlayers = [];
+            const dismissedSet = window._dismissedInviteNotificationIds instanceof Set
+                ? window._dismissedInviteNotificationIds
+                : null;
+            const incomingInvite = res.active_invite || null;
+            window.homeActiveInvite = (incomingInvite && (!dismissedSet || !dismissedSet.has(Number(incomingInvite.notification_id))))
+                ? incomingInvite
+                : null;
             if (typeof hideReactionToolbar === 'function') hideReactionToolbar();
+            if (typeof window.renderHomePrimaryCta === 'function') window.renderHomePrimaryCta();
 
             // Fix: Respect hash if present, otherwise fallback to lobby
             const hash = window.location.hash.substring(1);
@@ -1258,8 +1387,10 @@ window.startDebug = window.toggleDebugHUD;
 
 window.tryGameNow = async function (gameId) {
     window.selectedGameId = gameId;
-    const passInput = document.getElementById('create-room-pass');
-    if (passInput) passInput.value = '';
     if (window.triggerHaptic) triggerHaptic('impact', 'medium');
-    if (window.createRoom) await createRoom();
+    if (typeof window.quickCreateRoom === 'function') {
+        await window.quickCreateRoom({ gameType: gameId });
+    } else if (window.createRoom) {
+        await createRoom();
+    }
 };

@@ -6,12 +6,45 @@ require_once __DIR__ . '/../lib/gamification.php';
 // Scheduled open games live in actions/scheduled_games.php and must not affect
 // the existing room lifecycle until a later explicit open/start stage.
 
+function getAllowedRoomGameTypes(): array
+{
+    return [
+        'lobby',
+        'backgammon_game',
+        'blokus',
+        'brainbattle',
+        'bunker',
+        'durak',
+        'minesweeper_br',
+        'partybattle',
+        'spyfall',
+        'tictactoe',
+        'tictactoe_ultimate',
+        'wordclash',
+        'wordclash_party',
+    ];
+}
+
+function normalizeRequestedRoomGameType($raw): ?string
+{
+    if (!is_string($raw) && !is_numeric($raw)) {
+        return null;
+    }
+    $clean = strtolower(preg_replace('/[^a-z0-9_]/i', '', trim((string) $raw)));
+    if ($clean === '') {
+        return null;
+    }
+    return in_array($clean, getAllowedRoomGameTypes(), true) ? $clean : null;
+}
+
 function action_create_room($pdo, $user, $data)
 {
     global $currentUser; // Fallback if passed differently
 
     // 0. Garbage Collection (Clean old rooms)
     cleanupOldRooms($pdo);
+
+    $requestedGameType = normalizeRequestedRoomGameType($data['game_type'] ?? null);
 
     try {
         $pdo->beginTransaction();
@@ -39,6 +72,14 @@ function action_create_room($pdo, $user, $data)
         ) {
             $createdAtTs = strtotime($existingRoom['created_at']);
             if ($createdAtTs !== false && (time() - $createdAtTs) <= 10) {
+                if ($requestedGameType !== null && ($existingRoom['game_type'] ?? '') !== $requestedGameType) {
+                    $counts = getRoomPlayerCounts($pdo, (int) $existingRoom['id']);
+                    if ($counts['total_players'] <= 1) {
+                        $pdo->prepare("UPDATE rooms SET game_type = ? WHERE id = ?")
+                            ->execute([$requestedGameType, (int) $existingRoom['id']]);
+                        $existingRoom['game_type'] = $requestedGameType;
+                    }
+                }
                 $pdo->commit();
                 logRoomLifecycle('create_noop', [
                     'room_id' => (int) $existingRoom['id'],
@@ -47,7 +88,12 @@ function action_create_room($pdo, $user, $data)
                     'host_user_id' => (int) $existingRoom['host_user_id'],
                     'status' => $existingRoom['status'] ?? null,
                 ], 'Room create noop');
-                echo json_encode(['status' => 'ok', 'room_code' => $existingRoom['room_code']]);
+                echo json_encode([
+                    'status' => 'ok',
+                    'room_code' => $existingRoom['room_code'],
+                    'room_id' => (int) $existingRoom['id'],
+                    'invite_token' => buildRoomInviteToken($existingRoom),
+                ]);
                 return;
             }
         }
@@ -64,12 +110,20 @@ function action_create_room($pdo, $user, $data)
             $ipHash = hash('sha256', $ip . IP_SALT);
         }
 
-        $roomStmt = $pdo->prepare("INSERT INTO rooms (room_code, host_user_id, password, ip_hash) VALUES (?, ?, ?, ?)");
+        if ($requestedGameType !== null) {
+            $roomStmt = $pdo->prepare("INSERT INTO rooms (room_code, host_user_id, password, ip_hash, game_type) VALUES (?, ?, ?, ?, ?)");
+        } else {
+            $roomStmt = $pdo->prepare("INSERT INTO rooms (room_code, host_user_id, password, ip_hash) VALUES (?, ?, ?, ?)");
+        }
         $rid = null;
         for ($attempt = 0; $attempt < 8; $attempt++) {
             $code = generateAvailableRoomCode($pdo);
             try {
-                $roomStmt->execute([$code, $user['id'], $pass, $ipHash]);
+                if ($requestedGameType !== null) {
+                    $roomStmt->execute([$code, $user['id'], $pass, $ipHash, $requestedGameType]);
+                } else {
+                    $roomStmt->execute([$code, $user['id'], $pass, $ipHash]);
+                }
                 $rid = $pdo->lastInsertId();
                 break;
             } catch (PDOException $e) {
@@ -87,12 +141,19 @@ function action_create_room($pdo, $user, $data)
 
         $pdo->commit();
 
+        $inviteToken = buildRoomInviteToken([
+            'id' => (int) $rid,
+            'room_code' => $code,
+            'password' => $pass,
+        ]);
+
         logRoomLifecycle('created', [
             'room_id' => (int) $rid,
             'room_code' => $code,
             'actor_user_id' => (int) $user['id'],
             'host_user_id' => (int) $user['id'],
             'has_password' => $pass ? 1 : 0,
+            'game_type' => $requestedGameType,
             'status' => 'waiting',
         ], 'Room created');
         recordGamificationEvent($pdo, (int) $user['id'], 'room_created', 'room', $rid, [
@@ -100,7 +161,12 @@ function action_create_room($pdo, $user, $data)
             'has_password' => $pass ? 1 : 0,
         ]);
 
-        echo json_encode(['status' => 'ok', 'room_code' => $code]);
+        echo json_encode([
+            'status' => 'ok',
+            'room_code' => $code,
+            'room_id' => (int) $rid,
+            'invite_token' => $inviteToken,
+        ]);
     } catch (Exception $e) {
         $pdo->rollBack();
         TelegramLogger::log("Create Room Error", ['error' => $e->getMessage(), 'user_id' => $user['id']]);
@@ -116,7 +182,8 @@ function action_join_room($pdo, $user, $data)
             $pdo,
             $user,
             (string) ($data['room_code'] ?? ''),
-            (string) ($data['password'] ?? '')
+            (string) ($data['password'] ?? ''),
+            (string) ($data['invite_token'] ?? '')
         );
         $pdo->commit();
 
@@ -132,7 +199,22 @@ function action_join_room($pdo, $user, $data)
             'players_total' => $updatedCounts['total_players'],
             'humans_total' => $updatedCounts['human_players'],
         ], $result['lifecycle_message']);
-        echo json_encode(['status' => 'ok', 'room_code' => $code]);
+        echo json_encode([
+            'status' => 'ok',
+            'room_code' => $code,
+            'room_id' => (int) $room['id'],
+            'already_in_room' => ($result['lifecycle_action'] === 'join_noop'),
+        ]);
+    } catch (RoomJoinPasswordRequiredException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        echo json_encode([
+            'status' => 'error',
+            'message' => $e->getMessage(),
+            'password_required' => true,
+        ]);
+        return;
     } catch (RuntimeException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -417,10 +499,58 @@ function action_get_state($pdo, $user, $data)
 
     // Если комнаты нет
     if (!$room) {
+        $activeInvite = null;
+        try {
+            $invStmt = $pdo->prepare("
+                SELECT n.id AS notification_id,
+                       r.id AS id,
+                       r.room_code,
+                       r.password,
+                       r.game_type,
+                       u.first_name AS inviter_first_name,
+                       u.custom_name AS inviter_custom_name,
+                       (SELECT COUNT(*) FROM room_players rp WHERE rp.room_id = r.id) AS players_count
+                FROM notifications n
+                JOIN rooms r ON r.id = n.related_id
+                LEFT JOIN users u ON u.id = n.actor_user_id
+                WHERE n.user_id = ?
+                  AND n.type = 'room_invite'
+                  AND n.is_read = 0
+                  AND n.created_at > (NOW() - INTERVAL 30 MINUTE)
+                  AND r.status = 'waiting'
+                ORDER BY n.created_at DESC, n.id DESC
+                LIMIT 5
+            ");
+            $invStmt->execute([$user['id']]);
+            $inviteRows = $invStmt->fetchAll() ?: [];
+            foreach ($inviteRows as $invRow) {
+                $pCount = (int) ($invRow['players_count'] ?? 0);
+                if ($pCount > 0 && $pCount < 16) {
+                    $activeInvite = [
+                        'notification_id' => (int) $invRow['notification_id'],
+                        'room_code' => (string) $invRow['room_code'],
+                        'invite_token' => buildRoomInviteToken($invRow),
+                        'inviter_name' => sanitize_display_name(
+                            $invRow['inviter_custom_name'] ?? '',
+                            '',
+                            $invRow['inviter_first_name'] ?? '',
+                            'Друг'
+                        ),
+                        'game_type' => (string) ($invRow['game_type'] ?? 'lobby'),
+                        'players_count' => $pCount,
+                    ];
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            $activeInvite = null;
+        }
+
         echo json_encode([
             'status' => 'no_room',
             'user' => normalize_current_user_fields($user),
-            'favorites' => $favorites
+            'favorites' => $favorites,
+            'active_invite' => $activeInvite,
         ]);
         return;
     }
@@ -465,6 +595,25 @@ function action_get_state($pdo, $user, $data)
         $aStmt->execute([$user['id']]);
         $newAchievements = $aStmt->fetchAll();
     } catch (Exception $e) {
+    }
+
+    // Compute safe room metadata and invite token BEFORE removing password hash
+    $room['has_password'] = !empty($room['password']);
+    $room['invite_token'] = buildRoomInviteToken($room);
+    $room['custom_title'] = '';
+    $room['is_public'] = false;
+    try {
+        $prStmt = $pdo->prepare("SELECT title, visibility FROM public_rooms WHERE room_id = ? LIMIT 1");
+        $prStmt->execute([$room['id']]);
+        $prRow = $prStmt->fetch();
+        if ($prRow) {
+            $room['is_public'] = (($prRow['visibility'] ?? '') === 'public');
+            $rawTitle = trim((string) ($prRow['title'] ?? ''));
+            if ($rawTitle !== '' && $rawTitle !== 'Открытая комната' && $rawTitle !== 'Party Game') {
+                $room['custom_title'] = $rawTitle;
+            }
+        }
+    } catch (Throwable $e) {
     }
 
     // STATE SANITIZATION (Hide secrets from clients)
@@ -635,6 +784,163 @@ function cleanupOldRooms($pdo)
 
     } catch (Exception $e) {
         // Ignore cleanup errors
+    }
+}
+
+function action_update_room_settings($pdo, $user, $data)
+{
+    try {
+        $pdo->beginTransaction();
+
+        $room = lockRoomForRosterMutation($pdo, $user['id']);
+        if (!$room) {
+            $pdo->rollBack();
+            sendError('No room');
+        }
+        if (!(int) ($room['is_host'] ?? 0)) {
+            $pdo->rollBack();
+            sendError('Not host');
+        }
+        if (!isRoomWaitingState($room)) {
+            $pdo->rollBack();
+            sendError('Настройки комнаты доступны только до старта игры');
+        }
+
+        $roomId = (int) $room['id'];
+        $newPasswordHash = $room['password'] ?? null;
+        $passwordChanged = false;
+
+        $removePassRaw = $data['remove_password'] ?? null;
+        $shouldRemovePass = is_bool($removePassRaw)
+            ? $removePassRaw
+            : in_array(strtolower(trim((string) $removePassRaw)), ['1', 'true', 'yes', 'on'], true);
+
+        if ($shouldRemovePass) {
+            $newPasswordHash = null;
+            $passwordChanged = true;
+        } elseif (array_key_exists('password', $data) && trim((string) $data['password']) !== '') {
+            $plainPass = (string) $data['password'];
+            if (mb_strlen($plainPass) > 64) {
+                $plainPass = mb_substr($plainPass, 0, 64);
+            }
+            $newPasswordHash = password_hash($plainPass, PASSWORD_DEFAULT);
+            $passwordChanged = true;
+        }
+
+        $updatedGameType = (string) ($room['game_type'] ?? 'lobby');
+        $gameTypeChanged = false;
+        if (array_key_exists('game_type', $data)) {
+            $normalizedGame = normalizeRequestedRoomGameType($data['game_type']);
+            if ($normalizedGame !== null && $normalizedGame !== $updatedGameType) {
+                $updatedGameType = $normalizedGame;
+                $gameTypeChanged = true;
+            }
+        }
+
+        if ($passwordChanged && $gameTypeChanged) {
+            $pdo->prepare("UPDATE rooms SET password = ?, game_type = ? WHERE id = ?")
+                ->execute([$newPasswordHash, $updatedGameType, $roomId]);
+        } elseif ($passwordChanged) {
+            $pdo->prepare("UPDATE rooms SET password = ? WHERE id = ?")
+                ->execute([$newPasswordHash, $roomId]);
+        } elseif ($gameTypeChanged) {
+            $pdo->prepare("UPDATE rooms SET game_type = ? WHERE id = ?")
+                ->execute([$updatedGameType, $roomId]);
+        }
+
+        // Load existing public_rooms metadata if present
+        $existingPr = null;
+        try {
+            $prStmt = $pdo->prepare("SELECT title, description, visibility FROM public_rooms WHERE room_id = ? LIMIT 1");
+            $prStmt->execute([$roomId]);
+            $existingPr = $prStmt->fetch() ?: null;
+        } catch (Throwable $e) {
+            $existingPr = null;
+        }
+
+        $existingPublic = (($existingPr['visibility'] ?? '') === 'public');
+        $existingRawTitle = trim((string) ($existingPr['title'] ?? ''));
+        $existingTitle = ($existingRawTitle !== '' && $existingRawTitle !== 'Открытая комната' && $existingRawTitle !== 'Party Game')
+            ? $existingRawTitle
+            : '';
+
+        $hasTitleParam = array_key_exists('title', $data);
+        $customTitle = $hasTitleParam ? sanitize_public_text($data['title'], 60) : $existingTitle;
+
+        $hasPublicParam = array_key_exists('is_public', $data);
+        if ($hasPublicParam) {
+            $rawPublic = $data['is_public'];
+            $isPublic = is_bool($rawPublic)
+                ? $rawPublic
+                : in_array(strtolower(trim((string) $rawPublic)), ['1', 'true', 'yes', 'on'], true);
+        } else {
+            $isPublic = $existingPublic;
+        }
+
+        if ($hasTitleParam || $hasPublicParam) {
+            if ($isPublic) {
+                $storedTitle = $customTitle !== '' ? $customTitle : 'Открытая комната';
+                $storedDesc = (string) ($existingPr['description'] ?? '');
+                $pdo->prepare("
+                    INSERT INTO public_rooms (room_id, title, description, visibility)
+                    VALUES (?, ?, ?, 'public')
+                    ON DUPLICATE KEY UPDATE title = VALUES(title), visibility = 'public'
+                ")->execute([$roomId, $storedTitle, $storedDesc]);
+            } elseif ($customTitle !== '') {
+                $storedDesc = (string) ($existingPr['description'] ?? '');
+                try {
+                    $pdo->prepare("
+                        INSERT INTO public_rooms (room_id, title, description, visibility)
+                        VALUES (?, ?, ?, 'private')
+                        ON DUPLICATE KEY UPDATE title = VALUES(title), visibility = 'private'
+                    ")->execute([$roomId, $customTitle, $storedDesc]);
+                } catch (PDOException $e) {
+                    // Fallback if visibility column is ENUM('public', 'friends_only')
+                    $pdo->prepare("
+                        INSERT INTO public_rooms (room_id, title, description, visibility)
+                        VALUES (?, ?, ?, 'friends_only')
+                        ON DUPLICATE KEY UPDATE title = VALUES(title), visibility = 'friends_only'
+                    ")->execute([$roomId, $customTitle, $storedDesc]);
+                }
+            } else {
+                $pdo->prepare("DELETE FROM public_rooms WHERE room_id = ?")->execute([$roomId]);
+            }
+        }
+
+        $pdo->commit();
+
+        $updatedRoom = array_merge($room, [
+            'password' => $newPasswordHash,
+            'game_type' => $updatedGameType,
+        ]);
+        $inviteToken = buildRoomInviteToken($updatedRoom);
+
+        logRoomLifecycle('room_settings_updated', [
+            'room_id' => $roomId,
+            'room_code' => $room['room_code'] ?? null,
+            'actor_user_id' => (int) $user['id'],
+            'has_password' => !empty($newPasswordHash) ? 1 : 0,
+            'is_public' => $isPublic ? 1 : 0,
+            'has_custom_title' => $customTitle !== '' ? 1 : 0,
+            'game_type' => $updatedGameType,
+        ], 'Room settings updated');
+
+        echo json_encode([
+            'status' => 'ok',
+            'room_id' => $roomId,
+            'room_code' => (string) $room['room_code'],
+            'has_password' => !empty($newPasswordHash),
+            'is_public' => $isPublic,
+            'custom_title' => $customTitle,
+            'game_type' => $updatedGameType,
+            'invite_token' => $inviteToken,
+        ]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        TelegramLogger::log("Update Room Settings Error", ['error' => $e->getMessage(), 'user_id' => $user['id']]);
+        sendError('Не удалось сохранить настройки комнаты');
     }
 }
 

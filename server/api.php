@@ -353,6 +353,7 @@ $routes = [
     'generate_share_card' => 'actions/share.php',
 
     'make_room_public' => 'actions/room.php',
+    'update_room_settings' => 'actions/room.php',
     'get_public_rooms' => 'actions/room.php',
     'get_local_rooms' => 'actions/room.php',
     'create_scheduled_game' => 'actions/scheduled_games.php',

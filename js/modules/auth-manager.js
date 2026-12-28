@@ -184,18 +184,30 @@ async function initApp(tg) {
         }
 
         if (startParam) {
-            const code = startParam.startsWith('room_') ? startParam.replace('room_', '') : startParam;
+            const parsedInvite = typeof window.parseRoomInviteParam === 'function'
+                ? window.parseRoomInviteParam(startParam)
+                : null;
 
-            if (res && res.status === 'in_room' && res.room.room_code !== code) {
-                // User is in Room A, but clicked link for Room B
-                if (window.showConfirmation) {
-                    window.showConfirmation('Переход', `Перейти в комнату ${code} ? `, async () => {
-                        if (window.leaveRoom) await window.leaveRoom();
-                        if (window.joinRoom) await window.joinRoom(code);
-                    }, { confirmText: 'Перейти' });
+            if (parsedInvite) {
+                if (!window.pendingRoomInviteDeepLinkHandled) {
+                    window.pendingRoomInviteDeepLink = parsedInvite;
+                    if (typeof window.routePendingRoomInviteDeepLink === 'function') {
+                        await window.routePendingRoomInviteDeepLink(res);
+                    }
                 }
-            } else if (res.status !== 'in_room') {
-                if (window.joinRoom) await window.joinRoom(code);
+            } else {
+                const code = startParam.startsWith('room_') ? startParam.replace('room_', '') : startParam;
+
+                if (res && res.status === 'in_room' && res.room.room_code !== code) {
+                    // User is in Room A, but clicked link for Room B
+                    if (window.showConfirmation) {
+                        window.showConfirmation('Переход', `Перейти в комнату ${code} ? `, async () => {
+                            if (window.joinRoom) await window.joinRoom(code);
+                        }, { confirmText: 'Перейти' });
+                    }
+                } else if (res.status !== 'in_room') {
+                    if (window.joinRoom) await window.joinRoom(code);
+                }
             }
         }
 

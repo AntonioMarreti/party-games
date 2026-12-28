@@ -698,7 +698,7 @@ function renderLibrary() {
                 <div class="text-muted small">${minPlayersLabel}</div>
             </div>
             <button class="btn btn-sm btn-light rounded-pill px-3 fw-bold text-primary" 
-                    onclick="switchTab('home'); showScreen('lobby'); document.querySelector('[data-bs-target=\\'#createModal\\']').click();">
+                    onclick="if (typeof quickCreateRoom === 'function') { quickCreateRoom({ gameType: '${game.id}', triggerEl: this }); }">
                 Играть
             </button>
         `;
@@ -808,10 +808,17 @@ function renderPopularGames() {
     const gamesToShow = getHomeRecommendedGames().slice(0, 2);
 
     gamesToShow.forEach(game => {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = 'btn-unstyled recommended-game-card clickable';
+        const card = document.createElement('div');
+        card.className = 'recommended-game-card clickable';
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
         card.onclick = () => openGameShowcase(game.id);
+        card.onkeydown = (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                openGameShowcase(game.id);
+            }
+        };
 
         const iconColor = game.color || '#6c757d';
         const safeName = window.safeHTML ? window.safeHTML(game.name) : game.name;
@@ -830,11 +837,16 @@ function renderPopularGames() {
                 <div class="recommended-game-name">${safeName}</div>
                 <div class="recommended-game-desc">${safeDescription}</div>
                 <div class="recommended-game-meta">
-                    <span><i class="bi bi-people-fill"></i>${players}</span>
-                    <span><i class="bi bi-clock-fill"></i>${time}</span>
+                    <span>${players}</span>
+                    <span class="recommended-game-meta-dot" aria-hidden="true">·</span>
+                    <span>${time}</span>
                 </div>
             </div>
-            <i class="bi bi-chevron-right text-muted flex-shrink-0"></i>
+            <button type="button" class="btn-unstyled recommended-game-play-btn"
+                onclick="event.stopPropagation(); if (typeof quickCreateRoom === 'function') quickCreateRoom({ gameType: '${game.id}', triggerEl: this });"
+                aria-label="Играть в ${safeName}">
+                Играть
+            </button>
         `;
         list.appendChild(card);
     });
@@ -1275,13 +1287,16 @@ function openGameShowcase(gameId) {
 }
 
 async function tryGameNow(gameId) {
-    if (window.selectedGameId) window.selectedGameId = gameId;
+    window.selectedGameId = gameId;
 
-    // 1. Clear pass input for new room
+    if (typeof window.quickCreateRoom === 'function') {
+        await window.quickCreateRoom({ gameType: gameId });
+        return;
+    }
+
+    // Fallback to legacy createRoom
     const passInput = document.getElementById('create-room-pass');
     if (passInput) passInput.value = '';
-
-    // 2. Create the room
     if (window.createRoom) {
         await window.createRoom();
     }

@@ -1,7 +1,7 @@
 <!-- Tab: Home -->
 <div id="tab-home" class="tab-content active-tab">
     <div class="header-bg home-hero">
-        <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+        <div class="d-flex align-items-center justify-content-between gap-3">
             <div>
                 <div class="header-title">Во что поиграем?</div>
             </div>
@@ -12,26 +12,36 @@
                     <span id="home-friends-badge" class="home-icon-badge" style="display:none;">0</span>
                 </button>
                 <button type="button" id="home-daily-tasks-button" class="btn-unstyled home-daily-tasks-button"
-                    onclick="openDailyTasksEntry()" aria-label="Ежедневные задания">
+                    onclick="openDailyTasksEntry()" aria-label="Задания дня" title="Задания дня">
                     <i class="bi bi-calendar2-check" aria-hidden="true"></i>
-                    <i class="bi bi-stars" aria-hidden="true"></i>
                 </button>
             </div>
         </div>
-        <p class="home-hero-text mb-0">
-            Создайте комнату, позовите друзей и начните за минуту.
-        </p>
     </div>
 
     <div class="content-wrapper home-flow">
-        <button type="button" class="btn-unstyled home-primary-cta" data-bs-toggle="modal" data-bs-target="#createModal">
-            <span class="home-primary-cta-icon"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
-            <span>
-                <span class="home-primary-cta-title">Собрать компанию</span>
-                <span class="home-primary-cta-desc">Создать комнату и отправить приглашение</span>
+        <div id="home-primary-cta" class="home-primary-cta" role="button" tabindex="0"
+            data-home-cta-state="create"
+            onclick="handleHomePrimaryCtaClick(event)"
+            onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleHomePrimaryCtaClick(event); }">
+            <span class="home-primary-cta-icon" id="home-primary-cta-icon">
+                <i class="bi bi-people-fill" aria-hidden="true"></i>
             </span>
-            <i class="bi bi-chevron-right ms-auto" aria-hidden="true"></i>
-        </button>
+            <span class="home-primary-cta-copy">
+                <span class="home-primary-cta-title" id="home-primary-cta-title">Собрать компанию</span>
+                <span class="home-primary-cta-desc" id="home-primary-cta-desc">Открыть комнату и позвать друзей</span>
+            </span>
+            <span class="home-primary-cta-tail">
+                <span class="home-primary-cta-action-pill" id="home-primary-cta-action-pill" hidden>Войти</span>
+                <button type="button" id="home-primary-cta-dismiss" class="btn-unstyled home-primary-cta-dismiss"
+                    onclick="dismissHomeActiveInvite(event)" aria-label="Скрыть приглашение" title="Скрыть" hidden>
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+                <span class="home-primary-cta-chevron" id="home-primary-cta-chevron" aria-hidden="true">
+                    <i class="bi bi-chevron-right"></i>
+                </span>
+            </span>
+        </div>
 
         <div class="home-secondary-actions">
             <button type="button" class="btn-unstyled home-secondary-action" data-bs-toggle="modal" data-bs-target="#joinModal">

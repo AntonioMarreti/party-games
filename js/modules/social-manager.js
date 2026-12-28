@@ -1865,9 +1865,8 @@ async function inviteFriendToPlay(friendId, event) {
             if (typeof window.showScreen === 'function') {
                 window.showScreen('lobby');
             }
-            const createTrigger = document.querySelector('[data-bs-target="#createModal"]');
-            if (createTrigger) {
-                createTrigger.click();
+            if (typeof window.quickCreateRoom === 'function') {
+                window.quickCreateRoom();
             } else if (typeof window.showModal === 'function') {
                 window.showModal('createModal');
             }

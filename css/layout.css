@@ -179,7 +179,7 @@ body.tg-dark-theme.dark-mode .header-bg {
     --bottom-nav-muted: var(--app-text-muted);
     --bottom-nav-active: var(--app-accent-ink, var(--app-accent));
     position: fixed;
-    bottom: calc(20px + var(--app-safe-bottom));
+    bottom: calc(8px + var(--app-safe-bottom));
     left: 50%;
     transform: translateX(-50%);
     width: 90%;

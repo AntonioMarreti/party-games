@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../lib/public_app_url.php';
+require_once __DIR__ . '/../lib/room_lifecycle.php';
 
 // === FRIENDSHIP ACTIONS ===
 
@@ -585,8 +586,8 @@ function action_invite_friends($pdo, $user, $data) {
     }
 
     $roomId = intval($data['room_id']);
-    // Check if room exists AND get code
-    $stmt = $pdo->prepare("SELECT id, room_code FROM rooms WHERE id = ?"); 
+    // Check if room exists (waiting) AND get code, password hash, game_type
+    $stmt = $pdo->prepare("SELECT id, room_code, password, game_type FROM rooms WHERE id = ? AND status = 'waiting'");
     $stmt->execute([$roomId]);
     $room = $stmt->fetch();
 
@@ -595,7 +596,7 @@ function action_invite_friends($pdo, $user, $data) {
         sendError('Комната не найдена (или закрыта)');
     }
 
-    // Verify room access: user must be host or in room_players
+    // Verify room access: user must be host or in room_players (both Host and Guests may invite)
     try {
         $accessStmt = $pdo->prepare("SELECT 1 FROM room_players WHERE room_id = ? AND user_id = ?");
         $accessStmt->execute([$roomId, $user['id']]);
@@ -641,13 +642,30 @@ function action_invite_friends($pdo, $user, $data) {
     $stmt->execute(array_merge([$currentUserId, $currentUserId], $friendIds));
     $friends = $stmt->fetchAll();
 
+    $inviteToken = buildRoomInviteToken($room);
+    $startAppParam = $inviteToken !== '' ? $inviteToken : (string) $room['room_code'];
+
     foreach ($friends as $friend) {
+        // Record in-app room_invite notification so friend sees invite card on Home
+        try {
+            $pdo->prepare("DELETE FROM notifications WHERE user_id = ? AND type = 'room_invite' AND related_id = ? AND is_read = 0")
+                ->execute([(int) $friend['id'], $roomId]);
+            if (function_exists('createNotification')) {
+                createNotification($pdo, (int) $friend['id'], 'room_invite', $currentUserId, $roomId);
+            } else {
+                $pdo->prepare("INSERT INTO notifications (user_id, type, actor_user_id, related_id) VALUES (?, 'room_invite', ?, ?)")
+                    ->execute([(int) $friend['id'], $currentUserId, $roomId]);
+            }
+        } catch (Throwable $e) {
+            // Best-effort in-app invite notification; never block Telegram delivery
+        }
+
         if (!empty($friend['telegram_id'])) {
             try {
                 $senderName = !empty($user['custom_name']) ? $user['custom_name'] : $user['first_name'];
                 $senderHtml = htmlspecialchars((string) $senderName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 $publicBotUsername = defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '' ? PUBLIC_BOT_USERNAME : 'moodonapp';
-                $roomUrl = "https://t.me/" . $publicBotUsername . "/app?startapp={$room['room_code']}";
+                $roomUrl = "https://t.me/" . $publicBotUsername . "/app?startapp={$startAppParam}";
                 $urlHtml = htmlspecialchars($roomUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 $richHtml = '<h3>🎮 Приглашение в игру</h3>'
                     . "<p>{$senderHtml} зовёт тебя поиграть!</p>"

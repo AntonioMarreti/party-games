@@ -1,5 +1,78 @@
 <?php
 
+if (!class_exists('RoomJoinPasswordRequiredException')) {
+    class RoomJoinPasswordRequiredException extends RuntimeException
+    {
+    }
+}
+
+function getRoomInviteSigningSecret(): string
+{
+    if (function_exists('moodRealtimeKey')) {
+        $wsKey = (string) moodRealtimeKey();
+        if ($wsKey !== '') {
+            return $wsKey;
+        }
+    }
+
+    $envWsKey = (string) getenv('MOODON_WS_KEY');
+    if (strlen($envWsKey) >= 32) {
+        return $envWsKey;
+    }
+
+    $parts = [];
+    foreach (['BOT_TOKEN', 'IP_SALT', 'DB_PASS', 'DEV_LOGIN_SECRET'] as $constName) {
+        if (defined($constName)) {
+            $val = (string) constant($constName);
+            if ($val !== '') {
+                $parts[] = $constName . '=' . $val;
+            }
+        }
+    }
+
+    if (!empty($parts)) {
+        return hash('sha256', 'moodon_room_invite_v1|' . implode('|', $parts));
+    }
+
+    // Isolated unit-test fallback when server/config.php is not loaded.
+    return hash('sha256', 'moodon_room_invite_fallback|' . __DIR__ . '|' . php_uname('n'));
+}
+
+function buildRoomInviteToken(array $room): string
+{
+    $roomId = (int) ($room['id'] ?? 0);
+    $roomCode = strtoupper(trim((string) ($room['room_code'] ?? '')));
+    if ($roomId <= 0 || !preg_match('/^[A-Z0-9]{6}$/', $roomCode)) {
+        return '';
+    }
+
+    $passwordHash = (string) ($room['password'] ?? '');
+    $payload = 'inv|' . $roomId . '|' . $roomCode . '|' . $passwordHash;
+    $sig16 = substr(hash_hmac('sha256', $payload, getRoomInviteSigningSecret()), 0, 16);
+
+    return 'inv_' . $roomCode . '_' . $sig16;
+}
+
+function verifyRoomInviteToken(array $room, string $inviteToken): bool
+{
+    $token = trim($inviteToken);
+    if (!preg_match('/^inv_([A-Z0-9]{6})_([a-f0-9]{16})$/', $token, $matches)) {
+        return false;
+    }
+
+    $roomCode = strtoupper(trim((string) ($room['room_code'] ?? '')));
+    if ($roomCode === '' || $matches[1] !== $roomCode) {
+        return false;
+    }
+
+    $expected = buildRoomInviteToken($room);
+    if ($expected === '') {
+        return false;
+    }
+
+    return hash_equals($expected, $token);
+}
+
 function roomLifecycleFail(string $message): void
 {
     throw new RuntimeException($message);
@@ -526,9 +599,16 @@ function clearUserRooms($pdo, $userId, $onlyRoomId = null)
     }
 }
 
-function performRoomJoin($pdo, array $user, string $roomCode, string $password = ''): array
+function performRoomJoin($pdo, array $user, string $roomCode, string $password = '', string $inviteToken = ''): array
 {
-    $code = strtoupper($roomCode);
+    $token = trim($inviteToken);
+    $code = strtoupper(trim($roomCode));
+    if ($code === '' && preg_match('/^inv_([A-Za-z0-9]{6})_([a-fA-F0-9]{16})$/', $token, $m)) {
+        $code = strtoupper($m[1]);
+        $token = 'inv_' . $code . '_' . strtolower($m[2]);
+    } elseif (preg_match('/^inv_([A-Za-z0-9]{6})_([a-fA-F0-9]{16})$/', $token, $m)) {
+        $token = 'inv_' . strtoupper($m[1]) . '_' . strtolower($m[2]);
+    }
 
     $userLockStmt = $pdo->prepare("SELECT id FROM users WHERE id = ? FOR UPDATE");
     $userLockStmt->execute([$user['id']]);
@@ -543,8 +623,18 @@ function performRoomJoin($pdo, array $user, string $roomCode, string $password =
     if (!isRoomWaitingState($room)) {
         roomLifecycleFail('В эту комнату сейчас нельзя войти');
     }
-    if (!empty($room['password']) && !password_verify($password, $room['password'])) {
-        roomLifecycleFail('Неверный пароль');
+
+    $hasValidInvite = ($token !== '' && verifyRoomInviteToken($room, $token));
+    if (!empty($room['password']) && !$hasValidInvite) {
+        if ($password === '') {
+            $msg = $token !== ''
+                ? 'Ссылка устарела — введите пароль комнаты'
+                : 'Для входа в комнату нужен пароль';
+            throw new RoomJoinPasswordRequiredException($msg);
+        }
+        if (!password_verify($password, $room['password'])) {
+            throw new RoomJoinPasswordRequiredException('Неверный пароль');
+        }
     }
 
     $stmt = $pdo->prepare("SELECT room_id FROM room_players WHERE user_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE");

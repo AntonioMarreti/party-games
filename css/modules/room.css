@@ -75,32 +75,142 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 0 2px;
 }
 
+.room-top-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.room-title-group {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 3px;
+}
+
 .room-title {
-    font-size: 1.45rem;
+    font-size: 1.15rem;
     font-weight: 800;
-    color: var(--text-main);
+    color: var(--app-text, var(--text-main));
     letter-spacing: -0.02em;
+    line-height: 1.2;
     margin: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.room-status-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 0 2px 0 48px;
+    margin-top: -4px;
+}
+
+.room-status-badges[hidden] {
+    display: none !important;
+}
+
+.room-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--app-accent-ink, var(--app-accent));
+    background: var(--app-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)) 40%, transparent);
+    white-space: nowrap;
+}
+
+body.dark-mode .room-status-pill,
+body[data-theme="dark"] .room-status-pill {
+    background: color-mix(in srgb, var(--app-accent), transparent 78%);
+    border-color: color-mix(in srgb, var(--app-accent), transparent 50%);
+    color: var(--app-accent);
+}
+
+.room-status-pill--neutral,
+body.dark-mode .room-status-pill--neutral,
+body[data-theme="dark"] .room-status-pill--neutral {
+    color: var(--app-text-muted, var(--text-muted));
+    background: var(--app-surface);
+    border-color: var(--app-border);
+}
+
+.room-top-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.room-settings-btn {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    border-radius: 12px;
+    border: 1px solid var(--app-border, var(--border-main));
+    background: var(--app-surface, var(--bg-card));
+    color: var(--app-text, var(--text-main));
+    font-size: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--thermal-shadow-soft, 0 2px 8px rgba(0, 0, 0, 0.05));
+    cursor: pointer;
+    transition: transform 0.14s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.room-settings-btn::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+}
+
+.room-settings-btn:active {
+    transform: scale(0.94);
 }
 
 .room-leave-btn {
+    position: relative;
     min-height: 38px;
     height: 38px;
-    padding: 0 13px;
+    padding: 0 11px;
     border-radius: 9999px;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
     color: #c81e1e;
     background: color-mix(in srgb, var(--status-error), transparent 90%);
     border: 1px solid color-mix(in srgb, var(--status-error), transparent 76%);
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     transition: all 0.15s ease;
     cursor: pointer;
+}
+
+.room-leave-btn::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
 }
 
 body.dark-mode .room-leave-btn,
@@ -249,7 +359,7 @@ body[data-theme="dark"] .room-leave-btn {
 .qr-modal-telegram-btn:hover,
 .qr-modal-telegram-btn:focus,
 .qr-modal-telegram-btn:active {
-    background: linear-gradient(135deg, #24A1DE 0%, #1B87BE 100%) !important;
+    background: linear-gradient(135deg, #1274AA 0%, #0E5F8E 100%) !important;
     color: #FFFFFF !important;
     border: none !important;
     font-size: 16px;
@@ -372,10 +482,17 @@ body[data-theme="dark"] .room-leave-btn {
     font-size: 12px;
     font-weight: 700;
     color: var(--app-accent-ink, var(--app-accent));
-    background: var(--app-accent-soft);
-    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)) 22%, transparent);
-    padding: 5px 10px;
-    border-radius: 9px;
+    background: var(--app-surface);
+    border: 1.5px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)) 56%, transparent);
+    padding: 6px 11px;
+    border-radius: 10px;
+}
+
+body.dark-mode .game-setting-change-chip,
+body[data-theme="dark"] .game-setting-change-chip {
+    background: color-mix(in srgb, var(--app-accent), transparent 82%);
+    border-color: color-mix(in srgb, var(--app-accent), transparent 38%);
+    color: var(--app-accent);
 }
 
 /* === 5. Players Section === */
@@ -425,12 +542,19 @@ body[data-theme="dark"] .room-leave-btn {
     font-size: 13px;
     font-weight: 700;
     color: var(--app-accent-ink, var(--app-accent));
-    background: var(--app-accent-soft);
-    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)) 22%, transparent);
+    background: var(--app-surface);
+    border: 1.5px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)) 56%, transparent);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+
+body.dark-mode .room-invite-link,
+body[data-theme="dark"] .room-invite-link {
+    background: color-mix(in srgb, var(--app-accent), transparent 82%);
+    border-color: color-mix(in srgb, var(--app-accent), transparent 38%);
+    color: var(--app-accent);
 }
 
 .room-invite-link::after {

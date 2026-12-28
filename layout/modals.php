@@ -230,7 +230,7 @@
                         <input type="text" id="join-room-code"
                             class="form-control lobby-modal-code-input"
                             placeholder="Введите 6 символов"
-                            autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
+                            autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="160">
                     </div>
 
                     <button type="button" id="join-room-pass-toggle"
@@ -308,6 +308,58 @@
     </div>
 </div>
 
+<!-- 8.0 Room Settings Modal (Host inside Lobby) -->
+<div class="modal fade lobby-modal" id="roomSettingsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow" style="border-radius: 24px;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Настройки комнаты</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <form class="lobby-modal-form" onsubmit="saveRoomSettings(); return false;">
+                    <div class="lobby-modal-field">
+                        <label class="lobby-modal-label" for="room-settings-title">Название комнаты</label>
+                        <input type="text" id="room-settings-title" class="form-control" maxlength="60"
+                            placeholder="Например: Вечерний Бункер" autocomplete="off">
+                    </div>
+                    <div class="create-room-toggles">
+                        <label class="create-room-public-row" for="room-settings-pass-toggle">
+                            <span class="create-room-public-copy">
+                                <span class="create-room-public-title">Защитить паролем</span>
+                                <span class="create-room-public-help">Понадобится при входе по коду</span>
+                            </span>
+                            <span class="form-check form-switch create-room-public-switch">
+                                <input class="form-check-input" type="checkbox" id="room-settings-pass-toggle"
+                                    onchange="toggleRoomSettingsPassword(this.checked)"
+                                    aria-expanded="false" aria-controls="room-settings-pass-wrap">
+                            </span>
+                        </label>
+                        <div id="room-settings-pass-wrap" class="lobby-modal-field create-room-pass-field" hidden>
+                            <label class="lobby-modal-label visually-hidden" for="room-settings-pass">Пароль комнаты</label>
+                            <input type="password" id="room-settings-pass" class="form-control" maxlength="64"
+                                placeholder="Введите пароль" autocomplete="new-password">
+                            <div id="room-settings-pass-hint" class="room-settings-pass-hint" hidden>
+                                Пусто — текущий пароль сохранится
+                            </div>
+                        </div>
+                        <label class="create-room-public-row" for="room-settings-public">
+                            <span class="create-room-public-copy">
+                                <span class="create-room-public-title">Сделать публичной</span>
+                                <span class="create-room-public-help">Комната появится в открытых играх</span>
+                            </span>
+                            <span class="form-check form-switch create-room-public-switch">
+                                <input class="form-check-input" type="checkbox" id="room-settings-public">
+                            </span>
+                        </label>
+                    </div>
+                    <button type="submit" id="room-settings-submit" class="btn btn-primary lobby-modal-primary-btn">Сохранить</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- 8.1 Scheduled Game Modal -->
 <div class="modal fade lobby-modal" id="scheduledGameModal" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false" data-bs-focus="false">
     <div class="modal-dialog modal-dialog-centered">
@@ -363,17 +415,14 @@
 
 <!-- 9. QR Invite Modal -->
 <div class="modal fade" id="qrInviteModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered" style="width: 85%; max-width: 480px;">
-        <div class="modal-content system-modal border-0 shadow-lg" style="border-radius: 32px; padding: 20px; position: relative;">
+    <div class="modal-dialog modal-dialog-centered" style="width: 88%; max-width: 440px;">
+        <div class="modal-content system-modal border-0 shadow-lg" style="border-radius: 26px; padding: 20px; position: relative;">
             <button type="button" class="btn-close position-absolute top-0 end-0 m-3"
-                data-bs-dismiss="modal" aria-label="Close"
+                data-bs-dismiss="modal" aria-label="Закрыть"
                 style="z-index: 10;"></button>
-            <div class="d-flex justify-content-center mb-2">
-                <div style="width: 40px; height: 4px; background: #E0E0E0; border-radius: 2px;"></div>
-            </div>
-            <div class="text-center">
-                <h5 class="fw-bold mb-4 system-modal-title" style="font-size: 18px;">Комната <span
-                        id="modal-room-code-title">...</span></h5>
+            <div class="text-center pt-1">
+                <h5 class="fw-bold mb-3 system-modal-title" style="font-size: 18px; padding: 0 42px;">Пригласить в комнату</h5>
+                <span id="modal-room-code-title" hidden>...</span>
                 <div class="d-flex justify-content-center mb-3">
                     <div id="modal-qr-code"
                         style="padding: 12px; border-radius: 20px; border: 2px solid #F8F9FA; background: white; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.05));">

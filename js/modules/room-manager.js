@@ -10,6 +10,8 @@ let lastPlayersJson = '';
 let isCreateRoomPending = false;
 let isJoinRoomPending = false;
 let isScheduledGameSubmitPending = false;
+let isRoomSettingsSaving = false;
+window._dismissedInviteNotificationIds = window._dismissedInviteNotificationIds || new Set();
 
 function setPollingSuspended(value) {
     window.__pgSuspendPolling = !!value;
@@ -41,6 +43,382 @@ function markReplayFlowCompleted() {
 }
 
 // === ROOM ACTIONS ===
+
+async function quickCreateRoom(options = {}) {
+    if (isCreateRoomPending) return { status: 'ignored' };
+    if (typeof window.apiRequest !== 'function') return { status: 'error' };
+
+    const gameType = options.gameType ? String(options.gameType).trim() : '';
+    const triggerEl = options.triggerEl instanceof Element ? options.triggerEl : null;
+
+    // If user is already Host of a waiting room and clicked a specific game, switch game & return to lobby.
+    if (gameType && window.currentRoomCode && window.isHost && (window.currentRoomStatus || 'waiting') === 'waiting') {
+        window.selectedGameId = gameType;
+        window.roomMinimizedToHome = false;
+        isCreateRoomPending = true;
+        if (triggerEl) triggerEl.classList.add('is-loading');
+        try {
+            await window.apiRequest({ action: 'update_room_settings', game_type: gameType });
+            if (typeof window.showScreen === 'function') window.showScreen('room');
+            if (typeof window.checkState === 'function') await window.checkState({ force: true });
+            return { status: 'ok', switched: true };
+        } finally {
+            if (triggerEl) triggerEl.classList.remove('is-loading');
+            isCreateRoomPending = false;
+        }
+    }
+
+    if (gameType) {
+        window.selectedGameId = gameType;
+    }
+
+    isCreateRoomPending = true;
+    setPollingSuspended(true);
+    if (triggerEl) {
+        triggerEl.classList.add('is-loading');
+        if ('disabled' in triggerEl) triggerEl.disabled = true;
+    }
+
+    try {
+        const payload = { action: 'create_room' };
+        if (gameType) payload.game_type = gameType;
+        const res = await window.apiRequest(payload);
+        if (res && res.status === 'ok') {
+            markReplayFlowCompleted();
+            window.currentRoomCode = res.room_code || window.currentRoomCode;
+            if (res.room_id) window.currentRoomId = res.room_id;
+            if (res.invite_token) window.currentRoomInviteToken = res.invite_token;
+            window.currentRoomStatus = 'waiting';
+            window.isHost = true;
+            window.roomMinimizedToHome = false;
+            window.homeActiveInvite = null;
+
+            if (typeof window.checkState === 'function') await window.checkState({ force: true });
+            if (typeof window.handlePendingFriendInviteOnRoomCreated === 'function') {
+                window.handlePendingFriendInviteOnRoomCreated();
+            }
+            return res;
+        }
+        if (window.showAlert) {
+            window.showAlert('Не удалось создать комнату', res?.message || 'Попробуйте ещё раз', 'error');
+        }
+        return res || { status: 'error' };
+    } finally {
+        if (triggerEl) {
+            triggerEl.classList.remove('is-loading');
+            if ('disabled' in triggerEl) triggerEl.disabled = false;
+        }
+        setPollingSuspended(false);
+        isCreateRoomPending = false;
+    }
+}
+
+function minimizeRoomToHome() {
+    window.roomMinimizedToHome = true;
+    if (typeof window.switchTab === 'function') {
+        window.switchTab('home');
+    }
+    if (typeof window.showScreen === 'function') {
+        window.showScreen('lobby');
+    }
+    renderHomePrimaryCta();
+    if (window.ThemeManager?.triggerHaptic) {
+        window.ThemeManager.triggerHaptic('impact', 'light');
+    }
+}
+
+function toggleRoomSettingsPassword(forceOpen = null) {
+    const wrap = document.getElementById('room-settings-pass-wrap');
+    const toggleEl = document.getElementById('room-settings-pass-toggle');
+    const passInput = document.getElementById('room-settings-pass');
+    const hintEl = document.getElementById('room-settings-pass-hint');
+    if (!wrap) return;
+
+    const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
+    wrap.hidden = !shouldOpen;
+    if (toggleEl) {
+        toggleEl.checked = shouldOpen;
+        toggleEl.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+    const alreadyHasPassword = Boolean(window.currentRoomState?.has_password);
+    if (hintEl) {
+        hintEl.hidden = !(shouldOpen && alreadyHasPassword);
+    }
+    if (passInput) {
+        passInput.placeholder = alreadyHasPassword ? 'Новый пароль' : 'Введите пароль';
+        if (!shouldOpen) {
+            passInput.value = '';
+        } else {
+            setTimeout(() => passInput.focus(), 40);
+        }
+    }
+}
+
+function openRoomSettingsModal() {
+    if (!window.isHost) return;
+    const room = window.currentRoomState || {};
+    const titleInput = document.getElementById('room-settings-title');
+    const passInput = document.getElementById('room-settings-pass');
+    const publicCheckbox = document.getElementById('room-settings-public');
+
+    if (titleInput) titleInput.value = String(room.custom_title || '');
+    if (passInput) passInput.value = '';
+    if (publicCheckbox) publicCheckbox.checked = Boolean(room.is_public);
+    toggleRoomSettingsPassword(Boolean(room.has_password));
+
+    const modalEl = document.getElementById('roomSettingsModal');
+    if (modalEl && window.bootstrap?.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    } else if (window.showModal) {
+        window.showModal('roomSettingsModal');
+    }
+}
+
+async function saveRoomSettings() {
+    if (isRoomSettingsSaving || !window.isHost) return;
+    if (typeof window.apiRequest !== 'function') return;
+
+    const titleInput = document.getElementById('room-settings-title');
+    const passToggle = document.getElementById('room-settings-pass-toggle');
+    const passInput = document.getElementById('room-settings-pass');
+    const publicCheckbox = document.getElementById('room-settings-public');
+    const submitBtn = document.getElementById('room-settings-submit');
+
+    const title = titleInput ? titleInput.value.trim() : '';
+    const wantPassword = Boolean(passToggle && passToggle.checked);
+    const newPassword = passInput ? passInput.value : '';
+    const hadPassword = Boolean(window.currentRoomState?.has_password);
+    const isPublic = Boolean(publicCheckbox && publicCheckbox.checked);
+
+    if (wantPassword && !hadPassword && !newPassword.trim()) {
+        if (window.showAlert) {
+            window.showAlert('Укажите пароль', 'Введите пароль или выключите защиту паролем', 'warning');
+        }
+        if (passInput) passInput.focus();
+        return;
+    }
+
+    const payload = {
+        action: 'update_room_settings',
+        title,
+        is_public: isPublic ? '1' : '0'
+    };
+    if (!wantPassword) {
+        payload.remove_password = '1';
+    } else if (newPassword.trim() !== '') {
+        payload.password = newPassword;
+    }
+
+    isRoomSettingsSaving = true;
+    const prevBtnText = submitBtn ? submitBtn.textContent : '';
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Сохранение...';
+    }
+
+    try {
+        const res = await window.apiRequest(payload);
+        if (res && res.status === 'ok') {
+            window.currentRoomInviteToken = res.invite_token || window.currentRoomInviteToken || '';
+            window.currentRoomState = Object.assign({}, window.currentRoomState || {}, {
+                has_password: Boolean(res.has_password),
+                is_public: Boolean(res.is_public),
+                custom_title: String(res.custom_title || ''),
+                invite_token: window.currentRoomInviteToken
+            });
+            updateRoomHeaderUI(window.currentRoomState, window.isHost);
+
+            const modalEl = document.getElementById('roomSettingsModal');
+            if (modalEl && window.bootstrap?.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            } else if (window.closeModal) {
+                window.closeModal('roomSettingsModal');
+            }
+
+            if (window.showToast) {
+                window.showToast('Настройки сохранены', 'success');
+            }
+            if (typeof window.checkState === 'function') {
+                window.checkState({ force: true });
+            }
+        } else if (window.showAlert) {
+            window.showAlert('Ошибка', res?.message || 'Не удалось сохранить настройки', 'error');
+        }
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = prevBtnText || 'Сохранить';
+        }
+        isRoomSettingsSaving = false;
+    }
+}
+
+function updateRoomHeaderUI(room, isHost) {
+    const titleEl = document.getElementById('room-header-title');
+    if (titleEl) {
+        const customTitle = String(room?.custom_title || '').trim();
+        titleEl.textContent = customTitle || 'Комната';
+    }
+
+    const badgesEl = document.getElementById('room-status-badges');
+    if (badgesEl) {
+        const badges = [];
+        if (room?.has_password) {
+            badges.push('<span class="room-status-pill room-status-pill--neutral" title="Комната защищена паролем"><i class="bi bi-lock-fill" aria-hidden="true"></i><span>Пароль</span></span>');
+        }
+        if (room?.is_public) {
+            badges.push('<span class="room-status-pill" title="Публичная комната"><i class="bi bi-globe2" aria-hidden="true"></i><span>Публичная</span></span>');
+        }
+        if (badges.length > 0) {
+            badgesEl.innerHTML = badges.join('');
+            badgesEl.hidden = false;
+        } else {
+            badgesEl.innerHTML = '';
+            badgesEl.hidden = true;
+        }
+    }
+
+    const settingsBtn = document.getElementById('btn-room-settings');
+    if (settingsBtn) {
+        settingsBtn.style.display = isHost ? 'inline-flex' : 'none';
+    }
+}
+
+function formatPlayersCountRussian(count) {
+    const n = Math.max(1, Number(count || 1));
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    let noun = 'игроков';
+    if (mod100 < 11 || mod100 > 14) {
+        if (mod10 === 1) noun = 'игрок';
+        else if (mod10 >= 2 && mod10 <= 4) noun = 'игрока';
+    }
+    return `${n} ${noun}`;
+}
+
+function getHomeCtaGameLabel(gameType) {
+    if (!gameType || gameType === 'lobby') return '';
+    return getPublicRoomGameName(gameType);
+}
+
+function renderHomePrimaryCta() {
+    const cta = document.getElementById('home-primary-cta');
+    const iconWrap = document.getElementById('home-primary-cta-icon');
+    const titleEl = document.getElementById('home-primary-cta-title');
+    const descEl = document.getElementById('home-primary-cta-desc');
+    const dismissBtn = document.getElementById('home-primary-cta-dismiss');
+    const actionPill = document.getElementById('home-primary-cta-action-pill');
+    const chevronEl = document.getElementById('home-primary-cta-chevron');
+    if (!cta || !titleEl || !descEl) return;
+
+    // Priority 1: Active room session
+    if (window.currentRoomCode) {
+        const room = window.currentRoomState || {};
+        const isPlaying = (room.status || window.currentRoomStatus) === 'playing';
+        const gameType = room.game_type && room.game_type !== 'lobby'
+            ? room.game_type
+            : (window.selectedGameId || 'lobby');
+        const gameName = getHomeCtaGameLabel(gameType);
+        const playersCount = Array.isArray(window.currentGamePlayers) && window.currentGamePlayers.length > 0
+            ? window.currentGamePlayers.length
+            : 1;
+        const parts = [];
+        if (gameName) parts.push(gameName);
+        parts.push(String(window.currentRoomCode));
+        parts.push(formatPlayersCountRussian(playersCount));
+
+        cta.dataset.homeCtaState = 'return';
+        if (iconWrap) iconWrap.innerHTML = `<i class="bi ${isPlaying ? 'bi-controller' : 'bi-door-open-fill'}" aria-hidden="true"></i>`;
+        titleEl.textContent = isPlaying ? 'Вернуться в игру' : 'Вернуться в комнату';
+        descEl.textContent = parts.join(' · ');
+        if (actionPill) actionPill.hidden = true;
+        if (dismissBtn) dismissBtn.hidden = true;
+        if (chevronEl) chevronEl.hidden = false;
+        return;
+    }
+
+    // Priority 2: Active invite from a friend
+    const invite = window.homeActiveInvite;
+    if (invite && invite.room_code) {
+        const inviter = String(invite.inviter_name || 'Друг').trim() || 'Друг';
+        const gameName = getHomeCtaGameLabel(invite.game_type);
+        const playersCount = Math.max(1, Number(invite.players_count || 1));
+
+        cta.dataset.homeCtaState = 'invite';
+        if (iconWrap) iconWrap.innerHTML = '<i class="bi bi-envelope-open-fill" aria-hidden="true"></i>';
+        titleEl.textContent = gameName ? `${inviter} зовёт в\u00A0${gameName}` : `${inviter} зовёт в\u00A0комнату`;
+        descEl.textContent = `Внутри ${formatPlayersCountRussian(playersCount)}`;
+        if (actionPill) actionPill.hidden = false;
+        if (dismissBtn) dismissBtn.hidden = false;
+        if (chevronEl) chevronEl.hidden = true;
+        return;
+    }
+
+    // Priority 3: Default create state
+    cta.dataset.homeCtaState = 'create';
+    if (iconWrap) iconWrap.innerHTML = '<i class="bi bi-people-fill" aria-hidden="true"></i>';
+    titleEl.textContent = 'Собрать компанию';
+    descEl.textContent = 'Открыть комнату и позвать друзей';
+    if (actionPill) actionPill.hidden = true;
+    if (dismissBtn) dismissBtn.hidden = true;
+    if (chevronEl) chevronEl.hidden = false;
+}
+
+async function dismissHomeActiveInvite(event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const invite = window.homeActiveInvite;
+    window.homeActiveInvite = null;
+    if (invite && invite.notification_id) {
+        window._dismissedInviteNotificationIds.add(Number(invite.notification_id));
+        if (typeof window.apiRequest === 'function') {
+            window.apiRequest({
+                action: 'mark_notification_read',
+                notification_id: invite.notification_id
+            }).catch(() => {});
+        }
+    }
+    renderHomePrimaryCta();
+}
+
+async function handleHomePrimaryCtaClick(event) {
+    if (event?.target?.closest?.('#home-primary-cta-dismiss')) return;
+    const cta = document.getElementById('home-primary-cta');
+    const state = cta?.dataset?.homeCtaState || 'create';
+
+    if (state === 'return' && window.currentRoomCode) {
+        window.roomMinimizedToHome = false;
+        const isPlaying = (window.currentRoomState?.status || window.currentRoomStatus) === 'playing';
+        if (typeof window.showScreen === 'function') {
+            window.showScreen(isPlaying ? 'game' : 'room');
+        }
+        if (typeof window.checkState === 'function') {
+            window.checkState({ force: true });
+        }
+        return;
+    }
+
+    if (state === 'invite' && window.homeActiveInvite) {
+        const invite = window.homeActiveInvite;
+        window.homeActiveInvite = null;
+        if (invite.notification_id) {
+            window._dismissedInviteNotificationIds.add(Number(invite.notification_id));
+            if (typeof window.apiRequest === 'function') {
+                window.apiRequest({
+                    action: 'mark_notification_read',
+                    notification_id: invite.notification_id
+                }).catch(() => {});
+            }
+        }
+        renderHomePrimaryCta();
+        await joinRoom(invite.room_code, '', { inviteToken: invite.invite_token || '' });
+        return;
+    }
+
+    await quickCreateRoom({ triggerEl: cta });
+}
 
 async function createRoom() {
     if (isCreateRoomPending) return;
@@ -201,23 +579,50 @@ function getPublicRoomGameMeta(gameType) {
     };
 }
 
-function extractRoomCodeFromText(raw) {
+function extractRoomInviteFromText(raw) {
     const text = String(raw || '').trim();
-    if (!text) return '';
+    if (!text) return { roomCode: '', inviteToken: '' };
 
-    const patterns = [
-        /[?&](?:startapp|room_code|code)=(?:join_)?([A-Za-z0-9]{6})\b/i,
-        /\bjoin_([A-Za-z0-9]{6})\b/i,
-        /\b([A-Za-z0-9]{6})\b/
+    const tokenPatterns = [
+        /[?&]startapp=(inv_[A-Za-z0-9]{6}_[a-fA-F0-9]{16})\b/i,
+        /\b(inv_[A-Za-z0-9]{6}_[a-fA-F0-9]{16})\b/i
     ];
-    for (const pattern of patterns) {
+    for (const pattern of tokenPatterns) {
         const match = text.match(pattern);
         if (match && match[1]) {
-            return match[1].toUpperCase();
+            const parts = match[1].split('_');
+            const roomCode = parts[1].toUpperCase();
+            const sig = parts[2].toLowerCase();
+            return {
+                roomCode,
+                inviteToken: `inv_${roomCode}_${sig}`
+            };
+        }
+    }
+
+    const codePatterns = [
+        /[?&](?:startapp|room_code|code)=(?:join_|room_)?([A-Za-z0-9]{6})\b/i,
+        /\b(?:join_|room_)([A-Za-z0-9]{6})\b/i,
+        /\b([A-Za-z0-9]{6})\b/
+    ];
+    for (const pattern of codePatterns) {
+        const match = text.match(pattern);
+        if (match && match[1]) {
+            return {
+                roomCode: match[1].toUpperCase(),
+                inviteToken: ''
+            };
         }
     }
     const compact = text.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-    return compact.length >= 6 ? compact.slice(0, 6) : compact;
+    return {
+        roomCode: compact.length >= 6 ? compact.slice(0, 6) : compact,
+        inviteToken: ''
+    };
+}
+
+function extractRoomCodeFromText(raw) {
+    return extractRoomInviteFromText(raw).roomCode;
 }
 
 function toggleJoinRoomPassword(forceOpen = null) {
@@ -272,16 +677,21 @@ async function pasteJoinRoomCode() {
 
     try {
         const clipText = await navigator.clipboard.readText();
-        const code = extractRoomCodeFromText(clipText);
-        if (!code) {
+        const parsed = extractRoomInviteFromText(clipText);
+        if (!parsed.roomCode) {
             if (window.showAlert) {
                 window.showAlert('Код не найден', 'Скопируйте 6-значный код или ссылку-приглашение и попробуйте снова', 'warning');
             }
             input.focus();
             return;
         }
-        input.value = code;
+        input.value = parsed.roomCode;
+        input.dataset.inviteToken = parsed.inviteToken || '';
         input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (parsed.inviteToken) {
+            await joinRoom(parsed.roomCode, '', { inviteToken: parsed.inviteToken });
+            return;
+        }
         input.focus();
     } catch (err) {
         if (window.showAlert) {
@@ -297,8 +707,32 @@ function initJoinModalBehavior() {
         joinModalEl.dataset.joinUiBound = '1';
         joinModalEl.addEventListener('show.bs.modal', () => {
             const passInput = document.getElementById('join-room-pass');
-            const hasPass = Boolean(passInput && passInput.value.trim());
+            const keepOpen = joinModalEl.dataset.forcePasswordOpen === '1';
+            delete joinModalEl.dataset.forcePasswordOpen;
+            const hasPass = keepOpen || Boolean(passInput && passInput.value.trim());
             toggleJoinRoomPassword(hasPass);
+        });
+    }
+
+    const joinCodeInput = document.getElementById('join-room-code');
+    if (joinCodeInput && joinCodeInput.dataset.invitePasteBound !== '1') {
+        joinCodeInput.dataset.invitePasteBound = '1';
+        joinCodeInput.addEventListener('paste', (event) => {
+            const pasted = event.clipboardData?.getData('text') || '';
+            const parsed = extractRoomInviteFromText(pasted);
+            if (parsed.inviteToken && parsed.roomCode) {
+                event.preventDefault();
+                joinCodeInput.value = parsed.roomCode;
+                joinCodeInput.dataset.inviteToken = parsed.inviteToken;
+                joinRoom(parsed.roomCode, '', { inviteToken: parsed.inviteToken });
+            }
+        });
+        joinCodeInput.addEventListener('input', () => {
+            const raw = joinCodeInput.value || '';
+            const parsed = extractRoomInviteFromText(raw);
+            if (!parsed.inviteToken) {
+                delete joinCodeInput.dataset.inviteToken;
+            }
         });
     }
 
@@ -323,12 +757,51 @@ window.pasteJoinRoomCode = pasteJoinRoomCode;
 window.toggleJoinRoomPassword = toggleJoinRoomPassword;
 window.toggleCreateRoomPassword = toggleCreateRoomPassword;
 
-async function joinRoom(code = null, passwordOverride = null) {
+function openJoinModalForPassword(roomCode) {
+    const modalEl = document.getElementById('joinModal');
+    const codeInput = document.getElementById('join-room-code');
+    const passInput = document.getElementById('join-room-pass');
+    if (codeInput && roomCode) {
+        codeInput.value = roomCode;
+        delete codeInput.dataset.inviteToken;
+    }
+    if (passInput) {
+        passInput.value = '';
+    }
+    if (modalEl) {
+        modalEl.dataset.forcePasswordOpen = '1';
+        const isAlreadyOpen = modalEl.classList.contains('show');
+        if (!isAlreadyOpen && window.bootstrap?.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else if (!isAlreadyOpen && window.showModal) {
+            window.showModal('joinModal');
+        }
+    }
+    toggleJoinRoomPassword(true);
+    if (passInput) {
+        setTimeout(() => passInput.focus(), 180);
+    }
+}
+
+async function joinRoom(code = null, passwordOverride = null, options = {}) {
     if (isJoinRoomPending) return;
 
+    let inviteToken = String(options?.inviteToken || '').trim();
     if (!code) {
         const input = document.getElementById('join-room-code');
-        code = input ? extractRoomCodeFromText(input.value) : '';
+        const parsed = input ? extractRoomInviteFromText(input.value) : { roomCode: '', inviteToken: '' };
+        code = parsed.roomCode;
+        if (!inviteToken) {
+            inviteToken = parsed.inviteToken || (input?.dataset?.inviteToken || '');
+        }
+    } else {
+        const parsed = extractRoomInviteFromText(code);
+        if (parsed.roomCode) {
+            code = parsed.roomCode;
+            if (!inviteToken && parsed.inviteToken) {
+                inviteToken = parsed.inviteToken;
+            }
+        }
     }
     if (!code) {
         if (window.showAlert) window.showAlert("Внимание", "Введите код", 'warning');
@@ -339,8 +812,18 @@ async function joinRoom(code = null, passwordOverride = null) {
     isJoinRoomPending = true;
     setPollingSuspended(true);
     try {
-        const res = await window.apiRequest({ action: 'join_room', room_code: code, password });
+        const payload = { action: 'join_room', room_code: code, password };
+        if (inviteToken) {
+            payload.invite_token = inviteToken;
+        }
+        const res = await window.apiRequest(payload);
         if (res.status === 'ok') {
+            window.roomMinimizedToHome = false;
+            window.homeActiveInvite = null;
+            const codeInput = document.getElementById('join-room-code');
+            if (codeInput) delete codeInput.dataset.inviteToken;
+            if (passInput) passInput.value = '';
+
             // Safe Modal Closing
             const modalEl = document.getElementById('joinModal');
             if (modalEl && window.bootstrap?.Modal) {
@@ -357,13 +840,19 @@ async function joinRoom(code = null, passwordOverride = null) {
                 if (typeof window.syncModalOpenState === 'function') window.syncModalOpenState();
             }, 300);
 
-            if (typeof window.checkState === 'function') await window.checkState();
+            if (typeof window.checkState === 'function') await window.checkState({ force: true });
         } else {
             const errMessage = String(res.message || '');
-            if (/парол|password/i.test(errMessage)) {
-                toggleJoinRoomPassword(true);
+            if (res.password_required || /парол|password/i.test(errMessage)) {
+                openJoinModalForPassword(code);
+                if (window.showToast) {
+                    window.showToast(errMessage || 'Введите пароль комнаты', 'warning');
+                } else if (window.showAlert) {
+                    window.showAlert('Нужен пароль', errMessage || 'Введите пароль комнаты', 'warning');
+                }
+            } else if (window.showAlert) {
+                window.showAlert("Ошибка", errMessage || 'Не удалось войти в комнату', 'error');
             }
-            if (window.showAlert) window.showAlert("Ошибка", res.message, 'error');
         }
     } finally {
         setPollingSuspended(false);
@@ -425,6 +914,11 @@ async function leaveRoom() {
 
             if (res.status === 'ok') {
                 window.currentRoomCode = null;
+                window.currentRoomId = null;
+                window.currentRoomState = null;
+                window.currentRoomInviteToken = '';
+                window.currentRoomStatus = null;
+                window.roomMinimizedToHome = false;
                 window.isHost = false;
 
                 const gameArea = document.getElementById('game-area');
@@ -432,6 +926,7 @@ async function leaveRoom() {
 
                 isLeavingProcess = false;
                 if (window.showScreen) window.showScreen('lobby');
+                renderHomePrimaryCta();
                 if (typeof window.checkState === 'function') await window.checkState();
             } else {
                 isLeavingProcess = false;
@@ -491,7 +986,7 @@ async function loadPublicRooms() {
                  <div class="rooms-empty-title">Не удалось обновить</div>
                  <div class="rooms-empty-text">Комнату всё равно можно создать или открыть по ссылке.</div>
                  <div class="rooms-empty-actions">
-                    <button class="btn btn-primary rounded-pill px-4" onclick="document.querySelector('[data-bs-target=\\'#createModal\\']').click()">Создать игру</button>
+                    <button class="btn btn-primary rounded-pill px-4" onclick="quickCreateRoom({ triggerEl: this })">Создать игру</button>
                  </div>
             </div>
         `);
@@ -515,7 +1010,7 @@ async function loadPublicRooms() {
                      <div class="rooms-empty-title">Сейчас никто не ждёт игроков</div>
                      <div class="rooms-empty-text">Создайте открытую игру — другие игроки смогут подключиться.</div>
                      <div class="rooms-empty-actions d-flex justify-content-center">
-                        <button class="btn btn-primary rounded-pill px-4" onclick="document.querySelector('[data-bs-target=\\'#createModal\\']').click()">Создать игру</button>
+                        <button class="btn btn-primary rounded-pill px-4" onclick="quickCreateRoom({ triggerEl: this })">Создать игру</button>
                      </div>
                 </div>
             `);
@@ -528,7 +1023,6 @@ async function loadPublicRooms() {
                 <div class="home-public-rooms-card">
                     <div class="mb-2">
                         <div class="home-public-title">Сейчас ждут игроков</div>
-                        <div class="home-public-subtitle">Открытые игры</div>
                     </div>
                     <div class="home-public-list"></div>
                     <button type="button" onclick="switchTab('games'); if (window.switchRoomsMode) window.switchRoomsMode('live');"
@@ -1398,6 +1892,11 @@ function renderLobby(res) {
     const codeDisplay = document.getElementById('room-code-display');
     if (codeDisplay) codeDisplay.innerText = res.room.room_code;
 
+    window.currentRoomState = res.room;
+    window.currentRoomInviteToken = res.room.invite_token || window.currentRoomInviteToken || '';
+    window.currentRoomStatus = res.room.status || 'waiting';
+    updateRoomHeaderUI(res.room, res.is_host == 1);
+
     renderPlayerList(res.players, 'players-list');
 
     const hostControls = document.getElementById('host-controls');
@@ -1473,10 +1972,20 @@ function renderLobby(res) {
             gameCard.style.cursor = 'default';
         }
         if (gameAction) gameAction.style.display = 'none';
-        if (gameCaption) gameCaption.innerText = 'Выбор хоста';
+        if (gameCaption) gameCaption.innerText = 'Выбрано ведущим';
+
+        const bannerTitle = document.getElementById('guest-waiting-banner-title');
+        const bannerText = document.getElementById('guest-waiting-banner-text');
+        const hasChosenGame = Boolean(currentGame && res.room?.game_type && res.room.game_type !== 'lobby');
+        if (bannerTitle) bannerTitle.textContent = 'Вы в комнате';
+        if (bannerText) {
+            bannerText.textContent = hasChosenGame
+                ? 'Игра выбрана — ждём старт от ведущего.'
+                : 'Ведущий выбирает игру — партия скоро начнётся.';
+        }
 
         if (hostControls) hostControls.style.display = 'none';
-        if (guestMsg) guestMsg.style.display = 'flex';
+        if (guestMsg) guestMsg.style.display = 'none';
         if (guestBanner) guestBanner.style.display = 'flex';
     }
 }
@@ -1602,7 +2111,7 @@ function renderPlayerList(players, containerId) {
             <div class="add-bot-avatar">
                 <i class="bi bi-plus-lg"></i>
             </div>
-            <div class="player-name text-muted mt-2" style="font-size: 11px;">Добавить<br>бота</div>
+            <div class="player-name text-muted mt-2" style="font-size: 12px;">Добавить<br>бота</div>
         `;
         if (typeof window.showAddBotModal === 'function') div.onclick = () => window.showAddBotModal();
         list.appendChild(div);
@@ -1611,10 +2120,12 @@ function renderPlayerList(players, containerId) {
 
 // === INVITE & QR LOGIC ===
 
-function getRoomInviteLink(roomCode) {
+function getRoomInviteLink(roomCode, inviteToken = '') {
     const publicBotUsername = (typeof window !== 'undefined' && window.PUBLIC_BOT_USERNAME) || 'moodonapp';
+    const token = String(inviteToken || window.currentRoomInviteToken || '').trim();
     const code = String(roomCode || window.currentRoomCode || '').trim();
-    return `https://t.me/${publicBotUsername}/app?startapp=${encodeURIComponent(code)}`;
+    const param = token || code;
+    return `https://t.me/${publicBotUsername}/app?startapp=${encodeURIComponent(param)}`;
 }
 
 function openQrModal() {
@@ -1631,7 +2142,7 @@ function openQrModal() {
 
     qrContainer.innerHTML = '';
 
-    const inviteLink = getRoomInviteLink(window.currentRoomCode);
+    const inviteLink = getRoomInviteLink(window.currentRoomCode, window.currentRoomInviteToken);
 
     // Assuming QRCode lib is globally available
     if (typeof QRCode !== 'undefined') {
@@ -1639,7 +2150,7 @@ function openQrModal() {
             text: inviteLink,
             width: 180,
             height: 180,
-            colorDark: "#2E1A5B",
+            colorDark: "#111827",
             colorLight: "#ffffff",
             correctLevel: QRCode.CorrectLevel.H
         });
@@ -1784,30 +2295,9 @@ function scanQrCode() {
         }, (data) => {
             if (!data) return;
 
-            // Handle URL format: https://t.me/bot?startapp=ROOMCODE
-            // or just ROOMCODE
-            let code = data;
-
-            // Basic URL parsing to extract 'startapp' param if present
-            try {
-                if (data.includes('startapp=')) {
-                    const url = new URL(data);
-                    const params = new URLSearchParams(url.search);
-                    const startapp = params.get('startapp');
-                    if (startapp) code = startapp;
-                } else if (data.includes('tg://resolve') && data.includes('startapp=')) {
-                    // Handle tg:// links if necessary, though usually raw text comes in
-                    const parts = data.split('startapp=');
-                    if (parts.length > 1) code = parts[1].split('&')[0];
-                }
-            } catch (e) {
-                console.log("QR Parse error", e);
-            }
-
-            // Cleanup code (keep only alphanumeric if typical room code)
-            // Assuming room codes are alphanumeric. 
-            // If it's a direct link to something else, we might want to respect it, 
-            // but here we expect a room code.
+            const parsed = extractRoomInviteFromText(data);
+            const code = parsed.roomCode || String(data || '').trim();
+            const inviteToken = parsed.inviteToken || '';
 
             // Close popup
             window.Telegram.WebApp.closeScanQrPopup();
@@ -1816,13 +2306,14 @@ function scanQrCode() {
             const input = document.getElementById('join-room-code');
             if (input) {
                 input.value = code;
+                input.dataset.inviteToken = inviteToken;
                 // Visual feedback
                 input.style.borderColor = '#28a745';
                 setTimeout(() => input.style.borderColor = '', 1000);
             }
 
-            // Auto-join
-            joinRoom(code);
+            // Auto-join (with inviteToken if scanned link contains inv_...)
+            joinRoom(code, '', { inviteToken });
 
             // Explicitly close the join modal
             if (window.closeModal) window.closeModal('joinModal');
@@ -1896,7 +2387,7 @@ async function sendToTelegram() {
         return;
     }
 
-    const inviteLink = getRoomInviteLink(roomCode);
+    const inviteLink = getRoomInviteLink(roomCode, window.currentRoomInviteToken);
     const text = 'Присоединяйся к игре в Mood On!';
     const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(text)}`;
 
@@ -2122,6 +2613,16 @@ async function backToLobby() {
 // === EXPORTS ===
 window.RoomManager = {
     createRoom,
+    quickCreateRoom,
+    minimizeRoomToHome,
+    openRoomSettingsModal,
+    toggleRoomSettingsPassword,
+    saveRoomSettings,
+    updateRoomHeaderUI,
+    renderHomePrimaryCta,
+    handleHomePrimaryCtaClick,
+    dismissHomeActiveInvite,
+    extractRoomInviteFromText,
     joinRoom,
     leaveRoom,
     loadPublicRooms,
@@ -2165,6 +2666,16 @@ window.RoomManager = {
 
 // Global aliases for backward compatibility
 window.createRoom = createRoom;
+window.quickCreateRoom = quickCreateRoom;
+window.minimizeRoomToHome = minimizeRoomToHome;
+window.openRoomSettingsModal = openRoomSettingsModal;
+window.toggleRoomSettingsPassword = toggleRoomSettingsPassword;
+window.saveRoomSettings = saveRoomSettings;
+window.updateRoomHeaderUI = updateRoomHeaderUI;
+window.renderHomePrimaryCta = renderHomePrimaryCta;
+window.handleHomePrimaryCtaClick = handleHomePrimaryCtaClick;
+window.dismissHomeActiveInvite = dismissHomeActiveInvite;
+window.extractRoomInviteFromText = extractRoomInviteFromText;
 window.closeCreateRoomModal = closeCreateRoomModal;
 window.joinRoom = joinRoom;
 window.leaveRoom = leaveRoom;
@@ -2395,6 +2906,9 @@ function _refreshGameList(lobbyState) {
                 `;
                 chip.onclick = () => {
                     window.selectedGameId = g.id;
+                    if (window.isHost && typeof window.apiRequest === 'function') {
+                        window.apiRequest({ action: 'update_room_settings', game_type: g.id }).catch(() => {});
+                    }
                     _refreshGameList(lobbyState);
                     const modalEl = document.getElementById('gameSelectorModal');
                     if (modalEl && window.bootstrap?.Modal) {
@@ -2462,6 +2976,9 @@ function _refreshGameList(lobbyState) {
 
         card.onclick = () => {
             window.selectedGameId = game.id;
+            if (window.isHost && typeof window.apiRequest === 'function') {
+                window.apiRequest({ action: 'update_room_settings', game_type: game.id }).catch(() => {});
+            }
             _refreshGameList(lobbyState);
 
             const modalEl = document.getElementById('gameSelectorModal');
