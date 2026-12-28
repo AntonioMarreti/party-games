@@ -163,10 +163,11 @@ body[data-theme="dark"] .room-status-pill--neutral {
 
 .room-settings-btn {
     position: relative;
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    border-radius: 12px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 13px;
     border: 1px solid var(--app-border, var(--border-main));
     background: var(--app-surface, var(--bg-card));
     color: var(--app-text, var(--text-main));
@@ -191,10 +192,10 @@ body[data-theme="dark"] .room-status-pill--neutral {
 
 .room-leave-btn {
     position: relative;
-    min-height: 38px;
-    height: 38px;
-    padding: 0 11px;
-    border-radius: 9999px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 13px;
     font-size: 12.5px;
     font-weight: 700;
     color: #c81e1e;
@@ -213,6 +214,7 @@ body[data-theme="dark"] .room-status-pill--neutral {
     inset: -3px;
 }
 
+[data-theme="dark"] .room-leave-btn,
 body.dark-mode .room-leave-btn,
 body[data-theme="dark"] .room-leave-btn {
     color: #ff7b76;
@@ -1129,6 +1131,8 @@ body[data-theme="dark"] .btn-lobby-ready.is-ready {
 }
 
 body.thermal-safe .lobby-seat-card,
-body.thermal-safe .btn-start-floating {
+body.thermal-safe .btn-start-floating,
+body.thermal-safe .room-settings-btn,
+body.thermal-safe .room-top-bar .btn-back {
     box-shadow: none !important;
 }

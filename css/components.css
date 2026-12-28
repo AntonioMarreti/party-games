@@ -2192,21 +2192,22 @@ body.dark-mode .game-summary-share-preview {
 .scheduled-game-meta-line i {
     flex-shrink: 0;
     color: var(--text-muted);
-    opacity: 0.85;
+    opacity: 1;
 }
 
-body.dark-mode .scheduled-game-meta-line i {
+[data-theme="dark"] .scheduled-game-meta-line i,
+body.dark-mode .scheduled-game-meta-line i,
+body.tg-dark-theme .scheduled-game-meta-line i {
     color: var(--app-text-muted);
+    opacity: 1;
 }
 
 .scheduled-game-meta-secondary {
     margin-top: 6px;
-    opacity: 0.92;
 }
 
 .scheduled-game-meta-host {
     margin-top: 6px;
-    opacity: 0.82;
     font-size: 12px;
     font-weight: 600;
 }
@@ -2262,6 +2263,7 @@ body.dark-mode .scheduled-game-meta-line i {
     background: rgba(185, 28, 28, 0.15);
 }
 
+[data-theme="dark"] .scheduled-game-text-action,
 body.dark-mode .scheduled-game-text-action,
 body.tg-dark-theme .scheduled-game-text-action,
 body.dark-mode.thermal-safe .scheduled-game-text-action {
@@ -2285,6 +2287,14 @@ body.dark-mode.thermal-safe .scheduled-game-text-action {
     white-space: nowrap;
     cursor: not-allowed;
     pointer-events: none;
+}
+
+[data-theme="dark"] .scheduled-game-disabled-action,
+body.dark-mode .scheduled-game-disabled-action,
+body.tg-dark-theme .scheduled-game-disabled-action {
+    background: var(--app-surface-raised, rgba(255, 255, 255, 0.06));
+    border-color: var(--app-border);
+    color: var(--app-text-muted, #cbd5e1);
 }
 
 .scheduled-game-subscribed {

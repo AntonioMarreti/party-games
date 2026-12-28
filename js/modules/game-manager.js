@@ -449,9 +449,13 @@ function getAuthoritativeGamePlayers() {
     return [];
 }
 
-function isSoloGame() {
+function getHumanGamePlayers() {
     const players = getAuthoritativeGamePlayers();
-    return players.length <= 1;
+    return players.filter(p => Number(p?.is_bot || 0) !== 1);
+}
+
+function isSoloGame() {
+    return getHumanGamePlayers().length <= 1;
 }
 
 function shouldShowReactionToolbar() {

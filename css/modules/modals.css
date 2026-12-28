@@ -822,16 +822,26 @@ body[data-theme="dark"] .scheduled-game-pill-icon {
     background: color-mix(in srgb, var(--text-main) 12%, var(--bg-app));
 }
 
+[data-theme="dark"] #gameSelectorModal .game-grid-card,
+body.dark-mode #gameSelectorModal .game-grid-card,
+body.tg-dark-theme #gameSelectorModal .game-grid-card {
+    background: var(--app-bg);
+    border-color: var(--app-border);
+}
+
+[data-theme="dark"] #gameSelectorModal .game-grid-name,
 body.dark-mode #gameSelectorModal .game-grid-name,
 body.tg-dark-theme #gameSelectorModal .game-grid-name {
     color: var(--text-main) !important;
 }
 
+[data-theme="dark"] #gameSelectorModal .game-grid-meta,
 body.dark-mode #gameSelectorModal .game-grid-meta,
 body.tg-dark-theme #gameSelectorModal .game-grid-meta {
     color: var(--text-muted) !important;
 }
 
+[data-theme="dark"] #gameSelectorModal .game-selector-bottom-btn,
 body.dark-mode #gameSelectorModal .game-selector-bottom-btn,
 body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     background: var(--bg-app, #1f242d);

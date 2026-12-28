@@ -1065,15 +1065,20 @@ body.tg-dark-theme.dark-mode .theme-mode-option input:checked + .theme-mode-btn 
     background: var(--palette-b);
 }
 .palette-name {
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--text-main);
-    line-height: 1.1;
+    line-height: 1.2;
     width: 100%;
     min-width: 0;
     white-space: normal;
-    word-break: break-word;
-    overflow-wrap: anywhere;
+    word-break: normal;
+    overflow-wrap: break-word;
+}
+
+body.large-font .palette-tile .palette-name {
+    font-size: 14.5px;
+    line-height: 1.2;
 }
 
 @media (max-width: 390px) {
@@ -1090,7 +1095,7 @@ body.tg-dark-theme.dark-mode .theme-mode-option input:checked + .theme-mode-btn 
         flex-basis: 7px;
     }
     .palette-name {
-        font-size: 15px;
+        font-size: 13.5px;
     }
 }
 
