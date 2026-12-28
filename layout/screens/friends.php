@@ -2,15 +2,14 @@
 <div id="screen-friends" class="screen">
     <div class="friends-view-wrapper">
         <div class="d-flex align-items-center mb-3">
-            <button class="btn-back me-3" onclick="closeFriendsScreen()"
-                style="color: var(--primary-color) !important; background: var(--bg-card); border: 1px solid var(--primary-color);">
+            <button class="btn-back friends-back-btn me-3" onclick="closeFriendsScreen()">
                 <i class="bi bi-chevron-left"></i>
             </button>
             <h4 class="fw-bold m-0">Друзья</h4>
         </div>
 
         <!-- Tabs -->
-        <div class="nav nav-pills nav-fill mb-3 rounded-pill p-1" style="background: var(--bg-secondary);">
+        <div class="nav nav-pills nav-fill mb-3 rounded-pill p-1 friends-tabs-bar">
             <div class="nav-item" style="cursor:pointer">
                 <a class="nav-link active rounded-pill" id="btn-friends-my" onclick="switchFriendsTab('my')">Мои</a>
             </div>
@@ -80,7 +79,7 @@
             <div id="tab-friends-requests" class="friends-tab-pane w-100" style="display: none;">
                 <!-- Sub-toggle for Incoming vs Outgoing -->
                 <div class="d-flex justify-content-center mb-3">
-                    <div class="btn-group rounded-pill p-1 friend-req-subtoggle" role="group" aria-label="Тип заявок" style="background: var(--bg-secondary);">
+                    <div class="btn-group rounded-pill p-1 friend-req-subtoggle" role="group" aria-label="Тип заявок">
                         <button type="button" class="btn btn-sm rounded-pill fw-bold active" id="btn-req-sub-in" onclick="switchRequestsSubTab('incoming')">
                             Входящие <span id="friends-sub-in-badge" class="badge bg-danger rounded-circle ms-1" style="display:none;">0</span>
                         </button>

@@ -172,13 +172,26 @@ body.thermal-safe {
 }
 
 .thermal-safe .header-bg {
-    background: var(--primary-color) !important;
+    background: var(--app-accent) !important;
     color: var(--app-accent-text) !important;
     box-shadow: var(--thermal-shadow-card) !important;
 }
 
 .thermal-safe .header-bg .text-white {
     color: var(--app-accent-text) !important;
+}
+
+body.dark-mode.thermal-safe .header-bg,
+body[data-theme="dark"].thermal-safe .header-bg {
+    background: var(--app-surface) !important;
+    color: var(--app-text) !important;
+    border-bottom: 1px solid var(--app-border);
+    box-shadow: none !important;
+}
+
+body.dark-mode.thermal-safe .header-bg .text-white,
+body[data-theme="dark"].thermal-safe .header-bg .text-white {
+    color: var(--app-text) !important;
 }
 
 .thermal-safe .login-bg-animated,
@@ -212,27 +225,27 @@ body.thermal-safe {
 
 /* === Bootstrap Telegram theme overrides === */
 .text-primary {
-    color: var(--primary-color) !important;
+    color: var(--app-accent-ink, var(--primary-color)) !important;
 }
 
 .btn-primary {
-    background-color: var(--primary-color) !important;
-    border-color: var(--primary-color) !important;
+    background-color: var(--app-accent, var(--primary-color)) !important;
+    border-color: var(--app-accent, var(--primary-color)) !important;
     color: var(--app-accent-text) !important;
 }
 
 .btn-primary:hover,
 .btn-primary:focus,
 .btn-primary:active {
-    background-color: var(--primary-color) !important;
-    border-color: var(--primary-color) !important;
+    background-color: var(--app-accent-hover, var(--primary-color)) !important;
+    border-color: var(--app-accent-hover, var(--primary-color)) !important;
     color: var(--app-accent-text) !important;
-    filter: brightness(0.96);
+    filter: none;
 }
 
 .btn-outline-primary {
-    color: var(--primary-color) !important;
-    border-color: var(--primary-color) !important;
+    color: var(--app-accent-ink, var(--primary-color)) !important;
+    border-color: var(--app-accent-ink, var(--primary-color)) !important;
 }
 
 .btn-outline-primary:hover,

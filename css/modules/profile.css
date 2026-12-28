@@ -363,24 +363,36 @@ body.dark-mode .stat-label {
 }
 
 /* Friends screen UI polish */
+#screen-friends .friends-back-btn {
+    color: var(--app-accent-ink, var(--app-accent)) !important;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    box-shadow: var(--thermal-shadow-soft, var(--shadow-main));
+}
+
+#screen-friends .friends-tabs-bar {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+}
+
 #screen-friends .nav-pills .nav-link {
     border-radius: 999px;
     border: 1px solid transparent;
     padding: 10px 18px;
-    color: var(--text-muted);
-    background: var(--bg-secondary);
+    color: var(--app-text-muted);
+    background: transparent;
     transition: background 0.2s, color 0.2s, border-color 0.2s;
 }
 
 #screen-friends .nav-pills .nav-link.active {
-    color: var(--text-main);
-    background: var(--bg-card);
-    border-color: var(--border-glass);
-    box-shadow: var(--shadow-sm);
+    color: var(--app-accent-text);
+    background: var(--app-accent);
+    border-color: var(--app-accent);
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--app-accent), transparent 72%);
 }
 
 #screen-friends .nav-pills .nav-link:not(.active):hover {
-    background: color-mix(in srgb, var(--bg-secondary), var(--bg-card) 40%);
+    background: var(--app-bg);
 }
 
 #screen-friends .friend-search-shell,
@@ -417,10 +429,10 @@ body.dark-mode .stat-label {
     height: 44px;
     min-height: 44px;
     padding: 10px 16px 10px 42px;
-    border: 1px solid var(--divider);
+    border: 1px solid var(--app-border);
     border-radius: 999px;
-    background: var(--bg-secondary);
-    color: var(--text-main);
+    background: var(--app-surface);
+    color: var(--app-text);
     font-size: 15px;
     font-weight: 500;
     line-height: 1.25;
@@ -681,13 +693,13 @@ body.dark-mode .stat-label {
     min-height: 44px;
     border-radius: 50% !important;
     border: none !important;
-    background: var(--primary-color) !important;
-    color: #fff !important;
+    background: var(--app-accent) !important;
+    color: var(--app-accent-text) !important;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     padding: 0 !important;
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--primary-color) 35%, transparent);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--app-accent) 35%, transparent);
     transition: transform 0.15s ease-out, opacity 0.15s ease-out, background-color 0.15s ease-out;
     cursor: pointer;
     flex-shrink: 0;
@@ -748,8 +760,8 @@ body.dark-mode .stat-label {
 }
 
 #screen-friends .friend-req-subtoggle {
-    background: var(--bg-secondary) !important;
-    border: 1px solid var(--border-glass);
+    background: var(--app-surface) !important;
+    border: 1px solid var(--app-border);
 }
 
 #screen-friends .friend-req-subtoggle .btn {
@@ -828,23 +840,23 @@ body.dark-mode .stat-label {
 }
 
 #screen-friends .friend-req-subtoggle .btn.active {
-    background: var(--bg-card) !important;
-    color: var(--text-main) !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+    background: var(--app-accent) !important;
+    color: var(--app-accent-text) !important;
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--app-accent), transparent 74%) !important;
 }
 
 body.dark-mode #screen-friends .friend-req-subtoggle .btn.active,
 body.tg-dark-theme #screen-friends .friend-req-subtoggle .btn.active {
-    background: var(--bg-card) !important;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3) !important;
-    color: var(--text-main) !important;
+    background: var(--app-accent) !important;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--app-accent), transparent 72%) !important;
+    color: var(--app-accent-text) !important;
 }
 
 body.dark-mode #screen-friends .friend-user-row,
 body.tg-dark-theme.dark-mode #screen-friends .friend-user-row {
-    background: color-mix(in srgb, var(--bg-card), #ffffff 3%);
-    border-color: color-mix(in srgb, var(--border-glass), #ffffff 12%);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+    background: var(--app-surface);
+    border-color: var(--app-border);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
 }
 
 body.dark-mode #screen-friends .friend-action-danger,
@@ -858,8 +870,8 @@ body.dark-mode #screen-friends .friend-action-invite,
 body.tg-dark-theme.dark-mode #screen-friends .friend-action-invite,
 body.dark-mode #screen-friends .friend-action-invite-cta,
 body.tg-dark-theme.dark-mode #screen-friends .friend-action-invite-cta {
-    background: var(--primary-color) !important;
-    color: #fff !important;
+    background: var(--app-accent) !important;
+    color: var(--app-accent-text) !important;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
@@ -973,7 +985,8 @@ body.large-font .text-muted.small {
 /* Theme Mode Segmented Control */
 .theme-mode-segment-control {
     display: flex;
-    background: var(--bg-secondary);
+    background: var(--app-bg);
+    border: 1px solid var(--app-border);
     border-radius: 12px;
     padding: 3px;
 }
@@ -989,7 +1002,7 @@ body.large-font .text-muted.small {
 .theme-mode-btn {
     padding: 8px 0;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--app-text-muted);
     border-radius: 9px;
     transition: all 0.2s;
@@ -997,13 +1010,14 @@ body.large-font .text-muted.small {
 .theme-mode-option input:checked + .theme-mode-btn {
     background: var(--app-surface);
     color: var(--app-text);
-    box-shadow: 0 2px 5px rgba(0,0,0,0.08), 0 0 1px rgba(0,0,0,0.1);
+    font-weight: 700;
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--app-text), transparent 88%), 0 0 0 1px var(--app-border);
 }
 body.dark-mode .theme-mode-option input:checked + .theme-mode-btn,
 body.tg-dark-theme.dark-mode .theme-mode-option input:checked + .theme-mode-btn {
-    background: var(--app-surface-raised, var(--bg-card));
-    box-shadow: 0 0 0 1px var(--app-border, var(--border-main)), 0 2px 7px rgba(0, 0, 0, 0.28);
-    color: var(--app-text, var(--text-main));
+    background: var(--app-surface-raised);
+    box-shadow: 0 0 0 1px var(--app-border), 0 2px 7px rgba(0, 0, 0, 0.28);
+    color: var(--app-text);
 }
 /* Palette Grid */
 .palette-grid {
@@ -1094,23 +1108,32 @@ body.large-font .settings-row-subtitle {
 /* === V1.2 "VIBE UPDATE" MODERN STYLES === */
 .profile-header-modern {
     background: var(--header-gradient);
-    color: white;
+    color: var(--app-accent-text);
     padding: calc(10px + var(--app-safe-top)) 20px 24px !important;
     border-bottom-left-radius: 24px !important;
     border-bottom-right-radius: 24px !important;
-    box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--primary-color), transparent 50%);
+    box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--app-accent), transparent 55%);
     text-align: center;
     position: relative;
     z-index: 10;
     overflow: hidden;
 }
 
+.thermal-safe .profile-header-modern {
+    background: var(--app-accent);
+    color: var(--app-accent-text);
+    box-shadow: var(--thermal-shadow-card);
+}
+
 body.dark-mode .profile-header-modern,
 body.tg-dark-theme.dark-mode .profile-header-modern,
+body.dark-mode.thermal-safe .profile-header-modern,
 body.dark-mode .profile-header-premium,
 body.tg-dark-theme.dark-mode .profile-header-premium {
     background: linear-gradient(180deg, var(--app-surface-raised), var(--app-surface));
     color: var(--app-text);
+    border-bottom: 1px solid var(--app-border);
+    box-shadow: none;
 }
 
 .profile-avatar-xl {
@@ -1187,13 +1210,13 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 5px;
-    color: rgba(255, 255, 255, 0.88);
+    color: var(--app-accent-text);
     font-size: 11.5px;
     font-weight: 800;
 }
 
 .profile-level-summary-top span:last-child {
-    opacity: 0.78;
+    opacity: 0.88;
     font-weight: 700;
 }
 
@@ -1201,19 +1224,38 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     height: 6px;
     border-radius: 999px;
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.34);
-    box-shadow:
-        inset 0 1px 2px rgba(48, 35, 131, 0.18),
-        0 1px 0 rgba(255, 255, 255, 0.18);
+    background: color-mix(in srgb, var(--app-accent-text), transparent 72%);
+    box-shadow: none;
 }
 
 .profile-level-progress-fill {
     width: 0%;
     height: 100%;
     border-radius: inherit;
-    background: rgba(255, 255, 255, 0.98);
-    box-shadow: 0 0 10px rgba(255, 255, 255, 0.28);
+    background: var(--app-accent-text);
+    box-shadow: none;
     transition: width 0.24s ease;
+}
+
+body.dark-mode .profile-level-summary-top,
+body[data-theme="dark"] .profile-level-summary-top {
+    color: var(--app-text);
+}
+
+body.dark-mode .profile-level-summary-top span:last-child,
+body[data-theme="dark"] .profile-level-summary-top span:last-child {
+    color: var(--app-text-muted);
+    opacity: 1;
+}
+
+body.dark-mode .profile-level-progress,
+body[data-theme="dark"] .profile-level-progress {
+    background: color-mix(in srgb, var(--app-text), transparent 84%);
+}
+
+body.dark-mode .profile-level-progress-fill,
+body[data-theme="dark"] .profile-level-progress-fill {
+    background: var(--app-accent);
 }
 
 .stats-card-modern {
@@ -1345,9 +1387,9 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     align-items: center;
     justify-content: center;
     border-radius: 12px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color), transparent 88%);
-    border: 1px solid color-mix(in srgb, var(--primary-color), transparent 78%);
+    color: var(--app-accent-ink, var(--app-accent));
+    background: var(--app-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 76%);
     opacity: 1;
     filter: none;
     box-shadow: none;
@@ -1382,8 +1424,8 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     flex: 0 0 auto;
     padding: 4px 8px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--primary-color), transparent 90%);
-    color: var(--primary-color);
+    background: var(--app-accent-soft);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 12px;
     font-weight: 900;
     white-space: nowrap;
@@ -1611,19 +1653,32 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 }
 
 .thermal-safe .profile-daily-status-claimed {
-    background: color-mix(in srgb, var(--status-success, #00b894), white 86%) !important;
-    border-color: color-mix(in srgb, var(--status-success, #00b894), transparent 70%) !important;
-    color: var(--status-success, #00b894) !important;
+    background: var(--status-success-alpha) !important;
+    border-color: color-mix(in srgb, var(--status-success), transparent 70%) !important;
+    color: var(--status-success) !important;
 }
 
 .thermal-safe .profile-level-progress {
-    background: rgba(255, 255, 255, 0.36) !important;
-    box-shadow: inset 0 1px 2px rgba(48, 35, 131, 0.18) !important;
+    background: color-mix(in srgb, var(--app-accent-text), transparent 72%) !important;
+    box-shadow: none !important;
 }
 
 .thermal-safe .profile-level-progress-fill {
-    background: rgba(255, 255, 255, 0.98) !important;
+    background: var(--app-accent-text) !important;
     box-shadow: none !important;
+}
+
+body.dark-mode.thermal-safe .profile-level-progress {
+    background: color-mix(in srgb, var(--app-text), transparent 84%) !important;
+}
+
+body.dark-mode.thermal-safe .profile-level-progress-fill {
+    background: var(--app-accent) !important;
+}
+
+body.dark-mode.thermal-safe .stats-card-modern {
+    background: var(--app-surface-raised) !important;
+    border-color: var(--app-border) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1758,9 +1813,9 @@ body.dark-mode .menu-btn-item i.bi-chevron-right {
     align-items: center;
     justify-content: center;
     border-radius: 12px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color), transparent 88%);
-    border: 1px solid color-mix(in srgb, var(--primary-color), transparent 78%);
+    color: var(--app-accent-ink, var(--app-accent));
+    background: var(--app-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 76%);
 }
 
 .profile-menu-icon i {
@@ -1817,11 +1872,11 @@ body.tg-dark-theme.dark-mode .profile-daily-icon {
 
 body.dark-mode .profile-daily-icon.profile-menu-icon,
 body.tg-dark-theme.dark-mode .profile-daily-icon.profile-menu-icon {
-    color: var(--primary-color);
+    color: var(--app-accent-ink, var(--app-accent));
     opacity: 1;
     filter: none;
-    background: color-mix(in srgb, var(--primary-color), transparent 84%);
-    border-color: color-mix(in srgb, var(--primary-color), transparent 68%);
+    background: var(--app-accent-soft);
+    border-color: color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 68%);
 }
 
 body.dark-mode .profile-menu-chevron,
@@ -1849,9 +1904,9 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
 }
 
 .thermal-safe .profile-daily-icon.profile-menu-icon {
-    background: color-mix(in srgb, var(--primary-color), transparent 88%) !important;
-    border-color: color-mix(in srgb, var(--primary-color), transparent 78%) !important;
-    color: var(--primary-color) !important;
+    background: var(--app-accent-soft) !important;
+    border-color: color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 74%) !important;
+    color: var(--app-accent-ink, var(--app-accent)) !important;
     opacity: 1 !important;
     filter: none !important;
     box-shadow: none !important;
@@ -1912,11 +1967,11 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--primary-color) !important;
-    background: color-mix(in srgb, var(--bg-card), var(--bg-app) 22%);
-    border: 1px solid color-mix(in srgb, var(--primary-color), transparent 62%);
+    color: var(--app-accent-ink, var(--app-accent)) !important;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
     border-radius: 14px;
-    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+    box-shadow: var(--thermal-shadow-soft, 0 6px 18px color-mix(in srgb, var(--app-text), transparent 92%));
 }
 
 :is(#screen-settings, #screen-game-tools) h4 {
@@ -1958,7 +2013,7 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
 }
 
 :is(#screen-settings, #screen-game-tools) .settings-section-title i {
-    color: var(--primary-color);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 13px;
     letter-spacing: 0;
 }
@@ -1981,7 +2036,12 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
 }
 
 :is(#screen-settings, #screen-game-tools) .settings-row-title-warning {
-    color: color-mix(in srgb, var(--status-warning), var(--text-main) 28%);
+    color: #9a4d00;
+}
+
+body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-row-title-warning,
+body[data-theme="dark"] :is(#screen-settings, #screen-game-tools) .settings-row-title-warning {
+    color: var(--status-warning);
 }
 
 :is(#screen-settings, #screen-game-tools) .settings-row-subtitle {
@@ -2090,7 +2150,7 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
     width: 44px;
     height: 26px;
     border-radius: 999px;
-    background-color: rgba(120, 120, 128, 0.22);
+    background-color: color-mix(in srgb, var(--app-text) 18%, var(--app-bg));
     position: absolute;
     top: 50%;
     left: 2px;
@@ -2123,6 +2183,7 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
 
 #screen-settings .settings-switch:checked::after {
     transform: translate(18px, -50%);
+    background: var(--app-accent-text);
 }
 
 #screen-settings .settings-switch:focus-visible::before {
@@ -2193,70 +2254,75 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
     justify-content: center;
     margin-left: 10px;
     border-radius: 14px;
-    color: var(--primary-color);
-    background: color-mix(in srgb, var(--primary-color), transparent 88%);
-    border: 1px solid color-mix(in srgb, var(--primary-color), transparent 78%);
+    color: var(--app-accent-ink, var(--app-accent));
+    background: var(--app-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 76%);
 }
 
 #screen-settings .settings-row-icon-debug {
-    color: #7c3aed;
-    background: rgba(124, 58, 237, 0.11);
-    border-color: rgba(124, 58, 237, 0.18);
+    color: var(--app-accent-ink, var(--app-accent));
+    background: var(--app-accent-soft);
+    border-color: color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 76%);
 }
 
 #screen-settings .settings-row-icon-github {
-    color: #24292f;
-    background: #f6f8fa;
-    border-color: #d0d7de;
+    color: var(--app-text);
+    background: var(--app-bg);
+    border-color: var(--app-border);
 }
 
 body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-screen-group,
 body.tg-dark-theme.dark-mode :is(#screen-settings, #screen-game-tools) .settings-screen-group {
-    background: color-mix(in srgb, var(--bg-card), #ffffff 3%);
-    border-color: color-mix(in srgb, var(--border-glass), #ffffff 12%);
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.2);
+    background: var(--app-surface);
+    border-color: var(--app-border);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
 }
 
 body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-back-btn,
 body.tg-dark-theme.dark-mode :is(#screen-settings, #screen-game-tools) .settings-back-btn {
-    background: color-mix(in srgb, var(--bg-card), #ffffff 4%);
-    border-color: color-mix(in srgb, var(--primary-color), transparent 54%);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+    background: var(--app-surface);
+    border-color: var(--app-border);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
 }
 
 body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-row-subtitle,
 body.tg-dark-theme.dark-mode :is(#screen-settings, #screen-game-tools) .settings-row-subtitle,
 body.thermal-safe :is(#screen-settings, #screen-game-tools) .settings-row-subtitle {
-    color: var(--text-muted) !important;
+    color: var(--app-text-muted) !important;
     opacity: 1;
 }
 
 body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-section-title,
 body.tg-dark-theme.dark-mode :is(#screen-settings, #screen-game-tools) .settings-section-title {
-    color: color-mix(in srgb, var(--text-muted), #ffffff 8%);
+    color: var(--app-text-muted);
 }
 
-body.dark-mode #screen-settings .settings-switch,
-body.tg-dark-theme.dark-mode #screen-settings .settings-switch {
-    background-color: rgba(120, 120, 128, 0.32) !important;
+body.dark-mode #screen-settings .settings-switch::before,
+body.tg-dark-theme.dark-mode #screen-settings .settings-switch::before {
+    background-color: color-mix(in srgb, var(--app-text) 22%, var(--app-bg));
 }
 
-body.dark-mode #screen-settings .settings-switch:checked,
-body.tg-dark-theme.dark-mode #screen-settings .settings-switch:checked {
-    background-color: var(--app-accent) !important;
+body.dark-mode #screen-settings .settings-switch:checked::before,
+body.tg-dark-theme.dark-mode #screen-settings .settings-switch:checked::before {
+    background-color: var(--app-accent);
+}
+
+body.dark-mode #screen-settings .settings-switch:checked::after,
+body.tg-dark-theme.dark-mode #screen-settings .settings-switch:checked::after {
+    background: var(--app-accent-text);
 }
 
 body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-row-icon,
 body.tg-dark-theme.dark-mode :is(#screen-settings, #screen-game-tools) .settings-row-icon {
-    background: color-mix(in srgb, var(--primary-color), transparent 84%);
-    border-color: color-mix(in srgb, var(--primary-color), transparent 68%);
+    background: var(--app-accent-soft);
+    border-color: color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 68%);
 }
 
 body.dark-mode #screen-settings .settings-row-icon-github,
 body.tg-dark-theme.dark-mode #screen-settings .settings-row-icon-github {
-    color: #f8fafc;
-    background: rgba(248, 250, 252, 0.1);
-    border-color: rgba(248, 250, 252, 0.16);
+    color: var(--app-text);
+    background: var(--app-bg);
+    border-color: var(--app-border);
 }
 
 body.dark-mode .palette-preview,
@@ -2789,8 +2855,8 @@ body.palette-picker-open {
     gap: 6px;
     padding: 5px 12px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--app-accent), transparent 88%);
-    color: var(--app-accent);
+    background: var(--app-accent-soft);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 13px;
     font-weight: 700;
     line-height: 1.2;
@@ -2808,8 +2874,8 @@ body.palette-picker-open {
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--app-accent), transparent 88%);
-    color: var(--app-accent);
+    background: var(--app-accent-soft);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 15px;
 }
 
@@ -2937,14 +3003,14 @@ body.palette-picker-open {
     visibility: hidden;
     opacity: 0;
     justify-self: end;
-    color: var(--app-accent);
+    color: var(--app-accent-ink, var(--app-accent));
     width: 22px;
     height: 22px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--app-accent), transparent 89%);
+    background: var(--app-accent-soft);
     font-size: 15px;
     transition: opacity 0.18s, visibility 0.18s;
 }

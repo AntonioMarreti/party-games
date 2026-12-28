@@ -220,15 +220,26 @@ body.tg-dark-theme .btn-light:active {
 /* Override thermal-safe forced #fff and dark text */
 body.dark-mode.thermal-safe .history-details-sheet,
 body.tg-dark-theme.thermal-safe .history-details-sheet {
-    background: var(--bg-card) !important;
-    color: var(--text-main) !important;
+    background: var(--app-surface) !important;
+    color: var(--app-text) !important;
+}
+
+body.dark-mode.thermal-safe .history-result-card,
+body.tg-dark-theme.thermal-safe .history-result-card,
+body.dark-mode.thermal-safe .history-details-breakdown,
+body.tg-dark-theme.thermal-safe .history-details-breakdown,
+body.dark-mode.thermal-safe .history-details-breakdown-title,
+body.tg-dark-theme.thermal-safe .history-details-breakdown-title {
+    background: var(--app-bg) !important;
+    border-color: var(--app-border) !important;
+    color: var(--app-text) !important;
 }
 
 /* Toasts */
 body.dark-mode .app-toast,
 body.tg-dark-theme .app-toast {
-    background: var(--bg-card);
-    border-color: rgba(255, 255, 255, 0.08);
+    background: var(--app-surface-raised);
+    border-color: var(--app-border);
 }
 
 /* Public User Profile Modal */
@@ -265,6 +276,6 @@ body.dark-mode .user-profile-stat-box,
 body.tg-dark-theme .user-profile-stat-box,
 body.dark-mode .user-profile-joint-card,
 body.tg-dark-theme .user-profile-joint-card {
-    background: rgba(255, 255, 255, 0.04) !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
+    background: var(--app-bg) !important;
+    border-color: var(--app-border) !important;
 }

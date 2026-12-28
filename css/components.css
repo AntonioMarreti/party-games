@@ -792,9 +792,9 @@ body.dark-mode .badge-info {
     margin-bottom: 12px;
     padding: 14px 14px 13px;
     border-radius: 22px;
-    border: 1px solid var(--border-glass);
-    background: rgba(255, 255, 255, 0.92);
-    box-shadow: 0 10px 26px rgba(31, 38, 135, 0.07);
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    box-shadow: var(--thermal-shadow-soft, 0 8px 22px color-mix(in srgb, var(--app-text), transparent 93%));
     transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
@@ -836,10 +836,10 @@ body.dark-mode .badge-info {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    border: 1px solid rgba(108, 92, 231, 0.18);
-    background: rgba(255, 255, 255, 0.92);
-    color: var(--primary-color);
-    box-shadow: 0 6px 16px rgba(31, 38, 135, 0.06);
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    color: var(--app-accent-ink, var(--app-accent));
+    box-shadow: var(--thermal-shadow-soft, 0 6px 16px color-mix(in srgb, var(--app-text), transparent 93%));
 }
 
 .rooms-list-action-icon {
@@ -920,7 +920,8 @@ body.dark-mode .badge-info {
     height: 52px;
     margin: 0 auto 12px;
     border-radius: 18px;
-    background: rgba(108, 92, 231, 0.08);
+    background: var(--app-accent-soft);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 1.55rem;
     opacity: 0.9;
 }
@@ -1000,9 +1001,9 @@ body.dark-mode .badge-info {
     min-width: 0;
     padding: 4px 9px;
     border-radius: 999px;
-    background: rgba(40, 45, 55, 0.055);
-    border: 1px solid rgba(40, 45, 55, 0.055);
-    color: var(--text-muted);
+    background: var(--app-bg);
+    border: 1px solid var(--app-border);
+    color: var(--app-text-muted);
     font-size: 12px;
     font-weight: 700;
     overflow: hidden;
@@ -1018,8 +1019,8 @@ body.dark-mode .badge-info {
     max-width: 124px;
     padding: 5px 10px;
     border-radius: 999px;
-    background: var(--primary-color);
-    color: var(--text-on-accent);
+    background: var(--app-accent);
+    color: var(--app-accent-text);
     font-size: 12px;
     font-weight: 800;
     line-height: 1.2;
@@ -1031,8 +1032,9 @@ body.dark-mode .badge-info {
     align-items: center;
     padding: 4px 8px;
     border-radius: 999px;
-    background: rgba(108, 92, 231, 0.08);
-    color: var(--primary-color);
+    background: var(--app-accent-soft);
+    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 78%);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 12px;
     font-weight: 800;
     line-height: 1;
@@ -1042,11 +1044,11 @@ body.dark-mode .badge-info {
     display: inline-flex;
     align-items: center;
     min-width: 0;
-    color: var(--text-muted);
+    color: var(--app-text-muted);
     font-size: 12px;
     font-weight: 700;
     line-height: 1.2;
-    opacity: 0.85;
+    opacity: 0.92;
 }
 
 .room-card-primary-btn {
@@ -1058,13 +1060,13 @@ body.dark-mode .badge-info {
     padding: 0 14px;
     border: 0;
     border-radius: 999px;
-    background: var(--primary-color);
-    color: var(--text-on-accent);
+    background: var(--app-accent);
+    color: var(--app-accent-text);
     font-size: 13px;
     font-weight: 800;
     line-height: 1;
     white-space: nowrap;
-    box-shadow: 0 8px 18px rgba(108, 92, 231, 0.18);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--app-accent), transparent 76%);
 }
 
 @media (max-width: 420px) {
@@ -1419,10 +1421,10 @@ body.dark-mode .glass-btn-danger:hover {
     gap: 10px;
     width: 100%;
     padding: 14px;
-    border: 1px solid rgba(108, 92, 231, 0.12);
+    border: 1px solid var(--app-border);
     border-radius: 22px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 249, 253, 0.94));
-    box-shadow: 0 12px 28px rgba(31, 38, 135, 0.07);
+    background: var(--app-surface);
+    box-shadow: var(--thermal-shadow-soft, 0 10px 24px color-mix(in srgb, var(--app-text), transparent 92%));
 }
 
 .game-summary-head {
@@ -1461,8 +1463,8 @@ body.dark-mode .glass-btn-danger:hover {
     min-width: 0;
     padding: 6px 9px;
     border-radius: 999px;
-    background: rgba(108, 92, 231, 0.1);
-    color: var(--primary-color);
+    background: var(--app-accent-soft);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 0.72rem;
     font-weight: 900;
     line-height: 1.15;
@@ -1501,9 +1503,9 @@ body.dark-mode .glass-btn-danger:hover {
     align-items: center;
     min-height: 44px;
     padding: 8px 10px;
-    border: 1px solid rgba(108, 92, 231, 0.08);
+    border: 1px solid var(--app-border);
     border-radius: 16px;
-    background: rgba(108, 92, 231, 0.04);
+    background: var(--app-bg);
 }
 
 .game-summary-award > span {
@@ -1513,8 +1515,8 @@ body.dark-mode .glass-btn-danger:hover {
     width: 26px;
     height: 26px;
     border-radius: 999px;
-    background: rgba(108, 92, 231, 0.1);
-    color: var(--primary-color);
+    background: var(--app-accent-soft);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 0.9rem;
 }
 
@@ -1542,10 +1544,8 @@ body.dark-mode .glass-btn-danger:hover {
     gap: 10px;
     padding: 10px;
     border-radius: 18px;
-    background:
-        linear-gradient(135deg, rgba(108, 92, 231, 0.12), rgba(54, 89, 245, 0.06)),
-        #f7f8fd;
-    border: 1px solid rgba(108, 92, 231, 0.12);
+    background: var(--app-bg);
+    border: 1px solid var(--app-border);
 }
 
 .game-summary-share-preview-icon {
@@ -1621,21 +1621,19 @@ body.dark-mode .glass-btn-danger:hover {
 }
 
 body.dark-mode .game-summary-card {
-    border-color: rgba(255, 255, 255, 0.08);
-    background: rgba(15, 23, 42, 0.94);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+    border-color: var(--app-border);
+    background: var(--app-surface);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
 }
 
 body.dark-mode .game-summary-award {
-    border-color: rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--app-border);
+    background: var(--app-bg);
 }
 
 body.dark-mode .game-summary-share-preview {
-    border-color: rgba(255, 255, 255, 0.08);
-    background:
-        linear-gradient(135deg, rgba(108, 92, 231, 0.18), rgba(54, 89, 245, 0.08)),
-        rgba(255, 255, 255, 0.04);
+    border-color: var(--app-border);
+    background: var(--app-bg);
 }
 
 .create-room-replay-hint {
@@ -1643,10 +1641,10 @@ body.dark-mode .game-summary-share-preview {
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
-    border: 1px solid rgba(108, 92, 231, 0.12);
+    border: 1px solid var(--app-border);
     border-radius: 16px;
-    background: rgba(108, 92, 231, 0.08);
-    color: var(--text-main);
+    background: var(--app-accent-soft);
+    color: var(--app-text);
     font-size: 0.88rem;
     font-weight: 800;
 }
@@ -1656,7 +1654,7 @@ body.dark-mode .game-summary-share-preview {
 }
 
 .create-room-replay-hint i {
-    color: var(--primary-color);
+    color: var(--app-accent-ink, var(--app-accent));
     font-size: 1.05rem;
 }
 
@@ -1667,8 +1665,8 @@ body.dark-mode .game-summary-share-preview {
     gap: 14px;
     min-height: 54px;
     padding: 5px 0;
-    border-top: 1px solid rgba(226, 232, 240, 0.86);
-    border-bottom: 1px solid rgba(226, 232, 240, 0.86);
+    border-top: 1px solid var(--app-border);
+    border-bottom: 1px solid var(--app-border);
     background: transparent;
     margin: 0;
     cursor: pointer;
@@ -1739,9 +1737,9 @@ body.dark-mode .game-summary-share-preview {
     gap: 6px;
     padding: 5px;
     border-radius: 18px;
-    border: 1px solid rgba(108, 92, 231, 0.12);
-    background: rgba(255, 255, 255, 0.94);
-    box-shadow: 0 10px 24px rgba(31, 38, 135, 0.08);
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    box-shadow: var(--thermal-shadow-soft, 0 8px 20px color-mix(in srgb, var(--app-text), transparent 93%));
 }
 
 .rooms-mode-btn {
@@ -1749,28 +1747,28 @@ body.dark-mode .game-summary-share-preview {
     border: 0;
     border-radius: 14px;
     background: transparent;
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--app-text-muted), var(--app-text) 22%);
     font-size: 0.92rem;
     font-weight: 800;
 }
 
 .rooms-mode-btn.active {
-    background: var(--primary-color);
+    background: var(--app-accent);
     color: var(--app-accent-text);
-    box-shadow: 0 10px 24px rgba(108, 92, 231, 0.22);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--app-accent), transparent 74%);
 }
 
 .scheduled-game-card {
     padding: 12px 14px;
-    border: 1px solid rgba(108, 92, 231, 0.1);
+    border: 1px solid var(--app-border);
     border-radius: 24px;
-    background: #fff;
-    box-shadow: 0 10px 26px rgba(31, 38, 135, 0.07);
+    background: var(--app-surface);
+    box-shadow: var(--thermal-shadow-soft, 0 8px 20px color-mix(in srgb, var(--app-text), transparent 93%));
 }
 
 .scheduled-game-card-highlight {
-    border-color: rgba(108, 92, 231, 0.45);
-    box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.12), 0 14px 34px rgba(31, 38, 135, 0.12);
+    border-color: color-mix(in srgb, var(--app-accent), transparent 45%);
+    box-shadow: 0 0 0 3px var(--app-accent-soft), var(--thermal-shadow-card);
     transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
@@ -1940,8 +1938,9 @@ body.tg-dark-theme .scheduled-game-text-action {
     min-height: 38px;
     padding: 0 12px;
     border-radius: 999px;
-    background: rgba(40, 45, 55, 0.06);
-    color: rgba(40, 45, 55, 0.62);
+    background: var(--app-bg);
+    border: 1px solid var(--app-border);
+    color: var(--app-text-muted);
     font-size: 12.5px;
     font-weight: 700;
     line-height: 1.2;
@@ -1951,8 +1950,8 @@ body.tg-dark-theme .scheduled-game-text-action {
 }
 
 .scheduled-game-subscribed {
-    background: rgba(16, 185, 129, 0.12);
-    color: #059669;
+    background: var(--status-success-alpha);
+    color: var(--status-success);
 }
 
 .scheduled-game-badge {
@@ -1963,8 +1962,9 @@ body.tg-dark-theme .scheduled-game-text-action {
     min-width: 0;
     padding: 4px 10px;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.05);
-    color: var(--text-muted);
+    background: var(--app-bg);
+    border: 1px solid var(--app-border);
+    color: var(--app-text-muted);
     font-size: 12px;
     font-weight: 700;
     white-space: normal;
@@ -1984,15 +1984,15 @@ body.tg-dark-theme .scheduled-game-text-action {
 
 .scheduled-game-status {
     flex-shrink: 0;
-    color: var(--primary-color);
-    background: rgba(108, 92, 231, 0.10);
+    color: var(--app-accent-ink, var(--app-accent));
+    background: var(--app-accent-soft);
 }
 
 .thermal-safe .rooms-mode-switch,
 .thermal-safe .public-room-card,
 .thermal-safe .scheduled-game-card {
-    background: var(--thermal-surface-bg-strong) !important;
-    border: 1px solid var(--thermal-border) !important;
+    background: var(--app-surface) !important;
+    border: 1px solid var(--app-border) !important;
     box-shadow: var(--thermal-shadow-soft) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -2006,67 +2006,74 @@ body.tg-dark-theme .scheduled-game-text-action {
 
 .thermal-safe .rooms-list-action-icon,
 .thermal-safe .rooms-list-action-pill {
-    background: var(--thermal-surface-bg-strong) !important;
-    border-color: rgba(108, 92, 231, 0.16) !important;
-    color: var(--primary-color) !important;
+    background: var(--app-surface) !important;
+    border-color: var(--app-border) !important;
+    color: var(--app-accent-ink, var(--app-accent)) !important;
     box-shadow: var(--thermal-shadow-soft) !important;
 }
 
 .thermal-safe .rooms-mode-btn {
-    color: var(--text-muted) !important;
+    color: color-mix(in srgb, var(--app-text-muted), var(--app-text) 22%) !important;
 }
 
 .thermal-safe .rooms-mode-btn.active {
-    background: var(--primary-color) !important;
+    background: var(--app-accent) !important;
     color: var(--app-accent-text) !important;
     box-shadow: none !important;
 }
 
 .thermal-safe .rooms-empty-icon {
-    background: rgba(108, 92, 231, 0.10) !important;
+    background: var(--app-accent-soft) !important;
+    color: var(--app-accent-ink, var(--app-accent)) !important;
     opacity: 1 !important;
 }
 
 .thermal-safe .scheduled-game-badge {
-    background: rgba(40, 45, 55, 0.08) !important;
-    color: rgba(40, 45, 55, 0.72) !important;
+    background: var(--app-bg) !important;
+    border-color: var(--app-border) !important;
+    color: var(--app-text-muted) !important;
 }
 
 .thermal-safe .scheduled-game-card-highlight {
-    border-color: rgba(108, 92, 231, 0.32) !important;
-    box-shadow: 0 0 0 2px rgba(108, 92, 231, 0.10), var(--thermal-shadow-soft) !important;
+    border-color: color-mix(in srgb, var(--app-accent), transparent 45%) !important;
+    box-shadow: 0 0 0 2px var(--app-accent-soft), var(--thermal-shadow-soft) !important;
 }
 
 .thermal-safe .public-room-badge,
-.thermal-safe .public-room-code,
 .thermal-safe .scheduled-game-disabled-action {
-    background: rgba(40, 45, 55, 0.08) !important;
-    border-color: rgba(40, 45, 55, 0.08) !important;
-    color: rgba(40, 45, 55, 0.72) !important;
+    background: var(--app-bg) !important;
+    border-color: var(--app-border) !important;
+    color: var(--app-text-muted) !important;
+}
+
+.thermal-safe .public-room-code {
+    background: var(--app-accent-soft) !important;
+    border-color: color-mix(in srgb, var(--app-accent-ink, var(--app-accent)), transparent 76%) !important;
+    color: var(--app-accent-ink, var(--app-accent)) !important;
 }
 
 .thermal-safe .scheduled-game-text-action {
-    color: rgba(40, 45, 55, 0.68) !important;
+    color: var(--status-error) !important;
 }
 
 .thermal-safe .scheduled-game-subscribed {
-    background: rgba(16, 185, 129, 0.12) !important;
-    color: #047857 !important;
+    background: var(--status-success-alpha) !important;
+    color: var(--status-success) !important;
 }
 
 body.dark-mode.thermal-safe .scheduled-game-text-action {
-    color: var(--app-text-muted) !important;
+    color: var(--status-error) !important;
 }
 
 body.dark-mode.thermal-safe .scheduled-game-disabled-action,
 body.dark-mode.thermal-safe .scheduled-game-badge {
-    background: rgba(255, 255, 255, 0.08) !important;
-    border-color: rgba(255, 255, 255, 0.04) !important;
+    background: var(--app-bg) !important;
+    border-color: var(--app-border) !important;
     color: var(--app-text-muted) !important;
 }
 
 .thermal-safe .room-card-primary-btn {
-    background: var(--primary-color) !important;
+    background: var(--app-accent) !important;
     color: var(--app-accent-text) !important;
     box-shadow: none !important;
 }
