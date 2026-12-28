@@ -247,6 +247,11 @@ function recordRoomInviteMessage($pdo, int $roomId, $chatId, $messageId, bool $i
 
 function sendLiveRoomInviteCard($pdo, int $roomId, $chatId, ?string $inviterName = null, ?callable $transport = null, ?array $roomOverride = null): array
 {
+    if (!function_exists('ensurePhase2Schema')) {
+        require_once __DIR__ . '/schema_ensure.php';
+    }
+    ensurePhase2Schema($pdo);
+
     $card = buildRoomInviteCardData($pdo, $roomId, $inviterName, $roomOverride);
     if (!$card) {
         return ['ok' => false, 'error' => 'room_not_found'];

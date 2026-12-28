@@ -357,6 +357,7 @@ $routes = [
     'make_room_public' => 'actions/room.php',
     'update_room_settings' => 'actions/room.php',
     'get_public_rooms' => 'actions/room.php',
+    'quick_play' => 'actions/room.php',
     'get_local_rooms' => 'actions/room.php',
     'create_scheduled_game' => 'actions/scheduled_games.php',
     'get_scheduled_games' => 'actions/scheduled_games.php',

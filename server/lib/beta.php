@@ -136,13 +136,13 @@ function betaForward(?array $session, string $key): never
         if (($seen['room'] ?? 0) !== $room || ($seen['uid'] ?? 0) !== $user) {
             betaCookie('room', betaSeal(['room'=>$room,'uid'=>$user,'expires'=>$session['expires']], $key), $session['expires']);
         }
-    } elseif ($ws && in_array($action, ['create_room','join_room','leave_room','kick_player','add_bot',
+    } elseif ($ws && in_array($action, ['create_room','join_room','quick_play','leave_room','kick_player','add_bot',
         'remove_bot','toggle_room_ready','start_game','stop_game','finish_game_session','game_action','send_reaction',
         'make_room_public','update_room_settings','open_scheduled_game'], true) && ($result['status'] ?? 'ok') === 'ok') {
         $seen = betaOpen($_COOKIE['__Host-moodon_room'] ?? '', $key);
         $rooms = ($seen['uid'] ?? 0) === $user && isset($seen['room']) ? [$seen['room']] : [];
         try {
-            if (in_array($action, ['join_room','create_room','open_scheduled_game'],true)) {
+            if (in_array($action, ['join_room','create_room','quick_play','open_scheduled_game'],true)) {
                 $state = betaApi(['action'=>'get_state','token'=>$session['token']]);
                 if (isset($state['room']['id'])) $rooms[] = 1000000000000 + (int)$state['room']['id'];
             }

@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../lib/gamification.php';
 require_once __DIR__ . '/../lib/room_invite_cards.php';
+require_once __DIR__ . '/../lib/schema_ensure.php';
 
 // TODO(scheduled-games): keep this file focused on live rooms only.
 // Scheduled open games live in actions/scheduled_games.php and must not affect
@@ -516,6 +517,7 @@ function roomPlayersHasIsReadyColumn($pdo): bool
 
 function action_toggle_room_ready($pdo, $user, $data)
 {
+    ensurePhase2Schema($pdo);
     try {
         $pdo->beginTransaction();
 
@@ -587,6 +589,7 @@ function action_toggle_room_ready($pdo, $user, $data)
 
 function action_get_state($pdo, $user, $data)
 {
+    ensurePhase2Schema($pdo);
     $room = getRoom($user['id']);
 
     // Get User Favorites (Always needed)
@@ -1093,7 +1096,27 @@ function action_make_room_public($pdo, $user, $data)
     }
 }
 
-function action_get_public_rooms($pdo, $user, $data)
+function getRoomGameMetaServer(string $gameType): array
+{
+    static $map = [
+        'bunker' => ['name' => 'Бункер', 'min' => 4, 'max' => 16],
+        'brainbattle' => ['name' => 'Мозговая Битва', 'min' => 1, 'max' => 8],
+        'partybattle' => ['name' => 'Party Battle', 'min' => 3, 'max' => 16],
+        'tictactoe_ultimate' => ['name' => 'Крестики-нолики Ultimate', 'min' => 2, 'max' => 2],
+        'blokus' => ['name' => 'Blokus', 'min' => 2, 'max' => 4],
+        'wordclash' => ['name' => 'Битва Слов', 'min' => 1, 'max' => 8],
+        'wordclash_party' => ['name' => 'Загадай слово', 'min' => 2, 'max' => 8],
+        'durak' => ['name' => 'Дурак', 'min' => 2, 'max' => 5],
+        'tictactoe' => ['name' => 'Крестики-Нолики', 'min' => 2, 'max' => 2],
+        'spyfall' => ['name' => 'Шпион', 'min' => 3, 'max' => 10],
+        'minesweeper_br' => ['name' => 'Сапёр Battle Royale', 'min' => 1, 'max' => 8],
+        'backgammon_game' => ['name' => 'Длинные Нарды', 'min' => 2, 'max' => 2],
+        'lobby' => ['name' => 'Выбор игры', 'min' => 2, 'max' => 16],
+    ];
+    return $map[$gameType] ?? ['name' => 'Игра', 'min' => 2, 'max' => 16];
+}
+
+function fetchEnrichedPublicRooms($pdo, array $user, ?string $filterGameType = null, bool $excludePassword = false): array
 {
     $stmt = $pdo->query("
         SELECT pr.id, pr.room_id, pr.title, pr.description, pr.visibility,
@@ -1115,11 +1138,295 @@ function action_get_public_rooms($pdo, $user, $data)
                  r.game_type, r.room_code, r.password, u.photo_url, u.first_name,
                  host_rp.last_active, r.created_at
         ORDER BY players_count DESC, host_last_active DESC, pr.id DESC
-        LIMIT 20
+        LIMIT 30
     ");
-    $rooms = normalize_user_public_list($stmt->fetchAll());
+    $rawRooms = normalize_user_public_list($stmt->fetchAll() ?: []);
 
+    $filtered = [];
+    $roomIds = [];
+    foreach ($rawRooms as $row) {
+        if (($row['visibility'] ?? '') !== 'public') {
+            continue;
+        }
+        $gameType = (string) ($row['game_type'] ?? 'lobby');
+        $meta = getRoomGameMetaServer($gameType);
+        $maxPlayers = min(16, (int) $meta['max']);
+        $playersCount = (int) ($row['players_count'] ?? 0);
+        if ($playersCount >= $maxPlayers) {
+            continue;
+        }
+        $hasPassword = ((int) ($row['has_password'] ?? 0)) === 1;
+        if ($excludePassword && $hasPassword) {
+            continue;
+        }
+        if ($filterGameType !== null && $filterGameType !== '' && $filterGameType !== 'lobby' && $gameType !== $filterGameType) {
+            continue;
+        }
+
+        $row['room_id'] = (int) ($row['room_id'] ?? 0);
+        $row['players_count'] = $playersCount;
+        $row['has_password'] = $hasPassword;
+        $row['min_players'] = (int) $meta['min'];
+        $row['max_players'] = $maxPlayers;
+        $filtered[] = $row;
+        if ($row['room_id'] > 0) {
+            $roomIds[] = $row['room_id'];
+        }
+    }
+
+    if (empty($filtered)) {
+        return [];
+    }
+
+    $currentUserId = (int) ($user['id'] ?? 0);
+    $friendIdsSet = [];
+    if ($currentUserId > 0) {
+        try {
+            $fStmt = $pdo->prepare("
+                SELECT CASE WHEN user_id = ? THEN friend_id ELSE user_id END AS friend_uid
+                FROM friendships
+                WHERE status = 'accepted' AND (user_id = ? OR friend_id = ?)
+            ");
+            $fStmt->execute([$currentUserId, $currentUserId, $currentUserId]);
+            foreach (($fStmt->fetchAll() ?: []) as $fRow) {
+                $fid = (int) ($fRow['friend_uid'] ?? ($fRow[0] ?? 0));
+                if ($fid > 0 && $fid !== $currentUserId) {
+                    $friendIdsSet[$fid] = true;
+                }
+            }
+        } catch (Throwable $e) {
+            $friendIdsSet = [];
+        }
+    }
+
+    $playersByRoom = [];
+    if (!empty($roomIds)) {
+        try {
+            $placeholders = implode(',', array_fill(0, count($roomIds), '?'));
+            $pStmt = $pdo->prepare("
+                SELECT rp.room_id, u.id, u.first_name, u.custom_name, u.photo_url, u.custom_avatar, rp.is_host, rp.is_bot
+                FROM room_players rp
+                JOIN users u ON u.id = rp.user_id
+                WHERE rp.room_id IN ($placeholders)
+                ORDER BY rp.room_id ASC, rp.is_host DESC, rp.id ASC
+            ");
+            $pStmt->execute($roomIds);
+            foreach (($pStmt->fetchAll() ?: []) as $pRow) {
+                $rid = (int) ($pRow['room_id'] ?? 0);
+                if ($rid > 0) {
+                    $playersByRoom[$rid][] = $pRow;
+                }
+            }
+        } catch (Throwable $e) {
+            $playersByRoom = [];
+        }
+    }
+
+    foreach ($filtered as &$room) {
+        $rid = (int) $room['room_id'];
+        $roomPlayers = $playersByRoom[$rid] ?? [];
+        $preview = [];
+        $friendNames = [];
+
+        foreach ($roomPlayers as $pRow) {
+            $pid = (int) ($pRow['id'] ?? 0);
+            $displayName = sanitize_display_name(
+                $pRow['custom_name'] ?? '',
+                '',
+                $pRow['first_name'] ?? '',
+                !empty($pRow['is_bot']) ? 'Бот' : 'Игрок'
+            );
+            if (count($preview) < 4) {
+                $preview[] = [
+                    'id' => $pid,
+                    'display_name' => $displayName,
+                    'photo_url' => (string) ($pRow['photo_url'] ?? ''),
+                    'custom_avatar' => (string) ($pRow['custom_avatar'] ?? ''),
+                    'is_host' => (int) ($pRow['is_host'] ?? 0),
+                    'is_bot' => (int) ($pRow['is_bot'] ?? 0),
+                ];
+            }
+            if ($pid > 0 && isset($friendIdsSet[$pid]) && empty($pRow['is_bot'])) {
+                $friendNames[] = $displayName;
+            }
+        }
+
+        $room['players_preview'] = $preview;
+        $room['friend_names'] = array_values(array_unique($friendNames));
+        $room['has_friend'] = !empty($room['friend_names']);
+    }
+    unset($room);
+
+    usort($filtered, static function (array $a, array $b): int {
+        $friendDiff = ($b['has_friend'] ? 1 : 0) <=> ($a['has_friend'] ? 1 : 0);
+        if ($friendDiff !== 0) {
+            return $friendDiff;
+        }
+
+        $aNeeded = max(0, ((int) $a['min_players']) - ((int) $a['players_count']));
+        $bNeeded = max(0, ((int) $b['min_players']) - ((int) $b['players_count']));
+        $aNearStart = ($aNeeded <= 2) ? 1 : 0;
+        $bNearStart = ($bNeeded <= 2) ? 1 : 0;
+        if ($aNearStart !== $bNearStart) {
+            return $bNearStart <=> $aNearStart;
+        }
+
+        if ($aNearStart === 1 && $aNeeded !== $bNeeded) {
+            return $aNeeded <=> $bNeeded;
+        }
+
+        $countDiff = ((int) $b['players_count']) <=> ((int) $a['players_count']);
+        if ($countDiff !== 0) {
+            return $countDiff;
+        }
+
+        $timeDiff = strcmp((string) ($b['host_last_active'] ?? ''), (string) ($a['host_last_active'] ?? ''));
+        if ($timeDiff !== 0) {
+            return $timeDiff;
+        }
+
+        return ((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0));
+    });
+
+    return array_slice($filtered, 0, 20);
+}
+
+function action_get_public_rooms($pdo, $user, $data)
+{
+    $rooms = fetchEnrichedPublicRooms($pdo, $user);
     echo json_encode(['status' => 'ok', 'rooms' => $rooms]);
+}
+
+function action_quick_play($pdo, $user, $data)
+{
+    cleanupOldRooms($pdo);
+    $requestedGameType = normalizeRequestedRoomGameType($data['game_type'] ?? null);
+    $filterGameType = ($requestedGameType !== null && $requestedGameType !== 'lobby') ? $requestedGameType : null;
+
+    $candidates = fetchEnrichedPublicRooms($pdo, $user, $filterGameType, true);
+    foreach ($candidates as $candidate) {
+        $roomCode = (string) ($candidate['room_code'] ?? '');
+        if ($roomCode === '') {
+            continue;
+        }
+        try {
+            $pdo->beginTransaction();
+            $result = performRoomJoin($pdo, $user, $roomCode, '', '');
+            $pdo->commit();
+
+            $room = $result['room'];
+            $updatedCounts = $result['counts'];
+            logRoomLifecycle($result['lifecycle_action'], [
+                'room_id' => (int) $room['id'],
+                'room_code' => $result['room_code'],
+                'actor_user_id' => (int) $user['id'],
+                'host_user_id' => (int) $room['host_user_id'],
+                'status' => $room['status'],
+                'players_total' => $updatedCounts['total_players'],
+                'humans_total' => $updatedCounts['human_players'],
+                'source' => 'quick_play',
+            ], 'Quick play joined open room');
+            syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
+
+            echo json_encode([
+                'status' => 'ok',
+                'mode' => 'joined',
+                'room_code' => $result['room_code'],
+                'room_id' => (int) $room['id'],
+                'game_type' => (string) ($room['game_type'] ?? 'lobby'),
+                'invite_token' => buildRoomInviteToken($room),
+            ]);
+            return;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            continue;
+        }
+    }
+
+    // No suitable open room without password: create a new public room immediately
+    $createGameType = $filterGameType ?? 'bunker';
+    $meta = getRoomGameMetaServer($createGameType);
+    $publicTitle = 'Открытый стол · ' . $meta['name'];
+
+    try {
+        $pdo->beginTransaction();
+
+        $userLockStmt = $pdo->prepare("SELECT id FROM users WHERE id = ? FOR UPDATE");
+        $userLockStmt->execute([$user['id']]);
+
+        clearUserRooms($pdo, $user['id']);
+
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+        $ipHash = ($ip && defined('IP_SALT')) ? hash('sha256', $ip . IP_SALT) : null;
+
+        $roomStmt = $pdo->prepare("INSERT INTO rooms (room_code, host_user_id, password, ip_hash, game_type) VALUES (?, ?, ?, ?, ?)");
+        $rid = null;
+        $code = '';
+        for ($attempt = 0; $attempt < 8; $attempt++) {
+            $code = generateAvailableRoomCode($pdo);
+            try {
+                $roomStmt->execute([$code, $user['id'], null, $ipHash, $createGameType]);
+                $rid = $pdo->lastInsertId();
+                break;
+            } catch (PDOException $e) {
+                if (isDuplicateKeyException($e)) {
+                    continue;
+                }
+                throw $e;
+            }
+        }
+        if (!$rid) {
+            throw new RuntimeException('Unable to create public room with a unique code');
+        }
+
+        $pdo->prepare("INSERT INTO room_players (room_id, user_id, is_host) VALUES (?, ?, 1)")
+            ->execute([$rid, $user['id']]);
+
+        $pdo->prepare("
+            INSERT INTO public_rooms (room_id, title, description, visibility)
+            VALUES (?, ?, '', 'public')
+            ON DUPLICATE KEY UPDATE title = VALUES(title), visibility = 'public'
+        ")->execute([$rid, $publicTitle]);
+
+        $pdo->commit();
+
+        $inviteToken = buildRoomInviteToken([
+            'id' => (int) $rid,
+            'room_code' => $code,
+            'password' => null,
+        ]);
+
+        logRoomLifecycle('created_public_quick_play', [
+            'room_id' => (int) $rid,
+            'room_code' => $code,
+            'actor_user_id' => (int) $user['id'],
+            'host_user_id' => (int) $user['id'],
+            'game_type' => $createGameType,
+            'status' => 'waiting',
+        ], 'Quick play created public room');
+        recordGamificationEvent($pdo, (int) $user['id'], 'room_created', 'room', $rid, [
+            'room_code' => $code,
+            'has_password' => 0,
+            'quick_play' => 1,
+        ]);
+
+        echo json_encode([
+            'status' => 'ok',
+            'mode' => 'created_public',
+            'room_code' => $code,
+            'room_id' => (int) $rid,
+            'game_type' => $createGameType,
+            'invite_token' => $inviteToken,
+        ]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        TelegramLogger::log("Quick Play Error", ['error' => $e->getMessage(), 'user_id' => $user['id']]);
+        sendError('Не удалось подобрать стол');
+    }
 }
 
 function action_get_local_rooms($pdo, $user, $data)

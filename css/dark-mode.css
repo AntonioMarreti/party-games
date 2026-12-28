@@ -281,9 +281,6 @@ body.tg-dark-theme .user-profile-joint-card {
 }
 
 /* Muted dark-mode game icon tiles in rooms & lobby (preserve vibrant icon color) */
-body.dark-mode .public-room-game-icon,
-body.tg-dark-theme .public-room-game-icon,
-body[data-theme="dark"] .public-room-game-icon,
 body.dark-mode .scheduled-game-icon,
 body.tg-dark-theme .scheduled-game-icon,
 body[data-theme="dark"] .scheduled-game-icon,

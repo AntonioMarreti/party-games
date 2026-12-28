@@ -11,6 +11,8 @@ let isCreateRoomPending = false;
 let isJoinRoomPending = false;
 let isScheduledGameSubmitPending = false;
 let isRoomSettingsSaving = false;
+let isQuickPlayPending = false;
+let publicRoomsLoadSeq = 0;
 window._dismissedInviteNotificationIds = window._dismissedInviteNotificationIds || new Set();
 
 function setPollingSuspended(value) {
@@ -945,6 +947,177 @@ async function leaveRoom() {
 // Live waiting rooms and scheduled open games stay as separate client flows.
 // loadPublicRooms() renders only rooms that already exist in the current room lifecycle.
 
+function getPublicRoomPlayerBounds(gameType, room = null) {
+    const serverMin = Number(room?.min_players);
+    const serverMax = Number(room?.max_players);
+    if (Number.isFinite(serverMin) && serverMin > 0 && Number.isFinite(serverMax) && serverMax > 0) {
+        return { min: serverMin, max: Math.min(16, serverMax) };
+    }
+
+    if (Array.isArray(window.AVAILABLE_GAMES)) {
+        const match = window.AVAILABLE_GAMES.find(g => g.id === gameType);
+        const raw = String(match?.stats?.players || '');
+        const parts = raw.match(/\d+/g);
+        if (parts && parts.length >= 2) {
+            return {
+                min: Math.max(1, Number(parts[0]) || 2),
+                max: Math.min(16, Math.max(2, Number(parts[1]) || 16))
+            };
+        }
+        if (parts && parts.length === 1) {
+            const exact = Math.max(1, Number(parts[0]) || 2);
+            return { min: exact, max: Math.min(16, exact) };
+        }
+    }
+
+    return { min: 2, max: 16 };
+}
+
+function getPublicRoomProgressMeta(room) {
+    const playersCount = Math.max(1, Number(room?.players_count || 1));
+    const bounds = getPublicRoomPlayerBounds(room?.game_type, room);
+    const minP = bounds.min;
+    const maxP = bounds.max;
+    const needed = Math.max(0, minP - playersCount);
+    const readyToStart = needed === 0;
+    const pct = readyToStart
+        ? 100
+        : Math.max(12, Math.min(100, Math.round((playersCount / Math.max(1, minP)) * 100)));
+
+    let statusText = '';
+    if (readyToStart) {
+        statusText = `Готово к старту · ${playersCount}/${maxP}`;
+    } else {
+        const needLabel = needed === 1 ? 'нужен ещё 1' : `нужно ещё ${needed}`;
+        statusText = `${playersCount}/${minP} · ${needLabel}`;
+    }
+
+    return {
+        playersCount,
+        minPlayers: minP,
+        maxPlayers: maxP,
+        needed,
+        readyToStart,
+        percent: pct,
+        statusText
+    };
+}
+
+function renderRoomMiniAvatarStack(players, totalCount, maxShow = 4, sizeClass = '') {
+    const list = Array.isArray(players) ? players.slice(0, maxShow) : [];
+    const total = Math.max(list.length, Number(totalCount || 0));
+    if (list.length === 0) return '';
+
+    const itemsHtml = list.map((p) => {
+        const displayName = p.display_name || p.custom_name || p.first_name || 'Игрок';
+        const avatarObj = {
+            id: p.id,
+            first_name: displayName,
+            custom_name: displayName,
+            photo_url: p.photo_url || '',
+            custom_avatar: p.custom_avatar || '',
+            is_bot: p.is_bot ? 1 : 0
+        };
+        const inner = typeof window.renderAvatar === 'function'
+            ? window.renderAvatar(avatarObj, 'sm', false, true)
+            : `<span class="mini-avatar-fallback">${roomSafeHtml(String(displayName).charAt(0).toUpperCase() || 'И')}</span>`;
+        return `<span class="mini-avatar-item" title="${roomSafeHtml(displayName)}">${inner}</span>`;
+    }).join('');
+
+    const overflow = Math.max(0, total - list.length);
+    const moreHtml = overflow > 0
+        ? `<span class="mini-avatar-more">+${overflow}</span>`
+        : '';
+
+    return `<div class="mini-avatar-stack ${sizeClass}" aria-hidden="true">${itemsHtml}${moreHtml}</div>`;
+}
+
+function pluralizeOpenRoomsCount(count) {
+    const num = Math.abs(Number(count) || 0);
+    const mod10 = num % 10;
+    const mod100 = num % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${num} комната`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${num} комнаты`;
+    return `${num} комнат`;
+}
+
+function renderQuickPlayBannerHtml(roomsCount) {
+    const count = Math.max(0, Number(roomsCount || 0));
+    const subtitle = count > 0
+        ? `Подобрать стол · ждут ${pluralizeOpenRoomsCount(count)}`
+        : 'Открыть стол для новых игроков';
+    return `
+        <button type="button" class="btn-unstyled quick-play-card mb-3" onclick="quickPlayOpenRoom({ triggerEl: this })">
+            <span class="quick-play-icon" aria-hidden="true">
+                <i class="bi bi-play-fill"></i>
+            </span>
+            <span class="quick-play-copy">
+                <span class="quick-play-title">Быстрая игра</span>
+                <span class="quick-play-subtitle">${roomSafeHtml(subtitle)}</span>
+            </span>
+            <span class="quick-play-chevron" aria-hidden="true">
+                <i class="bi bi-chevron-right"></i>
+            </span>
+        </button>
+    `;
+}
+
+async function quickPlayOpenRoom(options = {}) {
+    if (isQuickPlayPending || isJoinRoomPending || isCreateRoomPending) return { status: 'ignored' };
+    if (typeof window.apiRequest !== 'function') return { status: 'error' };
+
+    const triggerEl = options.triggerEl instanceof Element ? options.triggerEl : null;
+    const gameType = options.gameType ? String(options.gameType).trim() : '';
+
+    isQuickPlayPending = true;
+    setPollingSuspended(true);
+    if (triggerEl) {
+        triggerEl.classList.add('is-loading');
+        if ('disabled' in triggerEl) triggerEl.disabled = true;
+    }
+
+    try {
+        const payload = { action: 'quick_play' };
+        if (gameType) payload.game_type = gameType;
+        const res = await window.apiRequest(payload);
+        if (res && res.status === 'ok') {
+            window.currentRoomCode = res.room_code || window.currentRoomCode;
+            if (res.room_id) window.currentRoomId = res.room_id;
+            if (res.invite_token) window.currentRoomInviteToken = res.invite_token;
+            window.currentRoomStatus = 'waiting';
+            window.isHost = res.mode === 'created_public';
+            window.roomMinimizedToHome = false;
+            window.homeActiveInvite = null;
+
+            if (typeof window.checkState === 'function') await window.checkState({ force: true });
+            if (res.mode === 'created_public' && typeof window.showToast === 'function') {
+                window.showToast('Свободных столов не было — открыли новый стол для игроков', 'info');
+            }
+            return res;
+        }
+        if (window.showAlert) {
+            window.showAlert('Не удалось подобрать стол', res?.message || 'Попробуйте ещё раз', 'error');
+        }
+        return res || { status: 'error' };
+    } catch (e) {
+        console.error('Quick play error:', e);
+        if (window.showAlert) {
+            window.showAlert('Ошибка сети', 'Не удалось подобрать стол', 'error');
+        }
+        return { status: 'error' };
+    } finally {
+        if (triggerEl) {
+            triggerEl.classList.remove('is-loading');
+            if ('disabled' in triggerEl) triggerEl.disabled = false;
+        }
+        setPollingSuspended(false);
+        isQuickPlayPending = false;
+    }
+}
+
+window.quickPlayOpenRoom = quickPlayOpenRoom;
+window.renderRoomMiniAvatarStack = renderRoomMiniAvatarStack;
+
 async function loadPublicRooms() {
     const containers = Array.from(document.querySelectorAll('[data-public-rooms-list]'));
     const legacyContainer = document.getElementById('public-rooms-list');
@@ -953,28 +1126,28 @@ async function loadPublicRooms() {
     const homeContainers = containers.filter(container => container.dataset.publicRoomsList === 'home');
     const roomListContainers = containers.filter(container => container.dataset.publicRoomsList !== 'home');
 
-    const renderAllPublicRoomContainers = (html) => {
-        containers.forEach(container => {
-            container.innerHTML = html;
-        });
-    };
-
     const renderRoomListContainers = (html) => {
         roomListContainers.forEach(container => {
             container.innerHTML = html;
         });
     };
 
+    const reqSeq = ++publicRoomsLoadSeq;
     containers.forEach(container => {
-        container.innerHTML = '<p class="text-center text-muted small py-4">Обновление...</p>';
+        const hasRenderedCards = Boolean(container.querySelector('.public-room-card, .home-public-rooms-card'));
+        if (!hasRenderedCards) {
+            container.innerHTML = '<p class="text-center text-muted small py-4">Обновление...</p>';
+        }
     });
 
     const res = await window.apiRequest({ action: 'get_public_rooms' });
+    if (reqSeq !== publicRoomsLoadSeq) return;
     if (!res || res.status !== 'ok') {
         homeContainers.forEach(container => {
             container.innerHTML = '';
         });
         renderRoomListContainers(`
+            ${renderQuickPlayBannerHtml(0)}
             <div class="public-rooms-header rooms-list-header d-flex align-items-center justify-content-between mb-2">
                 <div class="rooms-list-title">Сейчас ждут игроков</div>
                 <button onclick="loadPublicRooms()" class="btn-unstyled rooms-list-action-icon" aria-label="Обновить игры">
@@ -992,107 +1165,147 @@ async function loadPublicRooms() {
         `);
         return;
     }
-    if (res.status === 'ok') {
-        const headerHtml = `<div class="public-rooms-header rooms-list-header d-flex align-items-center justify-content-between mb-2">
-            <div class="rooms-list-title">Сейчас ждут игроков</div>
-            <button onclick="loadPublicRooms()" class="btn-unstyled rooms-list-action-icon" aria-label="Обновить игры">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-            </button>
-        </div>`;
 
-        if (res.rooms.length === 0) {
-            homeContainers.forEach(container => {
-                container.innerHTML = '';
-            });
-            renderRoomListContainers(`
-                <div class="public-room-card public-room-empty rooms-empty-card text-center">
-                     <div class="rooms-empty-icon text-primary"><i class="bi bi-people"></i></div>
-                     <div class="rooms-empty-title">Сейчас никто не ждёт игроков</div>
-                     <div class="rooms-empty-text">Создайте открытую игру — другие игроки смогут подключиться.</div>
-                     <div class="rooms-empty-actions d-flex justify-content-center">
-                        <button class="btn btn-primary rounded-pill px-4" onclick="quickCreateRoom({ triggerEl: this })">Создать игру</button>
-                     </div>
-                </div>
-            `);
-            return;
-        }
+    const roomsList = Array.isArray(res.rooms) ? res.rooms : [];
+    const headerHtml = `<div class="public-rooms-header rooms-list-header d-flex align-items-center justify-content-between mb-2">
+        <div class="rooms-list-title">Сейчас ждут игроков</div>
+        <button onclick="loadPublicRooms()" class="btn-unstyled rooms-list-action-icon" aria-label="Обновить игры">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+        </button>
+    </div>`;
 
-        renderAllPublicRoomContainers(headerHtml);
+    if (roomsList.length === 0) {
         homeContainers.forEach(container => {
-            container.innerHTML = `
-                <div class="home-public-rooms-card">
-                    <div class="mb-2">
-                        <div class="home-public-title">Сейчас ждут игроков</div>
-                    </div>
-                    <div class="home-public-list"></div>
-                    <button type="button" onclick="switchTab('games'); if (window.switchRoomsMode) window.switchRoomsMode('live');"
-                        class="btn-unstyled home-public-all-btn mt-2">
-                        <span>Все открытые комнаты</span>
-                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                    </button>
-                </div>
-            `;
+            container.innerHTML = '';
         });
-
-        res.rooms.forEach((r, index) => {
-            const gameMeta = getPublicRoomGameMeta(r.game_type);
-            const isLobbyRoom = r.game_type === 'lobby';
-            const safeTitle = isLobbyRoom
-                ? 'Открытая комната'
-                : (window.safeHTML(r.title) || gameMeta.name || ('Комната ' + window.safeHTML(r.host_name)));
-            const hostName = window.safeHTML(r.host_name || 'Хост');
-            const gameName = window.safeHTML(gameMeta.name);
-            const waitingShortText = roomSafeHtml(getWaitingShortText(r.players_count || 1));
-            const lockBadge = Number(r.has_password) === 1
-                ? `<span class="public-room-lock-badge" title="Комната с паролем" aria-label="Комната с паролем"><i class="bi bi-lock-fill" aria-hidden="true"></i></span>`
-                : '';
-
-            const roomHtml = `
-                <div class="public-room-main">
-                    <div class="public-room-top">
-                        <div class="public-room-identity">
-                            <div class="public-room-game-icon" style="--game-icon-bg:${gameMeta.bgColor}; --game-icon-color:${gameMeta.color};">
-                                <i class="bi ${gameMeta.icon}"></i>
-                            </div>
-                            <div class="public-room-copy">
-                                <div class="public-room-title-row">
-                                    <div class="fw-bold public-room-title">${safeTitle}</div>
-                                    ${lockBadge}
-                                </div>
-                                <div class="public-room-submeta">${isLobbyRoom ? 'Выбор игры' : gameName} · Хост: ${hostName}</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="public-room-footer">
-                        <div class="public-room-count"><i class="bi bi-people-fill" aria-hidden="true"></i><span>${waitingShortText}</span></div>
-                        <button type="button" class="room-card-primary-btn">Войти</button>
-                    </div>
-                </div>
-            `;
-            containers.forEach(container => {
-                const isHomeContainer = container.dataset.publicRoomsList === 'home';
-                if (isHomeContainer && index > 1) return;
-                const div = document.createElement('div');
-                div.className = isHomeContainer ? 'home-public-room-row' : 'public-room-card shadow-sm';
-                div.onclick = () => handlePublicRoomJoin(r);
-                div.style.cursor = 'pointer';
-                if (isHomeContainer) {
-                    div.innerHTML = `
-                        <div class="min-w-0 flex-grow-1">
-                            <div class="fw-bold text-truncate home-public-room-title">${safeTitle}${Number(r.has_password) === 1 ? ' <i class="bi bi-lock-fill home-public-lock-icon" aria-hidden="true"></i>' : ''}</div>
-                            <div class="home-public-meta text-truncate">${isLobbyRoom ? 'Выбор игры' : gameName} · ${waitingShortText}</div>
-                        </div>
-                        <button type="button" class="btn btn-primary rounded-pill home-public-join-btn" onclick="event.stopPropagation(); handleRoomJoinByData('${r.room_code}', ${Number(r.has_password) === 1 ? 1 : 0}, '${String(safeTitle).replace(/'/g, "\\'")}')">Войти</button>
-                    `;
-                    const list = container.querySelector('.home-public-list') || container;
-                    list.appendChild(div);
-                } else {
-                    div.innerHTML = roomHtml;
-                    container.appendChild(div);
-                }
-            });
-        });
+        renderRoomListContainers(`
+            ${renderQuickPlayBannerHtml(0)}
+            ${headerHtml}
+            <div class="public-room-card public-room-empty rooms-empty-card text-center">
+                 <div class="rooms-empty-icon text-primary"><i class="bi bi-people"></i></div>
+                 <div class="rooms-empty-title">Сейчас никто не ждёт игроков</div>
+            </div>
+        `);
+        return;
     }
+
+    renderRoomListContainers(`${renderQuickPlayBannerHtml(roomsList.length)}${headerHtml}`);
+    homeContainers.forEach(container => {
+        container.innerHTML = `
+            <div class="home-public-rooms-card">
+                <div class="mb-2">
+                    <div class="home-public-title">Сейчас ждут игроков</div>
+                </div>
+                <div class="home-public-list"></div>
+                <button type="button" onclick="switchTab('games'); if (window.switchRoomsMode) window.switchRoomsMode('live');"
+                    class="btn-unstyled home-public-all-btn mt-2">
+                    <span>Все открытые комнаты</span>
+                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </button>
+            </div>
+        `;
+    });
+
+    roomsList.forEach((r, index) => {
+        const gameMeta = getPublicRoomGameMeta(r.game_type);
+        const isLobbyRoom = r.game_type === 'lobby';
+        const safeTitle = isLobbyRoom
+            ? 'Открытая комната'
+            : (window.safeHTML(r.title) || gameMeta.name || ('Комната ' + window.safeHTML(r.host_name)));
+        const hostName = window.safeHTML(r.host_name || 'Хост');
+        const gameName = window.safeHTML(gameMeta.name);
+        const hasPassword = Number(r.has_password) === 1 || r.has_password === true;
+        const progress = getPublicRoomProgressMeta(r);
+        const friendNames = Array.isArray(r.friend_names) ? r.friend_names.filter(Boolean) : [];
+        const hasFriend = Boolean(r.has_friend) && friendNames.length > 0;
+        const friendIsHostOnly = hasFriend && friendNames.length === 1
+            && String(friendNames[0]).trim().toLowerCase() === String(r.host_name || '').trim().toLowerCase();
+        const friendLabel = hasFriend
+            ? (friendNames.length > 1 ? `Здесь ${friendNames[0]} и ещё ${friendNames.length - 1}` : `Здесь ${friendNames[0]}`)
+            : '';
+        const friendBadgeHtml = hasFriend
+            ? `<span class="public-room-friend-badge"><i class="bi bi-person-check-fill" aria-hidden="true"></i><span>${roomSafeHtml(friendLabel)}</span></span>`
+            : '';
+        const titleIncludesGame = !isLobbyRoom && gameName && String(r.title || '').toLowerCase().includes(gameMeta.name.toLowerCase());
+        const submetaParts = [];
+        if (isLobbyRoom) {
+            submetaParts.push('Выбор игры');
+        } else if (!titleIncludesGame) {
+            submetaParts.push(gameName);
+        }
+        if (!friendIsHostOnly) {
+            submetaParts.push(`Хост: ${hostName}`);
+        }
+        const submetaHtml = submetaParts.length > 0
+            ? `<div class="public-room-submeta">${submetaParts.join(' · ')}</div>`
+            : '';
+        const avatarStackHtml = renderRoomMiniAvatarStack(r.players_preview, progress.playersCount, 4);
+        const homeAvatarStackHtml = renderRoomMiniAvatarStack(r.players_preview, progress.playersCount, 3, 'mini-avatar-stack-sm');
+        const joinBtnInner = hasPassword
+            ? `<i class="bi bi-lock-fill me-1" aria-hidden="true"></i>Войти`
+            : 'Войти';
+
+        const roomHtml = `
+            <div class="public-room-main">
+                <div class="public-room-top">
+                    <div class="public-room-identity">
+                        <div class="public-room-game-icon" style="--game-icon-bg:${gameMeta.bgColor}; --game-icon-color:${gameMeta.color};">
+                            <i class="bi ${gameMeta.icon}"></i>
+                        </div>
+                        <div class="public-room-copy">
+                            <div class="public-room-title-row">
+                                <div class="fw-bold public-room-title">${safeTitle}</div>
+                            </div>
+                            ${submetaHtml}
+                            ${friendBadgeHtml}
+                        </div>
+                    </div>
+                </div>
+                <div class="public-room-progress-wrap">
+                    <div class="public-room-progress-text ${progress.readyToStart ? 'is-ready' : ''}">
+                        ${progress.readyToStart ? '<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>' : ''}${roomSafeHtml(progress.statusText)}
+                    </div>
+                    ${progress.readyToStart ? '' : `
+                        <div class="public-room-progress-track" aria-hidden="true">
+                            <div class="public-room-progress-fill" style="width: ${progress.percent}%"></div>
+                        </div>
+                    `}
+                </div>
+                <div class="public-room-footer">
+                    <div class="public-room-avatars-wrap">
+                        ${avatarStackHtml || `<div class="public-room-count"><i class="bi bi-people-fill" aria-hidden="true"></i><span>${progress.playersCount}</span></div>`}
+                    </div>
+                    <button type="button" class="room-card-primary-btn">${joinBtnInner}</button>
+                </div>
+            </div>
+        `;
+        containers.forEach(container => {
+            const isHomeContainer = container.dataset.publicRoomsList === 'home';
+            if (isHomeContainer && index > 1) return;
+            const div = document.createElement('div');
+            div.className = isHomeContainer ? 'home-public-room-row' : 'public-room-card shadow-sm';
+            div.onclick = () => handlePublicRoomJoin(r);
+            div.style.cursor = 'pointer';
+            if (isHomeContainer) {
+                div.innerHTML = `
+                    <div class="home-public-room-copy">
+                        <div class="fw-bold text-truncate home-public-room-title">${safeTitle}</div>
+                        ${hasFriend ? `<span class="public-room-friend-badge public-room-friend-badge-sm"><i class="bi bi-person-check-fill" aria-hidden="true"></i><span>${roomSafeHtml(friendLabel)}</span></span>` : ''}
+                        <div class="home-public-meta-row">
+                            ${homeAvatarStackHtml}
+                            <span class="home-public-meta text-truncate">${roomSafeHtml(progress.statusText)}</span>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary rounded-pill home-public-join-btn" onclick="event.stopPropagation(); handleRoomJoinByData('${r.room_code}', ${hasPassword ? 1 : 0}, '${String(safeTitle).replace(/'/g, "\\'")}')">${joinBtnInner}</button>
+                `;
+                const list = container.querySelector('.home-public-list') || container;
+                list.appendChild(div);
+            } else {
+                div.innerHTML = roomHtml;
+                container.appendChild(div);
+            }
+        });
+    });
 }
 
 async function loadLocalRooms() {

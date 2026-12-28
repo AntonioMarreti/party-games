@@ -711,6 +711,103 @@ function action_get_history($pdo, $user, $data)
                     $item[$field] = is_array($decoded) ? $decoded : null;
                 }
             }
+            $item['participants'] = [];
+            $item['friend_ids'] = [];
+            $item['human_player_ids'] = [];
+        }
+        unset($item);
+
+        // Batch-fetch co-players and accepted friends for all history rows (no N+1)
+        $historyIds = array_values(array_unique(array_filter(array_map(
+            static fn($row) => (int) ($row['id'] ?? 0),
+            $history
+        ))));
+
+        if (!empty($historyIds)) {
+            $friendIdsSet = [];
+            try {
+                $fStmt = $pdo->prepare("
+                    SELECT CASE WHEN user_id = ? THEN friend_id ELSE user_id END AS friend_uid
+                    FROM friendships
+                    WHERE status = 'accepted' AND (user_id = ? OR friend_id = ?)
+                ");
+                $fStmt->execute([$targetId, $targetId, $targetId]);
+                foreach (($fStmt->fetchAll() ?: []) as $fRow) {
+                    $fid = (int) ($fRow['friend_uid'] ?? ($fRow[0] ?? 0));
+                    if ($fid > 0 && $fid !== $targetId) {
+                        $friendIdsSet[$fid] = true;
+                    }
+                }
+            } catch (Throwable $e) {
+                $friendIdsSet = [];
+            }
+
+            $participantsByHistory = [];
+            try {
+                $placeholders = implode(',', array_fill(0, count($historyIds), '?'));
+                $pStmt = $pdo->prepare("
+                    SELECT ghp.game_history_id, ghp.user_id, ghp.final_position, ghp.final_score,
+                           u.first_name, u.custom_name, u.photo_url, u.custom_avatar, u.is_bot
+                    FROM game_history_players ghp
+                    LEFT JOIN users u ON u.id = ghp.user_id
+                    WHERE ghp.game_history_id IN ($placeholders)
+                    ORDER BY ghp.game_history_id ASC,
+                             CASE WHEN ghp.final_position IS NULL OR ghp.final_position <= 0 THEN 9999 ELSE ghp.final_position END ASC,
+                             ghp.user_id ASC
+                ");
+                $pStmt->execute($historyIds);
+                foreach (($pStmt->fetchAll() ?: []) as $pRow) {
+                    $hid = (int) ($pRow['game_history_id'] ?? 0);
+                    if ($hid > 0) {
+                        $participantsByHistory[$hid][] = $pRow;
+                    }
+                }
+            } catch (Throwable $e) {
+                $participantsByHistory = [];
+            }
+
+            foreach ($history as &$item) {
+                $hid = (int) ($item['id'] ?? 0);
+                $rows = $participantsByHistory[$hid] ?? [];
+                $participants = [];
+                $friendIds = [];
+                $humanIds = [];
+
+                foreach ($rows as $pRow) {
+                    $uid = (int) ($pRow['user_id'] ?? 0);
+                    $isBot = !empty($pRow['is_bot']) || $uid <= 0;
+                    $isSelf = ($uid > 0 && $uid === $targetId);
+                    $isFriend = (!$isBot && !$isSelf && isset($friendIdsSet[$uid]));
+                    $displayName = sanitize_display_name(
+                        $pRow['custom_name'] ?? '',
+                        '',
+                        $pRow['first_name'] ?? '',
+                        $isBot ? 'Бот' : 'Игрок'
+                    );
+
+                    $participants[] = [
+                        'id' => $uid,
+                        'display_name' => $displayName,
+                        'photo_url' => (string) ($pRow['photo_url'] ?? ''),
+                        'custom_avatar' => (string) ($pRow['custom_avatar'] ?? ''),
+                        'is_bot' => $isBot ? 1 : 0,
+                        'is_self' => $isSelf,
+                        'is_friend' => $isFriend,
+                    ];
+
+                    if (!$isBot && $uid > 0) {
+                        $humanIds[] = $uid;
+                        if ($isFriend) {
+                            $friendIds[] = $uid;
+                        }
+                    }
+                }
+
+                $item['participants'] = $participants;
+                $item['friend_ids'] = array_values(array_unique($friendIds));
+                $item['human_player_ids'] = array_values(array_unique($humanIds));
+            }
+            unset($item);
         }
 
         echo json_encode(['status' => 'ok', 'history' => $history]);

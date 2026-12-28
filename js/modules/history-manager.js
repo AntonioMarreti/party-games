@@ -48,6 +48,7 @@ function formatPlayersCount(count) {
 
 let historyBackTarget = null;
 let historySheetBackButtonHandler = null;
+let historyLoadRequestSeq = 0;
 
 function setupHistorySheetBackButton() {
     const tg = window.Telegram?.WebApp;
@@ -167,16 +168,19 @@ async function loadGameHistory() {
 
     if (!container || !loader || !emptyState) return;
 
+    const reqSeq = ++historyLoadRequestSeq;
     loader.style.display = 'block';
     container.innerHTML = '';
     emptyState.style.display = 'none';
 
     try {
         const res = await window.apiRequest({ action: 'get_history', limit: 50 });
+        if (reqSeq !== historyLoadRequestSeq) return;
         loader.style.display = 'none';
 
         if (res.status === 'ok') {
             const history = (res.history || []).filter(item => item.game_type !== 'lobby');
+            container.innerHTML = '';
             if (history.length === 0) {
                 emptyState.style.display = 'block';
             } else {
@@ -186,6 +190,7 @@ async function loadGameHistory() {
             container.innerHTML = '<p class="text-danger text-center mt-4">Ошибка загрузки истории</p>';
         }
     } catch (e) {
+        if (reqSeq !== historyLoadRequestSeq) return;
         loader.style.display = 'none';
         container.innerHTML = '<p class="text-danger text-center mt-4">Сетевая ошибка</p>';
         console.error("Game History parsing error", e);
@@ -228,60 +233,493 @@ function calculateHistoryXp(item, pos, score) {
     return 20 + rankBonus + scoreBonus;
 }
 
-function renderHistoryList(history, container) {
-    window.currentHistoryItems = history;
+const HISTORY_NIGHT_MAX_GAP_MS = 3 * 60 * 60 * 1000;
 
-    history.forEach((item, index) => {
-        const div = document.createElement('div');
-        div.className = 'history-game-card clickable';
-        div.style.cursor = 'pointer';
-        div.onclick = () => showGameDetailsModal(item);
+function parseHistoryTimestamp(value) {
+    if (!value) return NaN;
+    if (value instanceof Date) return value.getTime();
+    const str = String(value).trim();
+    if (!str) return NaN;
+    const normalized = str.includes('T') ? str : str.replace(' ', 'T');
+    const ts = Date.parse(normalized);
+    return Number.isNaN(ts) ? Date.parse(str) : ts;
+}
 
-        const dateStr = formatHistoryDate(item.created_at);
+function getHistoryHumanIds(item) {
+    if (Array.isArray(item?.human_player_ids) && item.human_player_ids.length > 0) {
+        return Array.from(new Set(item.human_player_ids.map(Number).filter(id => Number.isFinite(id) && id > 0)));
+    }
+    if (Array.isArray(item?.participants) && item.participants.length > 0) {
+        return Array.from(new Set(
+            item.participants
+                .filter(p => !p.is_bot && Number(p.id || p.user_id) > 0)
+                .map(p => Number(p.id || p.user_id))
+        ));
+    }
+    return [];
+}
 
+function countCommonIds(idsA, idsB) {
+    if (!idsA.length || !idsB.length) return 0;
+    const setB = new Set(idsB);
+    let overlap = 0;
+    for (const id of idsA) {
+        if (setB.has(id)) overlap++;
+    }
+    return overlap;
+}
+
+function formatHistoryDayLabel(value) {
+    const ts = parseHistoryTimestamp(value);
+    if (Number.isNaN(ts)) return '';
+    const date = new Date(ts);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+
+    const sameDay = (a, b) => a.getFullYear() === b.getFullYear()
+        && a.getMonth() === b.getMonth()
+        && a.getDate() === b.getDate();
+
+    if (sameDay(date, today)) return 'Сегодня';
+    if (sameDay(date, yesterday)) return 'Вчера';
+    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+}
+
+function pluralizeHistoryGames(count) {
+    const num = Math.abs(Number(count) || 0);
+    const mod10 = num % 10;
+    const mod100 = num % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${num} партия`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${num} партии`;
+    return `${num} партий`;
+}
+
+function collectCrewFromItems(items) {
+    const byId = new Map();
+    const friendIds = new Set();
+    const otherHumanIds = new Set();
+
+    items.forEach((item) => {
+        if (Array.isArray(item.friend_ids)) {
+            item.friend_ids.forEach((fid) => {
+                const n = Number(fid);
+                if (Number.isFinite(n) && n > 0) friendIds.add(n);
+            });
+        }
+        const participants = Array.isArray(item.participants) ? item.participants : [];
+        participants.forEach((p) => {
+            const uid = Number(p.id || p.user_id || 0);
+            const isBot = Boolean(p.is_bot) || uid <= 0;
+            if (isBot) return;
+            if (!p.is_self) {
+                otherHumanIds.add(uid);
+                if (p.is_friend) friendIds.add(uid);
+            }
+            if (!byId.has(uid)) {
+                byId.set(uid, {
+                    id: uid,
+                    display_name: p.display_name || p.custom_name || p.first_name || 'Игрок',
+                    photo_url: p.photo_url || '',
+                    custom_avatar: p.custom_avatar || '',
+                    is_bot: 0,
+                    is_self: Boolean(p.is_self),
+                    is_friend: Boolean(p.is_friend)
+                });
+            }
+        });
+    });
+
+    const participants = Array.from(byId.values()).sort((a, b) => {
+        if (a.is_friend !== b.is_friend) return a.is_friend ? -1 : 1;
+        if (a.is_self !== b.is_self) return a.is_self ? 1 : -1;
+        return 0;
+    });
+
+    return {
+        participants,
+        friendIds: Array.from(friendIds),
+        otherHumanIds: Array.from(otherHumanIds)
+    };
+}
+
+function groupHistoryIntoGameNights(history) {
+    if (!Array.isArray(history) || history.length === 0) return [];
+
+    const groups = [];
+    let current = null;
+
+    history.forEach((item, originalIndex) => {
+        const entry = { item, originalIndex };
+        const ts = parseHistoryTimestamp(item.created_at);
+        const humanIds = getHistoryHumanIds(item);
+
+        if (!current) {
+            current = {
+                entries: [entry],
+                lastTs: ts,
+                lastHumanIds: humanIds
+            };
+            return;
+        }
+
+        const timeGap = (!Number.isNaN(current.lastTs) && !Number.isNaN(ts))
+            ? Math.abs(current.lastTs - ts)
+            : Infinity;
+        const overlap = countCommonIds(current.lastHumanIds, humanIds);
+
+        if (timeGap <= HISTORY_NIGHT_MAX_GAP_MS && overlap >= 2) {
+            current.entries.push(entry);
+            current.lastTs = ts;
+            current.lastHumanIds = humanIds;
+        } else {
+            groups.push(current);
+            current = {
+                entries: [entry],
+                lastTs: ts,
+                lastHumanIds: humanIds
+            };
+        }
+    });
+
+    if (current) {
+        groups.push(current);
+    }
+
+    return groups.map((g, groupIdx) => {
+        const items = g.entries.map(e => e.item);
+        const crew = collectCrewFromItems(items);
+
+        if (g.entries.length < 2) {
+            return {
+                type: 'single',
+                id: `single_${g.entries[0].originalIndex}`,
+                entry: g.entries[0],
+                crew
+            };
+        }
+
+        const gameNames = [];
+        items.forEach((it) => {
+            const name = HISTORY_GAME_NAMES[it.game_type] || it.game_type;
+            if (name && !gameNames.includes(name)) gameNames.push(name);
+        });
+
+        let winsCount = 0;
+        let totalScore = 0;
+        let totalXp = 0;
+        items.forEach((it) => {
+            const posVal = Number(it.final_position);
+            const score = Number(it.final_score || 0);
+            if (posVal === 1) winsCount++;
+            totalScore += score;
+            totalXp += calculateHistoryXp(it, Number.isFinite(posVal) && it.final_position !== null ? posVal : '-', score);
+        });
+
+        return {
+            type: 'night',
+            id: `night_${groupIdx}`,
+            dateLabel: formatHistoryDayLabel(items[0].created_at),
+            entries: g.entries,
+            gamesCount: g.entries.length,
+            uniqueGameNames: gameNames,
+            winsCount,
+            totalScore,
+            totalXp,
+            lastGameType: items[0].game_type || 'bunker',
+            crew
+        };
+    });
+}
+
+function renderHistoryMiniAvatarStack(participants, maxShow = 4) {
+    if (typeof window.renderRoomMiniAvatarStack === 'function') {
+        return window.renderRoomMiniAvatarStack(participants, participants.length, maxShow, 'mini-avatar-stack-sm');
+    }
+    const list = Array.isArray(participants) ? participants.slice(0, maxShow) : [];
+    if (list.length === 0) return '';
+    const itemsHtml = list.map((p) => {
+        const name = p.display_name || p.custom_name || p.first_name || 'Игрок';
+        const inner = typeof window.renderAvatar === 'function'
+            ? window.renderAvatar({
+                id: p.id,
+                first_name: name,
+                custom_name: name,
+                photo_url: p.photo_url || '',
+                custom_avatar: p.custom_avatar || '',
+                is_bot: p.is_bot ? 1 : 0
+            }, 'sm', false, true)
+            : `<span class="mini-avatar-fallback">${escapeHistoryHtml(String(name).charAt(0).toUpperCase() || 'И')}</span>`;
+        return `<span class="mini-avatar-item" title="${escapeHistoryHtml(name)}">${inner}</span>`;
+    }).join('');
+    const overflow = Math.max(0, participants.length - list.length);
+    const moreHtml = overflow > 0 ? `<span class="mini-avatar-more">+${overflow}</span>` : '';
+    return `<div class="mini-avatar-stack mini-avatar-stack-sm" aria-hidden="true">${itemsHtml}${moreHtml}</div>`;
+}
+
+function toggleHistoryNightGames(nightId, btnEl) {
+    const listEl = document.getElementById(`history-night-games-${nightId}`);
+    if (!listEl) return;
+    const isHidden = listEl.hidden;
+    listEl.hidden = !isHidden;
+    const card = listEl.closest('.history-night-card');
+    if (card) card.classList.toggle('is-expanded', isHidden);
+    if (btnEl) {
+        btnEl.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+        btnEl.classList.toggle('is-open', isHidden);
+    }
+}
+
+async function gatherHistoryCrew(options = {}) {
+    const gameType = options.gameType || 'bunker';
+    const friendIds = Array.isArray(options.friendIds)
+        ? options.friendIds.map(Number).filter(id => Number.isFinite(id) && id > 0)
+        : [];
+    const triggerEl = options.triggerEl instanceof Element ? options.triggerEl : null;
+
+    if (typeof window.quickCreateRoom !== 'function') {
+        replayHistoryGame(gameType);
+        return;
+    }
+
+    const res = await window.quickCreateRoom({ gameType, triggerEl });
+    if (!res || res.status !== 'ok') {
+        return;
+    }
+
+    const roomId = Number(res.room_id || window.currentRoomId || 0);
+    if (friendIds.length > 0 && roomId > 0 && typeof window.apiRequest === 'function') {
+        try {
+            const invRes = await window.apiRequest({
+                action: 'invite_friends',
+                room_id: roomId,
+                friends: friendIds
+            });
+            const sentCount = Number(invRes?.sent_count || friendIds.length);
+            if (typeof window.showToast === 'function') {
+                window.showToast(`Стол открыт · приглашения отправлены (${sentCount})`, 'success');
+            }
+            return;
+        } catch (e) {
+            console.error('Gather crew invite error:', e);
+        }
+    }
+
+    if (typeof window.openQrModal === 'function') {
+        setTimeout(() => {
+            window.openQrModal();
+        }, 180);
+    }
+    if (typeof window.showToast === 'function') {
+        window.showToast('Стол открыт · отправьте ссылку компании в чат', 'info');
+    }
+}
+
+function renderSingleHistoryCard(item, index, crew) {
+    const div = document.createElement('div');
+    div.className = 'history-game-card clickable';
+    div.style.cursor = 'pointer';
+    div.onclick = () => showGameDetailsModal(item);
+
+    const dateStr = formatHistoryDate(item.created_at);
+    const gname = HISTORY_GAME_NAMES[item.game_type] || item.game_type;
+    const gameConfig = Array.isArray(window.AVAILABLE_GAMES)
+        ? window.AVAILABLE_GAMES.find(game => game.id === item.game_type)
+        : null;
+    const iconClass = gameConfig?.icon || (HISTORY_GAME_ICONS[item.game_type] || 'bi-controller').split(' ')[0];
+    const iconBg = gameConfig?.color || 'var(--app-accent)';
+
+    const score = Number(item.final_score || 0);
+    const posValue = Number(item.final_position);
+    const pos = Number.isFinite(posValue) && item.final_position !== null ? posValue : '-';
+    const duration = Number(item.duration_seconds || 0);
+    const durationText = duration > 0 ? `${Math.max(1, Math.round(duration / 60))} мин` : '';
+    const playersText = formatPlayersCount(item.players_count);
+    const canReplay = Boolean(item.game_type)
+        && (!Array.isArray(window.AVAILABLE_GAMES) || window.AVAILABLE_GAMES.some(game => game.id === item.game_type));
+
+    const xp = calculateHistoryXp(item, pos, score);
+    const resultText = buildHistoryResultText(item, pos, score);
+    const dateMeta = [dateStr, playersText, durationText].filter(Boolean).join(' · ');
+
+    const participants = crew?.participants || [];
+    const friendIds = crew?.friendIds || [];
+    const otherHumanIds = crew?.otherHumanIds || [];
+    const hasRealCrew = otherHumanIds.length > 0;
+    const avatarStackHtml = participants.length > 0 ? renderHistoryMiniAvatarStack(participants, 4) : '';
+    const otherParticipants = participants.filter(p => !p.is_self);
+    const hasSelf = participants.some(p => p.is_self);
+    const otherNames = otherParticipants.slice(0, 3).map(p => p.display_name).join(', ');
+    const crewNamesWithSelf = otherNames ? (hasSelf ? `${otherNames} и вы` : otherNames) : '';
+    const crewNote = pos === 1
+        ? (crewNamesWithSelf ? `Играли: ${crewNamesWithSelf}` : '')
+        : (item.winner_name ? `Победитель: ${item.winner_name}` : (crewNamesWithSelf ? `Играли: ${crewNamesWithSelf}` : ''));
+
+    const primaryActionHtml = canReplay
+        ? (hasRealCrew
+            ? `<button type="button" class="btn-unstyled history-replay-btn" data-gather-single="${index}"><i class="bi bi-people-fill me-1" aria-hidden="true"></i>Собрать состав</button>`
+            : `<button type="button" class="btn-unstyled history-replay-btn" onclick="event.stopPropagation(); replayHistoryGame('${escapeHistoryJsString(item.game_type)}')">Сыграть ещё</button>`)
+        : '';
+
+    div.innerHTML = `
+        <div class="history-game-main">
+            <div class="history-game-icon" style="background:${iconBg};">
+                <i class="bi ${iconClass}"></i>
+            </div>
+            <div class="history-game-body">
+                <div class="history-game-topline">
+                    <div class="history-game-title">${escapeHistoryHtml(gname)}</div>
+                    <div class="history-game-xp">+${xp} XP</div>
+                </div>
+                <div class="history-game-result">${escapeHistoryHtml(resultText)}</div>
+                <div class="history-game-date">${escapeHistoryHtml(dateMeta)}</div>
+            </div>
+        </div>
+        ${(avatarStackHtml || crewNote) ? `
+            <div class="history-single-crew">
+                ${avatarStackHtml}
+                ${crewNote ? `<span class="history-single-winner text-truncate">${escapeHistoryHtml(crewNote)}</span>` : ''}
+            </div>
+        ` : ''}
+        <div class="history-game-actions">
+            ${primaryActionHtml}
+            <button type="button" class="btn-unstyled history-details-btn" onclick="event.stopPropagation(); showGameDetailsModalById('${index}')">
+                Итоги <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+        </div>
+    `;
+
+    const gatherBtn = div.querySelector(`[data-gather-single="${index}"]`);
+    if (gatherBtn) {
+        gatherBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            gatherHistoryCrew({
+                gameType: item.game_type,
+                friendIds,
+                otherHumanIds,
+                triggerEl: gatherBtn
+            });
+        });
+    }
+
+    div.dataset.historyIndex = String(index);
+    return div;
+}
+
+function renderGameNightCard(group) {
+    const card = document.createElement('div');
+    card.className = 'history-night-card';
+    card.dataset.historyNightId = group.id;
+
+    const crew = group.crew || { participants: [], friendIds: [], otherHumanIds: [] };
+    const avatarStackHtml = renderHistoryMiniAvatarStack(crew.participants, 4);
+    const otherParticipants = crew.participants.filter(p => !p.is_self);
+    const hasSelf = crew.participants.some(p => p.is_self);
+    const crewNames = otherParticipants
+        .slice(0, 3)
+        .map(p => p.display_name)
+        .join(', ');
+    const crewExtra = Math.max(0, otherParticipants.length - 3);
+    const crewNamesText = crewNames
+        ? (crewExtra > 0 ? `${crewNames} и ещё ${crewExtra}` : (hasSelf ? `${crewNames} и вы` : crewNames))
+        : 'Компания';
+
+    const gamesSummary = group.uniqueGameNames.slice(0, 3).join(', ')
+        + (group.uniqueGameNames.length > 3 ? ` +${group.uniqueGameNames.length - 3}` : '');
+    const winsSummary = group.winsCount > 0
+        ? `Побед: ${group.winsCount} из ${group.gamesCount}`
+        : `Счёт: ${group.totalScore} очков`;
+    const hasRealCrew = crew.otherHumanIds.length > 0;
+
+    const nestedGamesHtml = group.entries.map(({ item, originalIndex }) => {
         const gname = HISTORY_GAME_NAMES[item.game_type] || item.game_type;
         const gameConfig = Array.isArray(window.AVAILABLE_GAMES)
             ? window.AVAILABLE_GAMES.find(game => game.id === item.game_type)
             : null;
         const iconClass = gameConfig?.icon || (HISTORY_GAME_ICONS[item.game_type] || 'bi-controller').split(' ')[0];
-        const iconBg = gameConfig?.color || 'var(--primary-color)';
-
+        const iconBg = gameConfig?.color || 'var(--app-accent)';
         const score = Number(item.final_score || 0);
-        const posValue = Number(item.final_position);
-        const pos = Number.isFinite(posValue) && item.final_position !== null ? posValue : '-';
-        const duration = Number(item.duration_seconds || 0);
-        const durationText = duration > 0 ? `${Math.max(1, Math.round(duration / 60))} мин` : '';
-        const playersText = formatPlayersCount(item.players_count);
-        const canReplay = Boolean(item.game_type)
-            && (!Array.isArray(window.AVAILABLE_GAMES) || window.AVAILABLE_GAMES.some(game => game.id === item.game_type));
-
+        const posVal = Number(item.final_position);
+        const pos = Number.isFinite(posVal) && item.final_position !== null ? posVal : '-';
         const xp = calculateHistoryXp(item, pos, score);
-        const resultText = buildHistoryResultText(item, pos, score);
-        const dateMeta = [dateStr, playersText, durationText].filter(Boolean).join(' · ');
+        const fullResult = buildHistoryResultText(item, pos, score);
+        const shortResult = fullResult.split(' · ')[0] || fullResult;
+        const ts = parseHistoryTimestamp(item.created_at);
+        const timeStr = !Number.isNaN(ts)
+            ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '';
 
-        div.innerHTML = `
-            <div class="history-game-main">
-                <div class="history-game-icon" style="background:${iconBg};">
-                    <i class="bi ${iconClass}"></i>
-                </div>
-                <div class="history-game-body">
-                    <div class="history-game-topline">
-                        <div class="history-game-title">${escapeHistoryHtml(gname)}</div>
-                        <div class="history-game-xp">+${xp} XP</div>
-                    </div>
-                    <div class="history-game-result">${escapeHistoryHtml(resultText)}</div>
-                    <div class="history-game-date">${escapeHistoryHtml(dateMeta)}</div>
-                </div>
-            </div>
-            <div class="history-game-actions">
-                ${canReplay ? `<button type="button" class="btn-unstyled history-replay-btn" onclick="event.stopPropagation(); replayHistoryGame('${escapeHistoryJsString(item.game_type)}')">Сыграть ещё</button>` : ''}
-                <button type="button" class="btn-unstyled history-details-btn" onclick="event.stopPropagation(); showGameDetailsModalById('${index}')">
-                    Итоги <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                </button>
-            </div>
+        return `
+            <button type="button" class="btn-unstyled history-night-game-row" onclick="showGameDetailsModalById('${originalIndex}')">
+                <span class="history-night-game-icon" style="background:${iconBg};"><i class="bi ${iconClass}" aria-hidden="true"></i></span>
+                <span class="history-night-game-copy">
+                    <span class="history-night-game-title">${escapeHistoryHtml(gname)}</span>
+                    <span class="history-night-game-meta">${escapeHistoryHtml([timeStr, shortResult].filter(Boolean).join(' · '))}</span>
+                </span>
+                <span class="history-night-game-tail">
+                    <span class="history-night-game-xp">+${xp} XP</span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </span>
+            </button>
         `;
-        div.dataset.historyIndex = String(index);
-        container.appendChild(div);
+    }).join('');
+
+    card.innerHTML = `
+        <div class="history-night-header">
+            <div class="history-night-title-wrap">
+                <div class="history-night-title">Игровой вечер · ${escapeHistoryHtml(group.dateLabel || 'Серия')}</div>
+                <div class="history-night-summary">${escapeHistoryHtml(pluralizeHistoryGames(group.gamesCount))} · ${escapeHistoryHtml(winsSummary)}</div>
+            </div>
+            <span class="history-night-xp-pill">+${group.totalXp} XP</span>
+        </div>
+        <div class="history-night-games-line text-truncate">Игры: ${escapeHistoryHtml(gamesSummary)}</div>
+        <div class="history-night-crew">
+            ${avatarStackHtml}
+            <span class="history-night-crew-names text-truncate">${escapeHistoryHtml(crewNamesText)}</span>
+        </div>
+        <div class="history-night-actions">
+            ${hasRealCrew ? `
+                <button type="button" class="btn-unstyled history-gather-btn history-night-gather-btn" data-gather-night="${escapeHistoryHtml(group.id)}">
+                    <i class="bi bi-people-fill me-1" aria-hidden="true"></i>Собрать этот состав
+                </button>
+            ` : ''}
+            <button type="button" class="btn-unstyled history-expand-btn" aria-expanded="false"
+                onclick="toggleHistoryNightGames('${escapeHistoryJsString(group.id)}', this)">
+                <span>Партии</span>
+                <i class="bi bi-chevron-down history-expand-chevron" aria-hidden="true"></i>
+            </button>
+        </div>
+        <div id="history-night-games-${escapeHistoryHtml(group.id)}" class="history-night-games" hidden>
+            ${nestedGamesHtml}
+        </div>
+    `;
+
+    const gatherBtn = card.querySelector(`[data-gather-night="${group.id}"]`);
+    if (gatherBtn) {
+        gatherBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            gatherHistoryCrew({
+                gameType: group.lastGameType,
+                friendIds: crew.friendIds,
+                otherHumanIds: crew.otherHumanIds,
+                triggerEl: gatherBtn
+            });
+        });
+    }
+
+    return card;
+}
+
+function renderHistoryList(history, container) {
+    window.currentHistoryItems = history;
+    const grouped = groupHistoryIntoGameNights(history);
+
+    grouped.forEach((group) => {
+        if (group.type === 'night') {
+            container.appendChild(renderGameNightCard(group));
+        } else {
+            container.appendChild(renderSingleHistoryCard(group.entry.item, group.entry.originalIndex, group.crew));
+        }
     });
 }
 
@@ -672,47 +1110,64 @@ function replayHistoryGameFromSheet(event) {
     replayHistoryGame(gameType);
 }
 
-window.HistoryManager = {
-    openGameHistory,
-    goBackFromHistory,
-    setHistoryBackTarget,
-    loadGameHistory,
-    openHistoryDetails,
-    replayHistoryGame,
-    closeHistoryDetails,
-    renderHistoryList,
-    showGameDetailsModal,
-    showGameDetailsModalById,
-    replayHistoryGameFromSheet,
-    suspendHistoryDetailsForProfile,
-    restoreHistoryDetailsFromProfile,
-    hasSuspendedHistoryDetails
-};
+if (typeof window !== 'undefined') {
+    window.HistoryManager = {
+        openGameHistory,
+        goBackFromHistory,
+        setHistoryBackTarget,
+        loadGameHistory,
+        openHistoryDetails,
+        replayHistoryGame,
+        gatherHistoryCrew,
+        toggleHistoryNightGames,
+        groupHistoryIntoGameNights,
+        closeHistoryDetails,
+        renderHistoryList,
+        showGameDetailsModal,
+        showGameDetailsModalById,
+        replayHistoryGameFromSheet,
+        suspendHistoryDetailsForProfile,
+        restoreHistoryDetailsFromProfile,
+        hasSuspendedHistoryDetails
+    };
 
-window.openGameHistory = openGameHistory;
-window.goBackFromHistory = goBackFromHistory;
-window.setHistoryBackTarget = setHistoryBackTarget;
-window.loadGameHistory = loadGameHistory;
-window.openHistoryDetails = openHistoryDetails;
-window.replayHistoryGame = replayHistoryGame;
-window.showGameDetailsModal = showGameDetailsModal;
-window.showGameDetailsModalById = showGameDetailsModalById;
-window.closeHistoryDetails = closeHistoryDetails;
-window.replayHistoryGameFromSheet = replayHistoryGameFromSheet;
-window.suspendHistoryDetailsForProfile = suspendHistoryDetailsForProfile;
-window.restoreHistoryDetailsFromProfile = restoreHistoryDetailsFromProfile;
-window.hasSuspendedHistoryDetails = hasSuspendedHistoryDetails;
+    window.openGameHistory = openGameHistory;
+    window.goBackFromHistory = goBackFromHistory;
+    window.setHistoryBackTarget = setHistoryBackTarget;
+    window.loadGameHistory = loadGameHistory;
+    window.openHistoryDetails = openHistoryDetails;
+    window.replayHistoryGame = replayHistoryGame;
+    window.gatherHistoryCrew = gatherHistoryCrew;
+    window.toggleHistoryNightGames = toggleHistoryNightGames;
+    window.groupHistoryIntoGameNights = groupHistoryIntoGameNights;
+    window.showGameDetailsModal = showGameDetailsModal;
+    window.showGameDetailsModalById = showGameDetailsModalById;
+    window.closeHistoryDetails = closeHistoryDetails;
+    window.replayHistoryGameFromSheet = replayHistoryGameFromSheet;
+    window.suspendHistoryDetailsForProfile = suspendHistoryDetailsForProfile;
+    window.restoreHistoryDetailsFromProfile = restoreHistoryDetailsFromProfile;
+    window.hasSuspendedHistoryDetails = hasSuspendedHistoryDetails;
 
-window.addEventListener('screenChanged', (event) => {
-    cleanupHistoryDetailsForScreen(event?.detail?.screenId || '');
-    if (event?.detail?.screenId === 'screen-history') {
-        updateHistoryBackButton();
-    }
-});
+    window.addEventListener('screenChanged', (event) => {
+        cleanupHistoryDetailsForScreen(event?.detail?.screenId || '');
+        if (event?.detail?.screenId === 'screen-history') {
+            updateHistoryBackButton();
+        }
+    });
 
-window.addEventListener('tabChanged', (event) => {
-    const tabId = event?.detail?.tabId || '';
-    if (tabId !== 'history') {
-        closeHistoryDetails();
-    }
-});
+    window.addEventListener('tabChanged', (event) => {
+        const tabId = event?.detail?.tabId || '';
+        if (tabId !== 'history') {
+            closeHistoryDetails();
+        }
+    });
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        groupHistoryIntoGameNights,
+        parseHistoryTimestamp,
+        getHistoryHumanIds,
+        countCommonIds
+    };
+}

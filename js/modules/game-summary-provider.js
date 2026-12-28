@@ -40,8 +40,12 @@
 
     function getInviteLink() {
         const publicBotUsername = getPublicBotUsername();
-        const roomCode = window.currentRoomCode || window.APP_STATE?.room?.code || '';
-        return roomCode ? `https://t.me/${publicBotUsername}/app?startapp=${encodeURIComponent(roomCode)}` : window.location.href;
+        const inviteParam = window.currentRoomInviteToken
+            || window.currentRoomCode
+            || window.APP_STATE?.room?.invite_token
+            || window.APP_STATE?.room?.code
+            || '';
+        return inviteParam ? `https://t.me/${publicBotUsername}/app?startapp=${encodeURIComponent(inviteParam)}` : `https://t.me/${publicBotUsername}/app`;
     }
 
     function getGameInfoLink(gameId) {
@@ -230,7 +234,7 @@
         const previewTitle = winnerName ? `Победитель: ${winnerName}` : (data.outcome || 'Итог партии');
         const previewMeta = data.awards.length > 0
             ? `${data.awards.length} титула · ${data.participants.length || 0} игроков`
-            : `${data.participants.length || 0} игроков · реванш в один тап`;
+            : `${data.participants.length || 0} игроков · ${data.gameTitle}`;
 
         return `
             <section class="game-summary-card" data-game-summary="${escapeHtml(data.gameId)}">
@@ -305,6 +309,28 @@
 
         if (window.Telegram?.WebApp?.openTelegramLink) {
             window.Telegram.WebApp.openTelegramLink(shareUrl);
+        } else if (action === 'return-to-room') {
+            event.preventDefault();
+            const provider = getProvider(gameId);
+            if (provider && typeof provider['return-to-room'] === 'function') {
+                provider['return-to-room'](provider.lastState || {}, provider.lastContext || {});
+                return;
+            }
+            if (window.isHost && typeof window.apiRequest === 'function') {
+                button.disabled = true;
+                window.apiRequest({ action: 'finish_game_session' }).then((res) => {
+                    if (res?.status === 'ok' && typeof window.checkState === 'function') {
+                        window.checkState({ force: true });
+                    }
+                }).finally(() => {
+                    button.disabled = false;
+                });
+            } else if (typeof window.checkState === 'function') {
+                window.checkState({ force: true });
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Ждём возврата комнаты в лобби', 'info');
+                }
+            }
         } else {
             window.open(shareUrl, '_blank');
         }
@@ -356,7 +382,29 @@
                             url: summary.story.widgetLink.url,
                             name: summary.story.widgetLink.name || 'Играть'
                         };
-                    } else {
+                    } else if (action === 'return-to-room') {
+            event.preventDefault();
+            const provider = getProvider(gameId);
+            if (provider && typeof provider['return-to-room'] === 'function') {
+                provider['return-to-room'](provider.lastState || {}, provider.lastContext || {});
+                return;
+            }
+            if (window.isHost && typeof window.apiRequest === 'function') {
+                button.disabled = true;
+                window.apiRequest({ action: 'finish_game_session' }).then((res) => {
+                    if (res?.status === 'ok' && typeof window.checkState === 'function') {
+                        window.checkState({ force: true });
+                    }
+                }).finally(() => {
+                    button.disabled = false;
+                });
+            } else if (typeof window.checkState === 'function') {
+                window.checkState({ force: true });
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Ждём возврата комнаты в лобби', 'info');
+                }
+            }
+        } else {
                         const gameInfoLink = getGameInfoLink(summary.gameId);
                         if (gameInfoLink) params.widget_link = { url: gameInfoLink, name: 'Об игре' };
                     }
@@ -417,6 +465,28 @@
         } else if (action === 'play-again') {
             event.preventDefault();
             playAgain(gameId);
+        } else if (action === 'return-to-room') {
+            event.preventDefault();
+            const provider = getProvider(gameId);
+            if (provider && typeof provider['return-to-room'] === 'function') {
+                provider['return-to-room'](provider.lastState || {}, provider.lastContext || {});
+                return;
+            }
+            if (window.isHost && typeof window.apiRequest === 'function') {
+                button.disabled = true;
+                window.apiRequest({ action: 'finish_game_session' }).then((res) => {
+                    if (res?.status === 'ok' && typeof window.checkState === 'function') {
+                        window.checkState({ force: true });
+                    }
+                }).finally(() => {
+                    button.disabled = false;
+                });
+            } else if (typeof window.checkState === 'function') {
+                window.checkState({ force: true });
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Ждём возврата комнаты в лобби', 'info');
+                }
+            }
         } else {
             const provider = getProvider(gameId);
             if (provider && typeof provider[action] === 'function') {

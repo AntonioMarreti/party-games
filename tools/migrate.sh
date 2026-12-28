@@ -121,7 +121,7 @@ if [ $? -ne 0 ]; then
 fi
 
 echo "Running migration on remote server..."
-ssh -o StrictHostKeyChecking="${HOST_KEY_POLICY}" -i "${DEPLOY_KEY}" "${DEPLOY_USER}@${DEPLOY_HOST}" "php \"${DEPLOY_PATH}/${MIGRATION_FILE}\""
+ssh -o StrictHostKeyChecking="${HOST_KEY_POLICY}" -i "${DEPLOY_KEY}" "${DEPLOY_USER}@${DEPLOY_HOST}" "if command -v sudo >/dev/null 2>&1 && sudo -n -u www-data true 2>/dev/null; then sudo -n -u www-data php \"${DEPLOY_PATH}/${MIGRATION_FILE}\"; else php \"${DEPLOY_PATH}/${MIGRATION_FILE}\"; fi"
 
 if [ $? -ne 0 ]; then
     echo "Error: Migration script failed on remote server."
