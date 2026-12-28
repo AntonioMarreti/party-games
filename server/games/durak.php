@@ -511,12 +511,19 @@ function durakListLegalBotActions(array $state, string $botId): array
     return $actions;
 }
 
-function durakBotCardCost(string $cardId, string $trumpSuit, ?string $attackCardId = null): int
+function durakBotCardCost(string $cardId, string $trumpSuit, ?string $attackCardId = null, int $drawCount = 24): int
 {
-    $cost = durakCardRankValue($cardId);
+    $rank = durakCardRankValue($cardId);
+    $cost = $rank;
     $suit = durakCardSuit($cardId);
     if ($suit === $trumpSuit) {
-        $cost += 100;
+        if ($drawCount === 0) {
+            $cost += 14;
+        } elseif ($drawCount <= 12) {
+            $cost += 20;
+        } else {
+            $cost += 26;
+        }
     }
     if ($attackCardId !== null && $suit === durakCardSuit($attackCardId)) {
         $cost -= 5;
@@ -530,37 +537,88 @@ function durakBotActionScore(array $state, array $action, string $difficulty): i
     $type = (string) ($action['type'] ?? '');
     $trumpSuit = (string) ($state['trump']['suit'] ?? '');
     $cardId = (string) ($action['card_id'] ?? '');
+    $drawCount = count($state['draw_pile'] ?? []);
+    $table = is_array($state['table'] ?? null) ? $state['table'] : [];
+    $tableCardsCount = count(durakTableCards($state));
+    $uncoveredCount = 0;
+    foreach ($table as $pair) {
+        if (!empty($pair['attack']) && empty($pair['defend'])) {
+            $uncoveredCount++;
+        }
+    }
+    $actorId = (string) ($state['actor_id'] ?? '');
+    $actorHand = is_array($state['hands'][$actorId] ?? null) ? $state['hands'][$actorId] : [];
     $score = 1000;
 
     if ($type === 'attack_card') {
-        $score = durakCardRankValue($cardId);
-        if (durakCardSuit($cardId) === $trumpSuit) {
-            $score += $difficulty === 'hard' ? 70 : 30;
-        }
-        $rankCount = 0;
-        foreach ($state['hands'][(string) ($state['actor_id'] ?? '')] ?? [] as $handCardId) {
-            if (durakCardRank($handCardId) === durakCardRank($cardId)) {
-                $rankCount++;
+        $rank = durakCardRankValue($cardId);
+        $isTrump = durakCardSuit($cardId) === $trumpSuit;
+        $isThrowIn = !empty($table);
+        $score = $rank;
+
+        if ($isThrowIn) {
+            if ($isTrump) {
+                if ($drawCount > 0) {
+                    $score += $difficulty === 'hard' ? 50 : 38;
+                } else {
+                    $score += count($actorHand) <= 3 ? 10 : 18;
+                }
+            } elseif ($drawCount > 0 && $rank >= 11) {
+                // Don't throw away high face cards (J/Q/K/A) in early/mid game.
+                $score += $difficulty === 'hard' ? 12 : 10;
             }
-        }
-        if ($difficulty === 'hard') {
-            $score -= $rankCount * 4;
-            if (count($state['draw_pile'] ?? []) <= 8) {
-                $score -= durakCardRankValue($cardId);
+        } else {
+            if ($isTrump) {
+                if ($drawCount === 0) {
+                    $score += 14;
+                } else {
+                    $score += $difficulty === 'hard' ? 48 : 30;
+                }
+            }
+            $rankCount = 0;
+            foreach ($actorHand as $handCardId) {
+                if (durakCardRank($handCardId) === durakCardRank($cardId)) {
+                    $rankCount++;
+                }
+            }
+            if ($difficulty === 'hard') {
+                $score -= $rankCount * 3;
+                if ($drawCount <= 8) {
+                    $score -= intdiv($rank, 2);
+                }
             }
         }
     } elseif ($type === 'defend_card') {
-        $score = durakBotCardCost($cardId, $trumpSuit, (string) ($action['attack_card_id'] ?? ''));
-        if ($difficulty === 'hard' && durakCardSuit($cardId) === $trumpSuit) {
-            $score += 30;
+        $attackCardId = (string) ($action['attack_card_id'] ?? '');
+        $rank = durakCardRankValue($cardId);
+        $isTrump = durakCardSuit($cardId) === $trumpSuit;
+        $score = durakBotCardCost($cardId, $trumpSuit, $attackCardId, $drawCount);
+
+        if ($isTrump && $drawCount > 12) {
+            $attackRank = $attackCardId !== '' ? durakCardRankValue($attackCardId) : 0;
+            if ($rank >= 13 && $attackRank <= 9 && $tableCardsCount <= 2) {
+                // Early game: avoid burning King/Ace trump on a single low non-trump card.
+                $score += 16;
+            } elseif ($rank >= 12 && $uncoveredCount >= 2) {
+                // Early game: avoid burning multiple high trumps on a multi-card attack.
+                $score += 14;
+            } elseif ($difficulty === 'hard' && $rank >= 11 && $uncoveredCount >= 2) {
+                $score += 10;
+            }
         }
     } elseif ($type === 'transfer_card') {
-        $score = $difficulty === 'hard' ? 1 : 8;
-        $score += $difficulty === 'hard' ? 0 : durakCardRankValue($cardId);
+        $score = $difficulty === 'hard' ? 1 : 6;
+        $score += $difficulty === 'hard' ? 0 : intdiv(durakCardRankValue($cardId), 2);
     } elseif ($type === 'pass_throw_in') {
-        $score = $difficulty === 'hard' ? 14 : 16;
+        if ($drawCount === 0) {
+            $score = $difficulty === 'hard' ? 28 : 26;
+        } else {
+            $score = $difficulty === 'hard' ? 13 : 14;
+        }
     } elseif ($type === 'take_cards') {
-        $score = $difficulty === 'hard' ? 55 : 50;
+        $base = $difficulty === 'hard' ? 48 : 44;
+        $phaseBonus = $drawCount === 0 ? 18 : ($drawCount <= 12 ? 8 : 0);
+        $score = $base + $phaseBonus + ($tableCardsCount * 4);
     }
 
     return $score;
@@ -575,6 +633,23 @@ function durakChooseBotAction(array $state, string $botId, string $difficulty = 
 
     $difficulty = durakBotDifficulty($difficulty);
     if ($difficulty === 'easy') {
+        $trumpSuit = (string) ($state['trump']['suit'] ?? '');
+        $hasSimpleNonTrumpDefense = false;
+        foreach ($actions as $candidate) {
+            if (($candidate['type'] ?? '') === 'defend_card' && durakCardSuit((string) ($candidate['card_id'] ?? '')) !== $trumpSuit) {
+                $hasSimpleNonTrumpDefense = true;
+                break;
+            }
+        }
+        if ($hasSimpleNonTrumpDefense) {
+            $pool = array_values(array_filter(
+                $actions,
+                static fn(array $candidate): bool => ($candidate['type'] ?? '') !== 'take_cards'
+            ));
+            if (!empty($pool)) {
+                return $pool[array_rand($pool)];
+            }
+        }
         return $actions[array_rand($actions)];
     }
 
@@ -744,15 +819,20 @@ function durakAdvanceSingleBotStep($pdo, array $room, array $state, array $optio
     }
 
     $executedType = (string) ($action['type'] ?? '');
-    $event = [
-        'player_id' => $actorId,
-        'type' => ($executedType === 'attack_card' && $wasOpeningAttack) ? 'open_attack' : $executedType,
-        'card_id' => isset($action['card_id']) ? (string) $action['card_id'] : null,
-        'attack_card_id' => isset($action['attack_card_id']) ? (string) $action['attack_card_id'] : null,
-    ];
-    $recentEvents = is_array($state['last_bot_actions'] ?? null) ? $state['last_bot_actions'] : [];
-    $recentEvents[] = $event;
-    $state['last_bot_actions'] = array_slice($recentEvents, -4);
+    $trickCompleted = !$wasOpeningAttack && empty($state['table']);
+    if ($trickCompleted) {
+        $state['last_bot_actions'] = [];
+    } else {
+        $event = [
+            'player_id' => $actorId,
+            'type' => ($executedType === 'attack_card' && $wasOpeningAttack) ? 'open_attack' : $executedType,
+            'card_id' => isset($action['card_id']) ? (string) $action['card_id'] : null,
+            'attack_card_id' => isset($action['attack_card_id']) ? (string) $action['attack_card_id'] : null,
+        ];
+        $recentEvents = is_array($state['last_bot_actions'] ?? null) ? $state['last_bot_actions'] : [];
+        $recentEvents[] = $event;
+        $state['last_bot_actions'] = array_slice($recentEvents, -4);
+    }
 
     if (
         count($state['draw_pile'] ?? []) < $beforeDrawCount
@@ -861,12 +941,18 @@ function durakAdvanceBots(?PDO $pdo, array $room, array $state): array
         }
 
         $executedType = (string) ($executedAction['type'] ?? '');
-        $botEvents[] = [
-            'player_id' => $actorId,
-            'type' => ($executedType === 'attack_card' && $wasOpeningAttack) ? 'open_attack' : $executedType,
-            'card_id' => isset($executedAction['card_id']) ? (string) $executedAction['card_id'] : null,
-            'attack_card_id' => isset($executedAction['attack_card_id']) ? (string) $executedAction['attack_card_id'] : null,
-        ];
+        $trickCompleted = !$wasOpeningAttack && empty($state['table']);
+        if ($trickCompleted) {
+            $botEvents = [];
+            $state['last_bot_actions'] = [];
+        } else {
+            $botEvents[] = [
+                'player_id' => $actorId,
+                'type' => ($executedType === 'attack_card' && $wasOpeningAttack) ? 'open_attack' : $executedType,
+                'card_id' => isset($executedAction['card_id']) ? (string) $executedAction['card_id'] : null,
+                'attack_card_id' => isset($executedAction['attack_card_id']) ? (string) $executedAction['attack_card_id'] : null,
+            ];
+        }
 
         if (
             count($state['draw_pile'] ?? []) < $beforeDrawCount
@@ -1383,6 +1469,7 @@ function durakCompleteTrick(array &$state, bool $defenderTakes): void
     $state['table'] = [];
     $state['passed_throwers'] = [];
     $state['defender_mode'] = 'defending';
+    $state['last_bot_actions'] = [];
 
     $drawOrder = durakRefillHands($state, $trickAttackerId, $oldDefenderId);
     durakUpdateFinishedPlayers($state, $drawOrder);

@@ -33,6 +33,7 @@ const hookExport = `
         renderFinalScreen,
         renderGame,
         renderHand,
+        renderMatchupBar,
         renderPlayers,
         renderSetupScreen,
         renderShell,
@@ -431,7 +432,7 @@ async function run() {
     assert.equal(hooks.uiState.confirmingTake, true, '2.3: First tap on Take when player can beat must enter confirmingTake state');
     const confirmTakeHtml = hooks.renderControls(defenseState, viewerRes);
     assert.match(confirmTakeHtml, /data-action="cancel-take"/, '2.3: Confirming Take must render Cancel button');
-    assert.match(confirmTakeHtml, /Точно взять \(2\)/, '2.3: Confirming Take must show explicit card count');
+    assert.match(confirmTakeHtml, /Точно беру \(2\)/, '2.3: Confirming Take must show explicit card count');
 
     hooks.selectHandCard(defenseState, viewerRes, '7S');
     assert.equal(hooks.uiState.confirmingTake, false, '2.3: Selecting any hand card must immediately cancel pending Take confirmation');
@@ -610,12 +611,12 @@ async function run() {
         ]
     };
     assert.notEqual(hooks.compactStatusCopy(coveredWaitingState, viewerRes), 'Бито', '3.1: compactStatusCopy must NEVER show premature Бито while waiting for throw-in');
-    assert.equal(hooks.compactStatusCopy(coveredWaitingState, viewerRes), 'Ждём подкидывание', '3.1: Covered table waiting state must show Ждём подкидывание');
-    assert.equal(hooks.compactStatusCopy(defenseState, viewerRes), 'Твой ход · защита', '3.1: Own defense turn must explicitly say Твой ход · защита');
+    assert.equal(hooks.compactStatusCopy(coveredWaitingState, viewerRes), 'Ход: Маша', '3.1: Covered table waiting state must show current actor turn');
+    assert.equal(hooks.compactStatusCopy(defenseState, viewerRes), 'Твой ход: отбейся', '3.1: Own defense turn must explicitly say Твой ход: отбейся');
     assert.equal(
         hooks.compactStatusCopy({ ...coveredWaitingState, table: [], actor_id: '1', roles: { attacker_id: '1', defender_id: '2' } }, viewerRes),
-        'Твой ход · атака',
-        '3.1: Own opening attack turn must explicitly say Твой ход · атака'
+        'Твой ход: сходи',
+        '3.1: Own opening attack turn must explicitly say Твой ход: сходи'
     );
 
     const seatsDuringOpponentDefense = hooks.renderPlayers(
@@ -719,8 +720,8 @@ async function run() {
         ]
     };
     assert.equal(hooks.formatBotActionSummary(botStateWithFeed, viewerRes), 'Маша: ход 6♠ · подкид 9♥', '3.5: Bot action summary formats open_attack and throw-in concisely');
-    const botFeedTableHtml = hooks.renderTable(botStateWithFeed, viewerRes).trim();
-    assert.match(botFeedTableHtml, /^<div class="durak-table-stage">[\s\S]*durak-bot-feed[\s\S]*<\/div>$/, '3.5: Bot feed renders inside .durak-table-stage without breaking 3-row .durak-center grid');
+    const matchupHtml = hooks.renderMatchupBar(botStateWithFeed, viewerRes).trim();
+    assert.match(matchupHtml, /durak-matchup-log[\s\S]*Маша: ход 6♠ · подкид 9♥/, '3.5: Bot feed renders inside Matchup Bar (.durak-matchup-log)');
 
     // Stage 4: Mobile Card Drag-and-Drop in Durak
     let apiRequests = [];

@@ -11,22 +11,23 @@
     --durak-content-bottom: var(--durak-browser-safe-bottom);
     --durak-safe-top: var(--durak-browser-safe-top);
     --durak-safe-bottom: var(--durak-browser-safe-bottom);
-    --durak-top-inset: max(var(--durak-content-top), var(--durak-safe-top), var(--durak-browser-safe-top));
+    --durak-top-inset: max(var(--durak-content-top), var(--durak-safe-top), var(--durak-browser-safe-top), var(--app-safe-top, 0px));
     --durak-bottom-inset: max(var(--durak-content-bottom), var(--durak-safe-bottom), var(--durak-browser-safe-bottom));
     --durak-top-controls-clearance: var(--durak-top-inset);
     --durak-viewport-height: 100dvh;
+    --durak-hand-fade-bg: #e8eef7;
     min-height: 0;
     height: var(--durak-app-height, var(--durak-viewport-height, 100dvh));
     max-height: var(--durak-app-height, var(--durak-viewport-height, 100dvh));
     color: #172033;
     background:
-        linear-gradient(180deg, rgba(248, 250, 252, 0.98), rgba(232, 238, 247, 0.96)),
-        radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.12), transparent 36%);
+        linear-gradient(180deg, #f8fafc 0%, #e8eef7 100%),
+        radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.1), transparent 36%);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     position: relative;
     overflow: hidden;
-    padding: max(14px, var(--durak-top-controls-clearance)) 12px max(10px, calc(8px + var(--durak-bottom-inset)));
+    padding: max(12px, var(--durak-top-controls-clearance), calc(var(--app-safe-top, 0px) + 4px)) 12px max(10px, calc(8px + var(--durak-bottom-inset)));
 }
 
 #durak-shell * {
@@ -34,11 +35,16 @@
 }
 
 #durak-shell.is-active {
-    padding-top: max(14px, calc(var(--durak-top-controls-clearance) - 18px));
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding-top: max(12px, var(--durak-top-controls-clearance), calc(var(--app-safe-top, 0px) + 4px));
+}
+
+#durak-shell.is-active .durak-top {
+    display: none;
 }
 
 .tg-platform-ios #durak-shell.is-active {
-    padding-top: max(14px, calc(var(--durak-top-controls-clearance) - 60px));
+    padding-top: max(12px, calc(var(--durak-top-controls-clearance) - 18px), calc(var(--app-safe-top, 0px) + 4px));
 }
 
 .durak-top {
@@ -181,150 +187,102 @@
     min-height: 0;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 4px;
+    gap: 6px;
     overflow: hidden;
 }
 
 .durak-context-row {
     min-width: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px;
-    overflow: hidden;
-}
-
-.durak-context-row.is-five-player {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
+    display: flex;
+    flex-direction: column;
     gap: 4px;
-}
-
-.durak-context-row.is-five-player .durak-context-actions {
-    justify-content: flex-end;
 }
 
 .durak-seats {
     min-width: 0;
-    display: flex;
-    gap: 6px;
-    overflow-x: auto;
-    padding: 0 1px;
-    scrollbar-width: none;
-}
-
-.durak-seats.is-five-player {
+    width: 100%;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    overflow: hidden;
-    align-content: start;
+    gap: 5px;
+    overflow: visible;
 }
 
-.durak-context-status {
-    min-height: 34px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(37, 99, 235, 0.18);
-    border-radius: 999px;
-    padding: 6px 10px;
-    background: rgba(255, 255, 255, 0.78);
-    color: #1d4ed8;
-    font-size: 12px;
-    font-weight: 850;
-    line-height: 1.1;
-    white-space: nowrap;
+.durak-seats.is-1-opp {
+    grid-template-columns: minmax(0, 1fr);
 }
 
-.durak-context-status.is-my-turn {
-    border-color: rgba(29, 78, 216, 0.42);
-    background: #1d4ed8;
-    color: #ffffff;
-    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+.durak-seats.is-grid-opp {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.durak-context-status.is-waiting {
-    border-color: rgba(148, 163, 184, 0.3);
-    background: rgba(248, 250, 252, 0.88);
-    color: #475569;
-}
-
-.durak-context-actions {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-}
-
-.durak-seats::-webkit-scrollbar,
 .durak-hand::-webkit-scrollbar {
     display: none;
 }
 
+.durak-seats.is-grid-opp .durak-seat {
+    padding: 5px 7px;
+    gap: 6px;
+}
+
 .durak-seat {
-    flex: 0 0 auto;
-    width: 146px;
-    min-width: 146px;
-    max-width: 146px;
+    min-width: 0;
+    width: 100%;
     display: grid;
-    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-columns: 28px minmax(0, 1fr) auto;
     align-items: center;
     gap: 7px;
-    border: 1px solid rgba(148, 163, 184, 0.2);
+    border: 1.5px solid rgba(148, 163, 184, 0.28);
     border-radius: 12px;
-    padding: 5px 6px;
-    background: rgba(255, 255, 255, 0.46);
-}
-
-.durak-seats.is-five-player .durak-seat {
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    grid-template-columns: 26px minmax(0, 1fr);
-    gap: 5px;
-    padding: 4px;
-}
-
-.durak-seats.is-five-player .durak-avatar {
-    width: 26px;
-    height: 26px;
-    font-size: 12px;
-}
-
-.durak-seats.is-five-player .durak-seat-name {
-    font-size: 11px;
-}
-
-.durak-seats.is-five-player .durak-seat-meta {
-    font-size: 9px;
+    padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.78);
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 
 .durak-seat.is-active {
-    border-color: rgba(37, 99, 235, 0.46);
-    background: rgba(219, 234, 254, 0.66);
-    box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.06) inset;
+    border-color: #2563eb;
+    background: rgba(219, 234, 254, 0.85);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
-.durak-seat.is-attacker:not(.is-active) {
-    border-color: rgba(59, 130, 246, 0.28);
-    background: rgba(239, 246, 255, 0.58);
+.durak-seat.is-attacker {
+    border-color: rgba(37, 99, 235, 0.34);
+    background: rgba(239, 246, 255, 0.85);
 }
 
-.durak-seat.is-defender:not(.is-active) {
-    border-color: rgba(234, 88, 12, 0.34);
-    background: rgba(255, 247, 237, 0.64);
+.durak-seat.is-attacker.is-active {
+    border-width: 2px;
+    border-color: #2563eb;
+    background: rgba(219, 234, 254, 0.96);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+}
+
+.durak-seat.is-defender {
+    border-color: rgba(234, 88, 12, 0.42);
+    background: rgba(255, 247, 237, 0.9);
+    box-shadow: none;
+}
+
+.durak-seat.is-defender.is-active {
+    border-width: 2px;
+    border-color: #ea580c;
+    background: rgba(255, 237, 213, 0.98);
+    box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.26);
+}
+
+.durak-seat.is-defender.is-taking {
+    border-color: #dc2626;
+    background: rgba(254, 226, 226, 0.92);
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.2);
 }
 
 .durak-seat.is-finished-player {
-    opacity: 0.68;
-    background: rgba(241, 245, 249, 0.5);
+    opacity: 0.65;
+    background: rgba(241, 245, 249, 0.62);
 }
 
 .durak-avatar {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     overflow: hidden;
     display: grid;
@@ -335,6 +293,11 @@
     font-weight: 900;
 }
 
+.durak-seat.is-defender .durak-avatar {
+    background: #ffedd5;
+    color: #c2410c;
+}
+
 .durak-avatar img {
     width: 100%;
     height: 100%;
@@ -342,10 +305,10 @@
 }
 
 .durak-seat-name {
-    color: #172033;
+    color: #0f172a;
     font-size: 12px;
     font-weight: 850;
-    line-height: 1.1;
+    line-height: 1.15;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -357,12 +320,161 @@
 
 .durak-seat-meta {
     margin-top: 2px;
-    color: #64748b;
-    font-size: 10px;
-    line-height: 1.1;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.15;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.durak-seat.is-attacker .durak-seat-meta {
+    color: #1d4ed8;
+}
+
+.durak-seat.is-defender .durak-seat-meta {
+    color: #c2410c;
+    font-weight: 800;
+}
+
+.durak-seat.is-defender.is-taking .durak-seat-meta {
+    color: #b91c1c;
+    font-weight: 900;
+}
+
+.durak-seat-count {
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    background: #1e293b;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.durak-seat.is-defender .durak-seat-count {
+    background: #c2410c;
+}
+
+.durak-seat.is-attacker .durak-seat-count {
+    background: #1d4ed8;
+}
+
+.durak-matchup {
+    min-width: 0;
+    width: 100%;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-left: 3.5px solid #64748b;
+    border-radius: 10px;
+    padding: 7px 10px;
+    background: rgba(255, 255, 255, 0.84);
+}
+
+.durak-matchup.is-my-turn {
+    border-left-color: #2563eb;
+    background: rgba(239, 246, 255, 0.92);
+}
+
+.durak-matchup.is-my-defense {
+    border-left-color: #ea580c;
+    background: rgba(255, 247, 237, 0.95);
+}
+
+.durak-matchup.is-taking {
+    border-left-color: #dc2626;
+}
+
+.durak-matchup-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 20px;
+}
+
+.durak-matchup-pair {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.2;
+    overflow: hidden;
+}
+
+.durak-matchup-role {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.durak-matchup-role.is-attacker {
+    color: #1d4ed8;
+}
+
+.durak-matchup-role.is-defender {
+    color: #c2410c;
+}
+
+.durak-matchup-role.is-defender.is-taking {
+    color: #b91c1c;
+    font-weight: 900;
+}
+
+.durak-matchup-arrow {
+    color: #64748b;
+    font-weight: 900;
+}
+
+.durak-matchup-turn {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 850;
+    line-height: 1.2;
+    color: #475569;
+    white-space: nowrap;
+}
+
+.durak-matchup-turn.is-my-turn {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #1d4ed8;
+    color: #ffffff;
+}
+
+.durak-matchup-turn.is-my-defense {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ea580c;
+    color: #ffffff;
+}
+
+.durak-matchup-log {
+    margin-top: 5px;
+    padding-top: 4px;
+    min-height: 18px;
+    border-top: 1px solid rgba(148, 163, 184, 0.22);
+    color: #334155;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.durak-matchup-log.is-placeholder {
+    color: #64748b;
+    font-weight: 600;
 }
 
 .durak-center {
@@ -393,13 +505,13 @@
 .durak-deck-section {
     min-width: 0;
     display: grid;
-    grid-template-rows: 56px 12px;
+    grid-template-rows: 46px 12px;
     justify-items: center;
     align-items: center;
-    gap: 5px;
+    gap: 3px;
     border: 0;
     border-radius: 0;
-    padding: 6px 4px;
+    padding: 4px;
     background: transparent;
     box-shadow: none;
     text-align: center;
@@ -496,10 +608,18 @@
 }
 
 .durak-deck-label {
-    color: #64748b;
-    font-size: 10px;
+    color: #475569;
+    font-size: 11px;
     font-weight: 800;
-    line-height: 1.1;
+    line-height: 1.15;
+}
+
+.durak-trump.durak-deck-section {
+    background: rgba(254, 243, 199, 0.42);
+}
+
+.durak-trump .durak-deck-label {
+    color: #92400e;
 }
 
 .durak-deck-visual > .durak-card,
@@ -522,18 +642,28 @@
     line-height: 1;
 }
 
-.durak-table-empty {
+.durak-table-empty-wrap {
     height: 100%;
-    min-height: 180px;
-    border: 1px dashed rgba(100, 116, 139, 0.28);
-    border-radius: 18px;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    padding: 8px 4px;
+}
+
+.durak-table-empty {
+    width: 100%;
+    max-width: 300px;
+    min-height: 92px;
+    border: 1px dashed rgba(100, 116, 139, 0.34);
+    border-radius: 16px;
     display: grid;
     place-items: center;
     align-content: center;
-    gap: 8px;
+    gap: 5px;
     text-align: center;
-    padding: 22px;
-    color: #64748b;
+    padding: 16px 18px;
+    background: rgba(255, 255, 255, 0.48);
+    color: #475569;
 }
 
 .durak-table-empty.is-trick-result {
@@ -612,20 +742,25 @@
 .durak-table-grid {
     flex: 1 1 auto;
     min-height: 0;
-    align-content: center;
+    align-content: start;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     overflow-y: auto;
-    padding: 6px;
+    padding: 8px 6px 6px;
+}
+
+.durak-table-grid.is-single-pair {
+    grid-template-columns: minmax(154px, 196px);
+    justify-content: center;
 }
 
 .durak-trick {
     appearance: none;
-    border: 1px solid rgba(148, 163, 184, 0.22);
+    border: 1px solid rgba(148, 163, 184, 0.32);
     border-radius: 16px;
-    background: rgba(255, 255, 255, 0.64);
-    min-height: 112px;
+    background: rgba(226, 232, 240, 0.52);
+    min-height: 108px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -672,9 +807,23 @@
 
 .durak-trick-cards {
     position: relative;
-    width: 82px;
-    height: 70px;
+    width: 108px;
+    height: 78px;
     display: block;
+}
+
+.durak-trick .durak-card.is-small,
+.durak-trick .durak-card-slot {
+    width: 54px;
+    height: 74px;
+}
+
+.durak-trick .durak-card.is-small .durak-card-corner-rank {
+    font-size: 14px;
+}
+
+.durak-trick .durak-card.is-small > .durak-card-center-suit {
+    font-size: 26px;
 }
 
 .durak-trick-cards .durak-card,
@@ -774,20 +923,37 @@ button.durak-card:disabled {
 button.durak-card.is-muted {
     opacity: 1;
     filter: none;
-    background: #f8fafc;
+    background: #e2e8f0;
+    border-color: #cbd5e1;
+    color: #64748b;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+}
+
+button.durak-card.is-muted.is-red {
+    color: #c26a6a;
+}
+
+button.durak-card.is-muted.is-trump {
+    border-color: #cbd5e1;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
 }
 
 button.durak-card.is-muted .durak-card-corner {
-    opacity: 0.64;
+    opacity: 0.85;
 }
 
 button.durak-card.is-muted .durak-card-center-suit {
-    opacity: 0.4;
+    opacity: 0.45;
 }
 
 button.durak-card.is-defendable {
-    border-color: rgba(37, 99, 235, 0.48);
-    box-shadow: 0 10px 22px rgba(37, 99, 235, 0.12);
+    border: 2px solid #2563eb;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+}
+
+button.durak-card.is-defendable.is-trump {
+    border: 2px solid #2563eb;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
 }
 
 button.durak-card.is-waiting-target {
@@ -799,11 +965,17 @@ button.durak-card.is-waiting-target {
     color: #dc2626;
 }
 
-.durak-card.is-trump {
-    border-color: rgba(202, 138, 4, 0.62);
-    box-shadow:
-        0 9px 20px rgba(146, 94, 8, 0.12),
-        inset 0 0 0 1px rgba(250, 204, 21, 0.16);
+.durak-card.is-trump::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+    pointer-events: none;
 }
 
 .durak-card.is-small,
@@ -904,11 +1076,31 @@ button.durak-card.is-waiting-target {
 }
 
 .durak-card-slot {
-    color: #94a3b8;
-    background: rgba(248, 250, 252, 0.72);
-    border-style: dashed;
-    font-size: 11px;
+    color: #475569;
+    background: rgba(241, 245, 249, 0.85);
+    border: 1.5px dashed rgba(100, 116, 139, 0.55);
+    font-size: 10px;
+    font-weight: 850;
+    padding: 2px;
+    text-align: center;
     box-shadow: none;
+}
+
+.durak-card-slot.is-taking-slot {
+    color: #b91c1c;
+    border-color: rgba(220, 38, 38, 0.45);
+    background: rgba(254, 226, 226, 0.72);
+}
+
+.durak-controls-slot {
+    min-height: 46px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.durak-controls-slot.is-empty {
+    pointer-events: none;
 }
 
 .durak-actions {
@@ -922,8 +1114,8 @@ button.durak-card.is-waiting-target {
 }
 
 .durak-actions.is-defense.is-take-only {
-    grid-template-columns: minmax(126px, 46%);
-    justify-content: end;
+    grid-template-columns: minmax(180px, 68%);
+    justify-content: center;
 }
 
 .durak-actions.is-defense.is-confirming-take {
@@ -957,6 +1149,7 @@ button.durak-card.is-waiting-target {
     -webkit-tap-highlight-color: transparent;
 }
 
+.durak-action-btn.is-primary,
 .durak-action-btn.is-defend {
     border-color: rgba(29, 78, 216, 0.34);
     background: #1d4ed8;
@@ -976,6 +1169,13 @@ button.durak-card.is-waiting-target {
     border-color: rgba(217, 119, 6, 0.42);
     background: #fffbeb;
     color: #b45309;
+}
+
+.durak-action-btn.is-beat {
+    border-color: rgba(22, 163, 74, 0.42);
+    background: #15803d;
+    color: #ffffff;
+    box-shadow: 0 8px 18px rgba(21, 128, 61, 0.18);
 }
 
 .durak-action-btn.is-secondary {
@@ -1108,6 +1308,22 @@ button.durak-card.is-waiting-target {
 
 .durak-final-order li + li {
     margin-top: 6px;
+}
+
+.durak-final-order li.is-loser {
+    color: #dc2626;
+}
+
+.durak-final-loser-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
+    font-size: 11px;
+    font-weight: 850;
+    vertical-align: middle;
 }
 
 .durak-final-place {
@@ -1276,6 +1492,10 @@ button.durak-card.is-waiting-target {
 
 #durak-shell.is-my-turn .durak-hand-title {
     color: #1d4ed8;
+}
+
+#durak-shell.is-my-defense .durak-hand-title {
+    color: #c2410c;
 }
 
 .durak-hand-hint {
@@ -1499,12 +1719,29 @@ button.durak-card.is-waiting-target {
     line-height: 1.35;
 }
 
+.durak-hand-wrap {
+    position: relative;
+    min-width: 0;
+}
+
+.durak-hand-wrap.is-scrollable::after {
+    content: '';
+    position: absolute;
+    top: 8px;
+    right: 0;
+    bottom: 2px;
+    width: 28px;
+    pointer-events: none;
+    z-index: 120;
+    background: linear-gradient(90deg, transparent, var(--durak-hand-fade-bg));
+}
+
 .durak-hand {
     min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 16px 2px 4px;
+    padding: 16px 14px 4px 2px;
     scrollbar-width: none;
     overscroll-behavior-x: contain;
     touch-action: pan-x;
@@ -1516,7 +1753,7 @@ button.durak-card.is-waiting-target {
     min-width: 100%;
     display: flex;
     align-items: flex-end;
-    padding: 0 2px 2px;
+    padding: 0 10px 2px 2px;
 }
 
 .durak-hand-strip .durak-card {
@@ -1539,8 +1776,39 @@ button.durak-card.is-waiting-target {
     margin-left: -22px;
 }
 
+.durak-hand-strip.is-dense-1 .durak-card + .durak-card {
+    margin-left: -32px;
+}
+
+.durak-hand-strip.is-dense-2 .durak-card + .durak-card {
+    margin-left: -38px;
+}
+
 .durak-hand-strip .durak-card.is-group-start {
     margin-left: -18px;
+}
+
+.durak-hand-strip.is-dense-1 .durak-card.is-group-start {
+    margin-left: -28px;
+}
+
+.durak-hand-strip.is-dense-2 .durak-card.is-group-start {
+    margin-left: -34px;
+}
+
+@keyframes durakCardEnter {
+    from {
+        opacity: 0;
+        transform: translateY(-10px) scale(0.94);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.durak-card.is-card-enter {
+    animation: durakCardEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .durak-hand-strip .durak-card.is-selected {
@@ -1590,7 +1858,12 @@ button.durak-card.is-waiting-target {
     flex: 1 1 auto;
 }
 
-#durak-shell[data-layout="wide"] .durak-seat {
+#durak-shell[data-layout="wide"] .durak-seats.is-grid-opp .durak-seat {
+    padding: 5px 7px;
+    gap: 6px;
+}
+
+.durak-seat {
     width: 100%;
     max-width: none;
 }
@@ -2222,6 +2495,7 @@ body.durak-settings-open #reaction-container {
 
 @media (prefers-reduced-motion: reduce) {
     button.durak-card,
+    .durak-card.is-card-enter,
     .durak-hand-settings-backdrop,
     .durak-hand-settings-sheet,
     .durak-setup-deck-option span,
@@ -2232,5 +2506,809 @@ body.durak-settings-open #reaction-container {
     .durak-table-stage,
     .durak-table-empty {
         transition: none;
+        animation: none;
     }
+}
+
+/* ===== Dark Theme ===== */
+:root[data-theme="dark"] #durak-shell,
+html.dark-mode #durak-shell,
+body.dark-mode #durak-shell,
+body[data-theme="dark"] #durak-shell {
+    --durak-hand-fade-bg: #0f172a;
+    color: #f1f5f9;
+    background:
+        linear-gradient(180deg, #0b1220 0%, #0f172a 55%, #111c33 100%),
+        radial-gradient(circle at 18% 0%, rgba(59, 130, 246, 0.16), transparent 42%);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-top h2,
+html.dark-mode #durak-shell .durak-top h2,
+body.dark-mode #durak-shell .durak-top h2,
+body[data-theme="dark"] #durak-shell .durak-top h2 {
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-game-meta,
+html.dark-mode #durak-shell .durak-game-meta,
+body.dark-mode #durak-shell .durak-game-meta,
+body[data-theme="dark"] #durak-shell .durak-game-meta {
+    color: #94a3b8;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-status-pill,
+html.dark-mode #durak-shell .durak-status-pill,
+body.dark-mode #durak-shell .durak-status-pill,
+body[data-theme="dark"] #durak-shell .durak-status-pill {
+    border-color: rgba(96, 165, 250, 0.34);
+    background: rgba(30, 41, 59, 0.9);
+    color: #93c5fd;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat,
+html.dark-mode #durak-shell .durak-seat,
+body.dark-mode #durak-shell .durak-seat,
+body[data-theme="dark"] #durak-shell .durak-seat {
+    border-color: rgba(148, 163, 184, 0.24);
+    background: rgba(30, 41, 59, 0.86);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-active,
+html.dark-mode #durak-shell .durak-seat.is-active,
+body.dark-mode #durak-shell .durak-seat.is-active,
+body[data-theme="dark"] #durak-shell .durak-seat.is-active {
+    border-color: #60a5fa;
+    background: rgba(30, 58, 138, 0.45);
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.24);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-attacker,
+html.dark-mode #durak-shell .durak-seat.is-attacker,
+body.dark-mode #durak-shell .durak-seat.is-attacker,
+body[data-theme="dark"] #durak-shell .durak-seat.is-attacker {
+    border-color: rgba(96, 165, 250, 0.48);
+    background: rgba(30, 58, 138, 0.32);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-attacker.is-active,
+html.dark-mode #durak-shell .durak-seat.is-attacker.is-active,
+body.dark-mode #durak-shell .durak-seat.is-attacker.is-active,
+body[data-theme="dark"] #durak-shell .durak-seat.is-attacker.is-active {
+    border-color: #60a5fa;
+    background: rgba(30, 58, 138, 0.52);
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.28);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender,
+html.dark-mode #durak-shell .durak-seat.is-defender,
+body.dark-mode #durak-shell .durak-seat.is-defender,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender {
+    border-color: rgba(251, 146, 60, 0.55);
+    background: rgba(124, 45, 18, 0.34);
+    box-shadow: none;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender.is-active,
+html.dark-mode #durak-shell .durak-seat.is-defender.is-active,
+body.dark-mode #durak-shell .durak-seat.is-defender.is-active,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender.is-active {
+    border-color: #fb923c;
+    background: rgba(154, 52, 18, 0.52);
+    box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.3);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender.is-taking,
+html.dark-mode #durak-shell .durak-seat.is-defender.is-taking,
+body.dark-mode #durak-shell .durak-seat.is-defender.is-taking,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender.is-taking {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.52);
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.28);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat-name,
+html.dark-mode #durak-shell .durak-seat-name,
+body.dark-mode #durak-shell .durak-seat-name,
+body[data-theme="dark"] #durak-shell .durak-seat-name {
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat-meta,
+html.dark-mode #durak-shell .durak-seat-meta,
+body.dark-mode #durak-shell .durak-seat-meta,
+body[data-theme="dark"] #durak-shell .durak-seat-meta {
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-attacker .durak-seat-meta,
+html.dark-mode #durak-shell .durak-seat.is-attacker .durak-seat-meta,
+body.dark-mode #durak-shell .durak-seat.is-attacker .durak-seat-meta,
+body[data-theme="dark"] #durak-shell .durak-seat.is-attacker .durak-seat-meta {
+    color: #93c5fd;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender .durak-seat-meta,
+html.dark-mode #durak-shell .durak-seat.is-defender .durak-seat-meta,
+body.dark-mode #durak-shell .durak-seat.is-defender .durak-seat-meta,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender .durak-seat-meta {
+    color: #fdba74;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender.is-taking .durak-seat-meta,
+html.dark-mode #durak-shell .durak-seat.is-defender.is-taking .durak-seat-meta,
+body.dark-mode #durak-shell .durak-seat.is-defender.is-taking .durak-seat-meta,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender.is-taking .durak-seat-meta {
+    color: #fca5a5;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-avatar,
+html.dark-mode #durak-shell .durak-avatar,
+body.dark-mode #durak-shell .durak-avatar,
+body[data-theme="dark"] #durak-shell .durak-avatar {
+    background: #1e3a8a;
+    color: #dbeafe;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender .durak-avatar,
+html.dark-mode #durak-shell .durak-seat.is-defender .durak-avatar,
+body.dark-mode #durak-shell .durak-seat.is-defender .durak-avatar,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender .durak-avatar {
+    background: #7c2d12;
+    color: #ffedd5;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat-count,
+html.dark-mode #durak-shell .durak-seat-count,
+body.dark-mode #durak-shell .durak-seat-count,
+body[data-theme="dark"] #durak-shell .durak-seat-count {
+    background: #334155;
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-attacker .durak-seat-count,
+html.dark-mode #durak-shell .durak-seat.is-attacker .durak-seat-count,
+body.dark-mode #durak-shell .durak-seat.is-attacker .durak-seat-count,
+body[data-theme="dark"] #durak-shell .durak-seat.is-attacker .durak-seat-count {
+    background: #2563eb;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-seat.is-defender .durak-seat-count,
+html.dark-mode #durak-shell .durak-seat.is-defender .durak-seat-count,
+body.dark-mode #durak-shell .durak-seat.is-defender .durak-seat-count,
+body[data-theme="dark"] #durak-shell .durak-seat.is-defender .durak-seat-count {
+    background: #ea580c;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup,
+html.dark-mode #durak-shell .durak-matchup,
+body.dark-mode #durak-shell .durak-matchup,
+body[data-theme="dark"] #durak-shell .durak-matchup {
+    border-color: rgba(148, 163, 184, 0.24);
+    border-left-color: #64748b;
+    background: rgba(30, 41, 59, 0.9);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup.is-my-turn,
+html.dark-mode #durak-shell .durak-matchup.is-my-turn,
+body.dark-mode #durak-shell .durak-matchup.is-my-turn,
+body[data-theme="dark"] #durak-shell .durak-matchup.is-my-turn {
+    border-left-color: #60a5fa;
+    background: rgba(30, 58, 138, 0.36);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup.is-my-defense,
+html.dark-mode #durak-shell .durak-matchup.is-my-defense,
+body.dark-mode #durak-shell .durak-matchup.is-my-defense,
+body[data-theme="dark"] #durak-shell .durak-matchup.is-my-defense {
+    border-left-color: #fb923c;
+    background: rgba(124, 45, 18, 0.42);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup.is-taking,
+html.dark-mode #durak-shell .durak-matchup.is-taking,
+body.dark-mode #durak-shell .durak-matchup.is-taking,
+body[data-theme="dark"] #durak-shell .durak-matchup.is-taking {
+    border-left-color: #f87171;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-role.is-attacker,
+html.dark-mode #durak-shell .durak-matchup-role.is-attacker,
+body.dark-mode #durak-shell .durak-matchup-role.is-attacker,
+body[data-theme="dark"] #durak-shell .durak-matchup-role.is-attacker {
+    color: #93c5fd;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-role.is-defender,
+html.dark-mode #durak-shell .durak-matchup-role.is-defender,
+body.dark-mode #durak-shell .durak-matchup-role.is-defender,
+body[data-theme="dark"] #durak-shell .durak-matchup-role.is-defender {
+    color: #fdba74;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-role.is-defender.is-taking,
+html.dark-mode #durak-shell .durak-matchup-role.is-defender.is-taking,
+body.dark-mode #durak-shell .durak-matchup-role.is-defender.is-taking,
+body[data-theme="dark"] #durak-shell .durak-matchup-role.is-defender.is-taking {
+    color: #fca5a5;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-arrow,
+html.dark-mode #durak-shell .durak-matchup-arrow,
+body.dark-mode #durak-shell .durak-matchup-arrow,
+body[data-theme="dark"] #durak-shell .durak-matchup-arrow {
+    color: #94a3b8;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-turn,
+html.dark-mode #durak-shell .durak-matchup-turn,
+body.dark-mode #durak-shell .durak-matchup-turn,
+body[data-theme="dark"] #durak-shell .durak-matchup-turn {
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-turn.is-my-turn,
+html.dark-mode #durak-shell .durak-matchup-turn.is-my-turn,
+body.dark-mode #durak-shell .durak-matchup-turn.is-my-turn,
+body[data-theme="dark"] #durak-shell .durak-matchup-turn.is-my-turn {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-turn.is-my-defense,
+html.dark-mode #durak-shell .durak-matchup-turn.is-my-defense,
+body.dark-mode #durak-shell .durak-matchup-turn.is-my-defense,
+body[data-theme="dark"] #durak-shell .durak-matchup-turn.is-my-defense {
+    background: #ea580c;
+    color: #ffffff;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-log,
+html.dark-mode #durak-shell .durak-matchup-log,
+body.dark-mode #durak-shell .durak-matchup-log,
+body[data-theme="dark"] #durak-shell .durak-matchup-log {
+    border-top-color: rgba(148, 163, 184, 0.2);
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-matchup-log.is-placeholder,
+html.dark-mode #durak-shell .durak-matchup-log.is-placeholder,
+body.dark-mode #durak-shell .durak-matchup-log.is-placeholder,
+body[data-theme="dark"] #durak-shell .durak-matchup-log.is-placeholder {
+    color: #94a3b8;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-deck-row,
+html.dark-mode #durak-shell .durak-deck-row,
+body.dark-mode #durak-shell .durak-deck-row,
+body[data-theme="dark"] #durak-shell .durak-deck-row {
+    border-color: rgba(148, 163, 184, 0.22);
+    background: rgba(30, 41, 59, 0.86);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-deck-section + .durak-deck-section,
+html.dark-mode #durak-shell .durak-deck-section + .durak-deck-section,
+body.dark-mode #durak-shell .durak-deck-section + .durak-deck-section,
+body[data-theme="dark"] #durak-shell .durak-deck-section + .durak-deck-section {
+    border-left-color: rgba(148, 163, 184, 0.18);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trump.durak-deck-section,
+html.dark-mode #durak-shell .durak-trump.durak-deck-section,
+body.dark-mode #durak-shell .durak-trump.durak-deck-section,
+body[data-theme="dark"] #durak-shell .durak-trump.durak-deck-section {
+    background: rgba(180, 83, 9, 0.2);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-deck-label,
+html.dark-mode #durak-shell .durak-deck-label,
+body.dark-mode #durak-shell .durak-deck-label,
+body[data-theme="dark"] #durak-shell .durak-deck-label {
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trump .durak-deck-label,
+html.dark-mode #durak-shell .durak-trump .durak-deck-label,
+body.dark-mode #durak-shell .durak-trump .durak-deck-label,
+body[data-theme="dark"] #durak-shell .durak-trump .durak-deck-label {
+    color: #fcd34d;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-deck-badge,
+html.dark-mode #durak-shell .durak-deck-badge,
+body.dark-mode #durak-shell .durak-deck-badge,
+body[data-theme="dark"] #durak-shell .durak-deck-badge {
+    border-color: #0f172a;
+    background: #f8fafc;
+    color: #0f172a;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-deck-empty,
+html.dark-mode #durak-shell .durak-deck-empty,
+body.dark-mode #durak-shell .durak-deck-empty,
+body[data-theme="dark"] #durak-shell .durak-deck-empty,
+:root[data-theme="dark"] #durak-shell .durak-discard-visual,
+html.dark-mode #durak-shell .durak-discard-visual,
+body.dark-mode #durak-shell .durak-discard-visual,
+body[data-theme="dark"] #durak-shell .durak-discard-visual {
+    border-color: rgba(148, 163, 184, 0.3);
+    background: rgba(15, 23, 42, 0.72);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-discard-count,
+html.dark-mode #durak-shell .durak-discard-count,
+body.dark-mode #durak-shell .durak-discard-count,
+body[data-theme="dark"] #durak-shell .durak-discard-count {
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trump-suit,
+html.dark-mode #durak-shell .durak-trump-suit,
+body.dark-mode #durak-shell .durak-trump-suit,
+body[data-theme="dark"] #durak-shell .durak-trump-suit {
+    background: #f1f5f9;
+    border-color: rgba(251, 191, 36, 0.55);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-table-empty,
+html.dark-mode #durak-shell .durak-table-empty,
+body.dark-mode #durak-shell .durak-table-empty,
+body[data-theme="dark"] #durak-shell .durak-table-empty {
+    border-color: rgba(148, 163, 184, 0.3);
+    background: rgba(30, 41, 59, 0.56);
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-table-empty.is-taking,
+html.dark-mode #durak-shell .durak-table-empty.is-taking,
+body.dark-mode #durak-shell .durak-table-empty.is-taking,
+body[data-theme="dark"] #durak-shell .durak-table-empty.is-taking {
+    border-color: rgba(251, 146, 60, 0.45);
+    background: rgba(124, 45, 18, 0.38);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-table-empty.is-taking .durak-empty-title,
+html.dark-mode #durak-shell .durak-table-empty.is-taking .durak-empty-title,
+body.dark-mode #durak-shell .durak-table-empty.is-taking .durak-empty-title,
+body[data-theme="dark"] #durak-shell .durak-table-empty.is-taking .durak-empty-title {
+    color: #fdba74;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-table-empty.is-beat,
+html.dark-mode #durak-shell .durak-table-empty.is-beat,
+body.dark-mode #durak-shell .durak-table-empty.is-beat,
+body[data-theme="dark"] #durak-shell .durak-table-empty.is-beat {
+    border-color: rgba(74, 222, 128, 0.4);
+    background: rgba(20, 83, 45, 0.38);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-table-empty.is-beat .durak-empty-title,
+html.dark-mode #durak-shell .durak-table-empty.is-beat .durak-empty-title,
+body.dark-mode #durak-shell .durak-table-empty.is-beat .durak-empty-title,
+body[data-theme="dark"] #durak-shell .durak-table-empty.is-beat .durak-empty-title {
+    color: #86efac;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-empty-title,
+html.dark-mode #durak-shell .durak-empty-title,
+body.dark-mode #durak-shell .durak-empty-title,
+body[data-theme="dark"] #durak-shell .durak-empty-title {
+    color: #f1f5f9;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-empty-subtitle,
+html.dark-mode #durak-shell .durak-empty-subtitle,
+body.dark-mode #durak-shell .durak-empty-subtitle,
+body[data-theme="dark"] #durak-shell .durak-empty-subtitle,
+:root[data-theme="dark"] #durak-shell .durak-empty-text,
+html.dark-mode #durak-shell .durak-empty-text,
+body.dark-mode #durak-shell .durak-empty-text,
+body[data-theme="dark"] #durak-shell .durak-empty-text,
+:root[data-theme="dark"] #durak-shell .durak-empty-line,
+html.dark-mode #durak-shell .durak-empty-line,
+body.dark-mode #durak-shell .durak-empty-line,
+body[data-theme="dark"] #durak-shell .durak-empty-line {
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trick,
+html.dark-mode #durak-shell .durak-trick,
+body.dark-mode #durak-shell .durak-trick,
+body[data-theme="dark"] #durak-shell .durak-trick {
+    border-color: rgba(148, 163, 184, 0.24);
+    background: rgba(30, 41, 59, 0.72);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trick.is-open,
+html.dark-mode #durak-shell .durak-trick.is-open,
+body.dark-mode #durak-shell .durak-trick.is-open,
+body[data-theme="dark"] #durak-shell .durak-trick.is-open {
+    border-color: rgba(96, 165, 250, 0.45);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trick.is-selected,
+html.dark-mode #durak-shell .durak-trick.is-selected,
+body.dark-mode #durak-shell .durak-trick.is-selected,
+body[data-theme="dark"] #durak-shell .durak-trick.is-selected {
+    border-color: #60a5fa;
+    background: rgba(30, 58, 138, 0.5);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-trick.is-defendable-target:not(.is-selected),
+html.dark-mode #durak-shell .durak-trick.is-defendable-target:not(.is-selected),
+body.dark-mode #durak-shell .durak-trick.is-defendable-target:not(.is-selected),
+body[data-theme="dark"] #durak-shell .durak-trick.is-defendable-target:not(.is-selected) {
+    border-color: rgba(74, 222, 128, 0.6);
+    background: rgba(20, 83, 45, 0.42);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-card,
+html.dark-mode #durak-shell .durak-card,
+body.dark-mode #durak-shell .durak-card,
+body[data-theme="dark"] #durak-shell .durak-card {
+    background: #f1f5f9;
+    border-color: #475569;
+    color: #0f172a;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-card.is-red,
+html.dark-mode #durak-shell .durak-card.is-red,
+body.dark-mode #durak-shell .durak-card.is-red,
+body[data-theme="dark"] #durak-shell .durak-card.is-red {
+    color: #dc2626;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-card.is-trump::after,
+html.dark-mode #durak-shell .durak-card.is-trump::after,
+body.dark-mode #durak-shell .durak-card.is-trump::after,
+body[data-theme="dark"] #durak-shell .durak-card.is-trump::after {
+    background: #f59e0b;
+    box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.35);
+}
+
+:root[data-theme="dark"] #durak-shell button.durak-card.is-muted,
+html.dark-mode #durak-shell button.durak-card.is-muted,
+body.dark-mode #durak-shell button.durak-card.is-muted,
+body[data-theme="dark"] #durak-shell button.durak-card.is-muted {
+    opacity: 1;
+    background: #334155;
+    border-color: #475569;
+    color: #94a3b8;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="dark"] #durak-shell button.durak-card.is-muted.is-red,
+html.dark-mode #durak-shell button.durak-card.is-muted.is-red,
+body.dark-mode #durak-shell button.durak-card.is-muted.is-red,
+body[data-theme="dark"] #durak-shell button.durak-card.is-muted.is-red {
+    color: #d48a8a;
+}
+
+:root[data-theme="dark"] #durak-shell button.durak-card.is-defendable,
+html.dark-mode #durak-shell button.durak-card.is-defendable,
+body.dark-mode #durak-shell button.durak-card.is-defendable,
+body[data-theme="dark"] #durak-shell button.durak-card.is-defendable {
+    border: 2px solid #60a5fa;
+    box-shadow: 0 8px 18px rgba(59, 130, 246, 0.35);
+}
+
+:root[data-theme="dark"] #durak-shell button.durak-card.is-defendable.is-trump,
+html.dark-mode #durak-shell button.durak-card.is-defendable.is-trump,
+body.dark-mode #durak-shell button.durak-card.is-defendable.is-trump,
+body[data-theme="dark"] #durak-shell button.durak-card.is-defendable.is-trump {
+    border: 2px solid #60a5fa;
+    box-shadow: 0 8px 18px rgba(59, 130, 246, 0.35);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-card-slot,
+html.dark-mode #durak-shell .durak-card-slot,
+body.dark-mode #durak-shell .durak-card-slot,
+body[data-theme="dark"] #durak-shell .durak-card-slot {
+    background: rgba(15, 23, 42, 0.72);
+    border-color: rgba(148, 163, 184, 0.48);
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-card-slot.is-taking-slot,
+html.dark-mode #durak-shell .durak-card-slot.is-taking-slot,
+body.dark-mode #durak-shell .durak-card-slot.is-taking-slot,
+body[data-theme="dark"] #durak-shell .durak-card-slot.is-taking-slot {
+    background: rgba(127, 29, 29, 0.55);
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #fecaca;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-beat,
+html.dark-mode #durak-shell .durak-action-btn.is-beat,
+body.dark-mode #durak-shell .durak-action-btn.is-beat,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-beat {
+    border-color: rgba(74, 222, 128, 0.45);
+    background: #16a34a;
+    color: #ffffff;
+}
+
+:root[data-theme="dark"] #durak-shell.is-my-defense .durak-hand-title,
+html.dark-mode #durak-shell.is-my-defense .durak-hand-title,
+body.dark-mode #durak-shell.is-my-defense .durak-hand-title,
+body[data-theme="dark"] #durak-shell.is-my-defense .durak-hand-title {
+    color: #fdba74;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-defense-status,
+html.dark-mode #durak-shell .durak-defense-status,
+body.dark-mode #durak-shell .durak-defense-status,
+body[data-theme="dark"] #durak-shell .durak-defense-status {
+    background: rgba(30, 58, 138, 0.55);
+    color: #bfdbfe;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn,
+html.dark-mode #durak-shell .durak-action-btn,
+body.dark-mode #durak-shell .durak-action-btn,
+body[data-theme="dark"] #durak-shell .durak-action-btn {
+    border-color: rgba(96, 165, 250, 0.35);
+    background: #1e293b;
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-primary,
+html.dark-mode #durak-shell .durak-action-btn.is-primary,
+body.dark-mode #durak-shell .durak-action-btn.is-primary,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-primary,
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-defend,
+html.dark-mode #durak-shell .durak-action-btn.is-defend,
+body.dark-mode #durak-shell .durak-action-btn.is-defend,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-defend,
+:root[data-theme="dark"] #durak-shell .durak-rematch-btn,
+html.dark-mode #durak-shell .durak-rematch-btn,
+body.dark-mode #durak-shell .durak-rematch-btn,
+body[data-theme="dark"] #durak-shell .durak-rematch-btn,
+:root[data-theme="dark"] #durak-shell .durak-setup-start,
+html.dark-mode #durak-shell .durak-setup-start,
+body.dark-mode #durak-shell .durak-setup-start,
+body[data-theme="dark"] #durak-shell .durak-setup-start {
+    border-color: rgba(96, 165, 250, 0.45);
+    background: #2563eb;
+    color: #ffffff;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-secondary,
+html.dark-mode #durak-shell .durak-action-btn.is-secondary,
+body.dark-mode #durak-shell .durak-action-btn.is-secondary,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-secondary,
+:root[data-theme="dark"] #durak-shell .durak-return-btn,
+html.dark-mode #durak-shell .durak-return-btn,
+body.dark-mode #durak-shell .durak-return-btn,
+body[data-theme="dark"] #durak-shell .durak-return-btn {
+    border-color: rgba(148, 163, 184, 0.34);
+    background: rgba(30, 41, 59, 0.92);
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-danger,
+html.dark-mode #durak-shell .durak-action-btn.is-danger,
+body.dark-mode #durak-shell .durak-action-btn.is-danger,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-danger {
+    border-color: rgba(248, 113, 113, 0.42);
+    background: rgba(127, 29, 29, 0.48);
+    color: #fecaca;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-danger.is-confirming,
+html.dark-mode #durak-shell .durak-action-btn.is-danger.is-confirming,
+body.dark-mode #durak-shell .durak-action-btn.is-danger.is-confirming,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-danger.is-confirming {
+    border-color: #ef4444;
+    background: #dc2626;
+    color: #ffffff;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-action-btn.is-transfer,
+html.dark-mode #durak-shell .durak-action-btn.is-transfer,
+body.dark-mode #durak-shell .durak-action-btn.is-transfer,
+body[data-theme="dark"] #durak-shell .durak-action-btn.is-transfer {
+    border-color: rgba(251, 191, 36, 0.45);
+    background: rgba(120, 53, 15, 0.48);
+    color: #fde68a;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-title,
+html.dark-mode #durak-shell .durak-hand-title,
+body.dark-mode #durak-shell .durak-hand-title,
+body[data-theme="dark"] #durak-shell .durak-hand-title {
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell.is-my-turn .durak-hand-title,
+html.dark-mode #durak-shell.is-my-turn .durak-hand-title,
+body.dark-mode #durak-shell.is-my-turn .durak-hand-title,
+body[data-theme="dark"] #durak-shell.is-my-turn .durak-hand-title {
+    color: #93c5fd;
+}
+
+:root[data-theme="dark"] #durak-shell.is-my-turn.is-my-defense .durak-hand-title,
+html.dark-mode #durak-shell.is-my-turn.is-my-defense .durak-hand-title,
+body.dark-mode #durak-shell.is-my-turn.is-my-defense .durak-hand-title,
+body[data-theme="dark"] #durak-shell.is-my-turn.is-my-defense .durak-hand-title {
+    color: #fdba74;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-hint,
+html.dark-mode #durak-shell .durak-hand-hint,
+body.dark-mode #durak-shell .durak-hand-hint,
+body[data-theme="dark"] #durak-shell .durak-hand-hint {
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-count,
+html.dark-mode #durak-shell .durak-hand-count,
+body.dark-mode #durak-shell .durak-hand-count,
+body[data-theme="dark"] #durak-shell .durak-hand-count {
+    background: #334155;
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-settings-btn,
+html.dark-mode #durak-shell .durak-hand-settings-btn,
+body.dark-mode #durak-shell .durak-hand-settings-btn,
+body[data-theme="dark"] #durak-shell .durak-hand-settings-btn,
+:root[data-theme="dark"] #durak-shell .durak-hand-settings-close,
+html.dark-mode #durak-shell .durak-hand-settings-close,
+body.dark-mode #durak-shell .durak-hand-settings-close,
+body[data-theme="dark"] #durak-shell .durak-hand-settings-close {
+    border-color: rgba(148, 163, 184, 0.28);
+    background: rgba(30, 41, 59, 0.92);
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-settings-sheet,
+html.dark-mode #durak-shell .durak-hand-settings-sheet,
+body.dark-mode #durak-shell .durak-hand-settings-sheet,
+body[data-theme="dark"] #durak-shell .durak-hand-settings-sheet {
+    background: #1e293b;
+    border-color: rgba(148, 163, 184, 0.25);
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-settings-head h3,
+html.dark-mode #durak-shell .durak-hand-settings-head h3,
+body.dark-mode #durak-shell .durak-hand-settings-head h3,
+body[data-theme="dark"] #durak-shell .durak-hand-settings-head h3 {
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-settings-option,
+html.dark-mode #durak-shell .durak-hand-settings-option,
+body.dark-mode #durak-shell .durak-hand-settings-option,
+body[data-theme="dark"] #durak-shell .durak-hand-settings-option {
+    background: #0f172a;
+    border-color: rgba(148, 163, 184, 0.25);
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-hand-settings-option.is-selected,
+html.dark-mode #durak-shell .durak-hand-settings-option.is-selected,
+body.dark-mode #durak-shell .durak-hand-settings-option.is-selected,
+body[data-theme="dark"] #durak-shell .durak-hand-settings-option.is-selected {
+    background: rgba(30, 58, 138, 0.45);
+    border-color: #60a5fa;
+    color: #bfdbfe;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-hero,
+html.dark-mode #durak-shell .durak-final-hero,
+body.dark-mode #durak-shell .durak-final-hero,
+body[data-theme="dark"] #durak-shell .durak-final-hero,
+:root[data-theme="dark"] #durak-shell .durak-final-order,
+html.dark-mode #durak-shell .durak-final-order,
+body.dark-mode #durak-shell .durak-final-order,
+body[data-theme="dark"] #durak-shell .durak-final-order,
+:root[data-theme="dark"] #durak-shell .durak-final-hands,
+html.dark-mode #durak-shell .durak-final-hands,
+body.dark-mode #durak-shell .durak-final-hands,
+body[data-theme="dark"] #durak-shell .durak-final-hands,
+:root[data-theme="dark"] #durak-shell .durak-setup-screen,
+html.dark-mode #durak-shell .durak-setup-screen,
+body.dark-mode #durak-shell .durak-setup-screen,
+body[data-theme="dark"] #durak-shell .durak-setup-screen {
+    border-color: rgba(148, 163, 184, 0.22);
+    background: rgba(30, 41, 59, 0.88);
+    box-shadow: none;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-title,
+html.dark-mode #durak-shell .durak-final-title,
+body.dark-mode #durak-shell .durak-final-title,
+body[data-theme="dark"] #durak-shell .durak-final-title,
+:root[data-theme="dark"] #durak-shell .durak-final-place,
+html.dark-mode #durak-shell .durak-final-place,
+body.dark-mode #durak-shell .durak-final-place,
+body[data-theme="dark"] #durak-shell .durak-final-place,
+:root[data-theme="dark"] #durak-shell .durak-setup-title,
+html.dark-mode #durak-shell .durak-setup-title,
+body.dark-mode #durak-shell .durak-setup-title,
+body[data-theme="dark"] #durak-shell .durak-setup-title,
+:root[data-theme="dark"] #durak-shell .durak-setup-deck legend,
+html.dark-mode #durak-shell .durak-setup-deck legend,
+body.dark-mode #durak-shell .durak-setup-deck legend,
+body[data-theme="dark"] #durak-shell .durak-setup-deck legend,
+:root[data-theme="dark"] #durak-shell .durak-setup-option-title,
+html.dark-mode #durak-shell .durak-setup-option-title,
+body.dark-mode #durak-shell .durak-setup-option-title,
+body[data-theme="dark"] #durak-shell .durak-setup-option-title {
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-kicker,
+html.dark-mode #durak-shell .durak-final-kicker,
+body.dark-mode #durak-shell .durak-final-kicker,
+body[data-theme="dark"] #durak-shell .durak-final-kicker,
+:root[data-theme="dark"] #durak-shell .durak-final-section-title,
+html.dark-mode #durak-shell .durak-final-section-title,
+body.dark-mode #durak-shell .durak-final-section-title,
+body[data-theme="dark"] #durak-shell .durak-final-section-title,
+:root[data-theme="dark"] #durak-shell .durak-final-subtitle,
+html.dark-mode #durak-shell .durak-final-subtitle,
+body.dark-mode #durak-shell .durak-final-subtitle,
+body[data-theme="dark"] #durak-shell .durak-final-subtitle,
+:root[data-theme="dark"] #durak-shell .durak-setup-description,
+html.dark-mode #durak-shell .durak-setup-description,
+body.dark-mode #durak-shell .durak-setup-description,
+body[data-theme="dark"] #durak-shell .durak-setup-description,
+:root[data-theme="dark"] #durak-shell .durak-setup-option-description,
+html.dark-mode #durak-shell .durak-setup-option-description,
+body.dark-mode #durak-shell .durak-setup-option-description,
+body[data-theme="dark"] #durak-shell .durak-setup-option-description {
+    color: #cbd5e1;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-order ol,
+html.dark-mode #durak-shell .durak-final-order ol,
+body.dark-mode #durak-shell .durak-final-order ol,
+body[data-theme="dark"] #durak-shell .durak-final-order ol {
+    color: #93c5fd;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-order li.is-loser,
+html.dark-mode #durak-shell .durak-final-order li.is-loser,
+body.dark-mode #durak-shell .durak-final-order li.is-loser,
+body[data-theme="dark"] #durak-shell .durak-final-order li.is-loser {
+    color: #f87171;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-loser-tag,
+html.dark-mode #durak-shell .durak-final-loser-tag,
+body.dark-mode #durak-shell .durak-final-loser-tag,
+body[data-theme="dark"] #durak-shell .durak-final-loser-tag {
+    background: rgba(248, 113, 113, 0.22);
+    color: #fecaca;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-hand-row,
+html.dark-mode #durak-shell .durak-final-hand-row,
+body.dark-mode #durak-shell .durak-final-hand-row,
+body[data-theme="dark"] #durak-shell .durak-final-hand-row,
+:root[data-theme="dark"] #durak-shell .durak-setup-option,
+html.dark-mode #durak-shell .durak-setup-option,
+body.dark-mode #durak-shell .durak-setup-option,
+body[data-theme="dark"] #durak-shell .durak-setup-option {
+    background: rgba(15, 23, 42, 0.72);
+    border-color: rgba(148, 163, 184, 0.22);
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-final-hand-row strong,
+html.dark-mode #durak-shell .durak-final-hand-row strong,
+body.dark-mode #durak-shell .durak-final-hand-row strong,
+body[data-theme="dark"] #durak-shell .durak-final-hand-row strong {
+    background: #334155;
+    color: #f8fafc;
+}
+
+:root[data-theme="dark"] #durak-shell .durak-story-btn,
+html.dark-mode #durak-shell .durak-story-btn,
+body.dark-mode #durak-shell .durak-story-btn,
+body[data-theme="dark"] #durak-shell .durak-story-btn {
+    background: #1e293b;
+    color: #93c5fd;
+    border-color: rgba(96, 165, 250, 0.35);
 }

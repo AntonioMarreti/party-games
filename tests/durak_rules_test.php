@@ -932,4 +932,96 @@ durakTestAssert(
     'Next human action resets previous bot log and records bot open_attack cleanly'
 );
 
+// Bot AI regression 1: medium/hard bots defend with lowest sufficient trump instead of taking
+$botTrumpState = [
+    'game' => 'durak',
+    'phase' => 'defense',
+    'player_order' => ['1', '2'],
+    'in_game_players' => ['1', '2'],
+    'finish_order' => [],
+    'hands' => [
+        '1' => ['9C', 'KC'],
+        '2' => ['6H', 'QH', '7D'],
+    ],
+    'draw_pile' => ['8C', '10C', 'JC', 'AC', '9D', '10D'],
+    'discard' => [],
+    'trump' => ['suit' => 'H', 'card' => 'AH'],
+    'table' => [['attack' => '10S', 'defend' => null]],
+    'roles' => ['attacker_id' => '1', 'defender_id' => '2'],
+    'trick_attacker_id' => '1',
+    'actor_id' => '2',
+    'defender_mode' => 'defending',
+    'attack_limit' => 6,
+    'passed_throwers' => [],
+    'rules' => ['allow_throw_in' => true, 'allow_transfer' => false],
+    'bot_difficulties' => ['2' => 'medium'],
+    'last_bot_actions' => [],
+    'result' => ['loser_id' => null, 'reason' => null],
+];
+foreach (['medium', 'hard'] as $diff) {
+    $chosen = durakChooseBotAction($botTrumpState, '2', $diff);
+    durakTestAssert(
+        is_array($chosen)
+        && ($chosen['type'] ?? '') === 'defend_card'
+        && ($chosen['card_id'] ?? '') === '6H',
+        "Bot ($diff) must defend with lowest sufficient trump (6H) instead of taking cards"
+    );
+}
+
+// Bot AI regression 2: medium/hard bots pass instead of throwing away high face cards/trumps in midgame
+$botThrowInState = [
+    'game' => 'durak',
+    'phase' => 'attack',
+    'player_order' => ['1', '2'],
+    'in_game_players' => ['1', '2'],
+    'finish_order' => [],
+    'hands' => [
+        '1' => ['KS', 'KH', 'AS'],
+        '2' => ['9D', '10D'],
+    ],
+    'draw_pile' => ['6C', '7C', '8C', '9C', '10C', 'JC', 'QC', 'KC', 'AC', '8D'],
+    'discard' => [],
+    'trump' => ['suit' => 'H', 'card' => 'AH'],
+    'table' => [['attack' => 'KD', 'defend' => 'AD']],
+    'roles' => ['attacker_id' => '1', 'defender_id' => '2'],
+    'trick_attacker_id' => '1',
+    'actor_id' => '1',
+    'defender_mode' => 'defending',
+    'attack_limit' => 6,
+    'passed_throwers' => [],
+    'rules' => ['allow_throw_in' => true, 'allow_transfer' => false],
+    'bot_difficulties' => ['1' => 'medium'],
+    'last_bot_actions' => [],
+    'result' => ['loser_id' => null, 'reason' => null],
+];
+foreach (['medium', 'hard'] as $diff) {
+    $chosen = durakChooseBotAction($botThrowInState, '1', $diff);
+    durakTestAssert(
+        is_array($chosen) && ($chosen['type'] ?? '') === 'pass_throw_in',
+        "Bot ($diff) must pass instead of throwing in K/A/trumps while draw pile still has cards"
+    );
+}
+
+// Bot AI regression 3: easy bot never picks take_cards when a simple non-trump defense exists
+$botEasyState = $botTrumpState;
+$botEasyState['hands']['2'] = ['JS', '7D'];
+for ($i = 0; $i < 30; $i++) {
+    $easyChoice = durakChooseBotAction($botEasyState, '2', 'easy');
+    durakTestAssert(
+        is_array($easyChoice) && ($easyChoice['type'] ?? '') === 'defend_card',
+        'Easy bot must not randomly pick take_cards when a simple non-trump defense is available'
+    );
+}
+
+// Trick completion regression: durakCompleteTrick clears last_bot_actions so new trick starts clean
+$clearLogState = $botThrowInState;
+$clearLogState['last_bot_actions'] = [
+    ['player_id' => '2', 'type' => 'defend_card', 'card_id' => 'AD', 'attack_card_id' => 'KD'],
+];
+durakCompleteTrick($clearLogState, false);
+durakTestAssert(
+    empty($clearLogState['last_bot_actions']),
+    'durakCompleteTrick must clear last_bot_actions when trick finishes'
+);
+
 echo "Durak rules tests passed\n";

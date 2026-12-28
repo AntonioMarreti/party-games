@@ -67,7 +67,8 @@
         setupInitialized: false,
         handSort: loadHandSortPreference(),
         handSettingsOpen: false,
-        handSettingsKeydownBound: false
+        handSettingsKeydownBound: false,
+        renderedTableKeys: new Set()
     };
 
     const resizeState = {
@@ -129,7 +130,11 @@
         if (url) {
             return `<img src="${esc(url)}" alt="">`;
         }
-        const initial = playerName(player).trim().charAt(0).toUpperCase() || '?';
+        if (player?.avatar_type === 'emoji' && player?.avatar_value) {
+            return `<span>${esc(player.avatar_value)}</span>`;
+        }
+        const cleanName = playerName(player).trim().replace(/^Бот\s+/i, '');
+        const initial = (cleanName || playerName(player).trim()).charAt(0).toUpperCase() || '?';
         return `<span>${esc(initial)}</span>`;
     }
 
@@ -589,23 +594,25 @@
         const myId = getMyId(res);
         if (isPlayerFinished(state, myId)) return 'Ты вышел';
 
-        if (isMyDefenseTurn(state, res)) return 'Твой ход · защита';
+        if (isMyDefenseTurn(state, res)) return 'Твой ход: отбейся';
         if (isMyTurn(state, res)) {
-            if (state.defender_mode === 'taking') return 'Твой ход · подкинь';
-            if (isBeatContext(state)) return 'Твой ход · решение';
-            return (state.table || []).length ? 'Твой ход · подкинь' : 'Твой ход · атака';
+            if (state.defender_mode === 'taking') return 'Берёт — можно подкинуть';
+            if (isBeatContext(state)) {
+                return otherEligibleThrowerExists(state, res)
+                    ? 'Твой ход: подкинь или Пас'
+                    : 'Твой ход: подкинь или Бито';
+            }
+            return (state.table || []).length ? 'Твой ход: подкинь' : 'Твой ход: сходи';
         }
 
+        const actorId = String(state.actor_id || '');
+        const actorName = actorId ? playerNameById(res, actorId) : '';
         if (state.defender_mode === 'taking') {
-            return String(state.roles?.defender_id || '') === myId ? 'Берёшь · ждём' : 'Ждём подкидывание';
+            return String(state.roles?.defender_id || '') === myId
+                ? 'Берёшь — ждём'
+                : (actorName ? `Берёт · ход: ${actorName}` : 'Берёт карты');
         }
-        if (isBeatContext(state)) {
-            return 'Ждём подкидывание';
-        }
-        if (state.phase === 'defense') {
-            return 'Ждём защиту';
-        }
-        return (state.table || []).length ? 'Ждём подкидывание' : 'Ход соперника';
+        return actorName ? `Ход: ${actorName}` : 'Ход соперника';
     }
 
     function renderShell(container) {
@@ -713,14 +720,16 @@
             options.defendable ? 'is-defendable' : '',
             options.waitingTarget ? 'is-waiting-target' : '',
             options.trump ? 'is-trump' : '',
-            options.groupStart ? 'is-group-start' : ''
+            options.groupStart ? 'is-group-start' : '',
+            options.entering ? 'is-card-enter' : ''
         ].filter(Boolean).join(' ');
         const cardStyle = Number.isInteger(options.stackIndex)
             ? ` style="--durak-card-index: ${options.stackIndex}"`
             : '';
+        const cardKeyAttr = options.cardKey ? ` data-card-key="${esc(options.cardKey)}"` : '';
         const attrs = options.button
-            ? `button type="button" ${options.disabled ? 'disabled' : ''} data-card-id="${esc(cardId)}" class="${classes}"${cardStyle}`
-            : `div class="${classes}"${cardStyle}`;
+            ? `button type="button" ${options.disabled ? 'disabled' : ''} data-card-id="${esc(cardId)}"${cardKeyAttr} class="${classes}"${cardStyle}`
+            : `div${cardKeyAttr} class="${classes}"${cardStyle}`;
         const endTag = options.button ? 'button' : 'div';
 
         return `
@@ -752,40 +761,87 @@
             const id = String(player.id);
             const active = String(state.actor_id || '') === id;
             const defender = String(state.roles?.defender_id || '') === id;
+            const taking = defender && state.defender_mode === 'taking';
             const attacker = String(state.roles?.attacker_id || '') === id;
             const finished = isPlayerFinished(state, id);
             const handCount = handCounts.get(id) || 0;
-            let playerStatus = '';
+            const passed = passedSet.has(id) && !active;
+            const showAttackerRole = attacker && !defender && !passed;
+            let playerStatus = 'ждёт';
             if (finished) {
-                playerStatus = 'вышел';
+                playerStatus = '✓ вышел';
+            } else if (taking) {
+                playerStatus = '🤲 берёт';
             } else if (defender) {
-                playerStatus = state.defender_mode === 'taking'
-                    ? 'берёт карты'
-                    : (active ? 'отбивается' : 'защищается');
+                playerStatus = active ? '● отбивается' : '🛡️ защита';
             } else if (active) {
-                playerStatus = (state.table || []).length ? 'подкидывает' : 'атакует';
-            } else if (attacker) {
-                playerStatus = 'атакует';
-            } else if (passedSet.has(id)) {
+                playerStatus = (state.table || []).length ? '● подкидывает' : '● атакует';
+            } else if (passed) {
                 playerStatus = 'пас';
+            } else if (attacker) {
+                playerStatus = '⚔️ атакует';
             }
             return `
-                <div class="durak-seat ${active ? 'is-active' : ''} ${defender ? 'is-defender' : ''} ${attacker && !defender ? 'is-attacker' : ''} ${finished ? 'is-finished-player' : ''}">
+                <div class="durak-seat ${active ? 'is-active' : ''} ${defender ? 'is-defender' : ''} ${taking ? 'is-taking' : ''} ${showAttackerRole ? 'is-attacker' : ''} ${finished ? 'is-finished-player' : ''}" data-player-id="${esc(id)}">
                     <div class="durak-avatar">${playerAvatar(player)}</div>
                     <div class="durak-seat-copy">
                         <div class="durak-seat-name">${esc(playerName(player))}</div>
-                        <div class="durak-seat-meta">${handCount} ${cardCountWord(handCount)}${playerStatus ? ` · ${playerStatus}` : ''}</div>
+                        <div class="durak-seat-meta">${esc(playerStatus)}</div>
                     </div>
+                    <div class="durak-seat-count" aria-label="${handCount} ${cardCountWord(handCount)}">${handCount}</div>
                 </div>
             `;
         }).join('');
+    }
+
+    function renderMatchupBar(state, res) {
+        const attackerId = String(state.roles?.attacker_id || '');
+        const defenderId = String(state.roles?.defender_id || '');
+        const actorId = String(state.actor_id || '');
+        const effectiveAttackerId = (
+            state.phase === 'attack'
+            && (state.table || []).length > 0
+            && actorId
+            && actorId !== defenderId
+        ) ? actorId : attackerId;
+        const attackerLabel = effectiveAttackerId ? playerNameById(res, effectiveAttackerId) : '—';
+        const defenderLabel = defenderId ? playerNameById(res, defenderId) : '—';
+        const isTaking = state.defender_mode === 'taking';
+        const myTurnActive = isMyTurn(state, res);
+        const myDefense = isMyDefenseTurn(state, res);
+        const turnStatus = myTurnActive
+            ? compactStatusCopy(state, res)
+            : (isTaking
+                ? (String(state.roles?.defender_id || '') === getMyId(res) ? 'Берёшь' : 'Берёт')
+                : (state.phase === 'defense' ? 'Защита' : ((state.table || []).length ? 'Подкидывание' : 'Атака')));
+        const botSummary = formatBotActionSummary(state, res);
+
+        const logText = botSummary || (
+            (state.table || []).length === 0
+                ? 'Новый ход'
+                : (isTaking ? 'Защитник забирает карты со стола' : 'Текущий розыгрыш')
+        );
+
+        return `
+            <div class="durak-matchup ${myTurnActive ? 'is-my-turn' : ''} ${myDefense ? 'is-my-defense' : ''} ${isTaking ? 'is-taking' : ''}" role="status">
+                <div class="durak-matchup-main">
+                    <div class="durak-matchup-pair">
+                        <span class="durak-matchup-role is-attacker">⚔️ ${esc(attackerLabel)}</span>
+                        <span class="durak-matchup-arrow" aria-hidden="true">→</span>
+                        <span class="durak-matchup-role is-defender${isTaking ? ' is-taking' : ''}">${isTaking ? '🤲' : '🛡️'} ${esc(defenderLabel)}${isTaking ? ' · берёт' : ''}</span>
+                    </div>
+                    <div class="durak-matchup-turn ${myTurnActive ? 'is-my-turn' : ''}${myDefense ? ' is-my-defense' : ''}">${esc(turnStatus)}</div>
+                </div>
+                <div class="durak-matchup-log${botSummary ? '' : ' is-placeholder'}">${esc(logText)}</div>
+            </div>
+        `;
     }
 
     function formatBotActionSummary(state, res) {
         const rawSteps = Array.isArray(state.last_bot_actions) ? state.last_bot_actions : [];
         if (!rawSteps.length) return '';
 
-        const steps = rawSteps.slice(-4);
+        const steps = rawSteps.slice(-2);
         const parts = [];
         let lastPlayerId = '';
         steps.forEach(step => {
@@ -800,7 +856,7 @@
             } else if (step.type === 'attack_card' && step.card_id) {
                 actionText = `подкид ${cardCopy(step.card_id)}`;
             } else if (step.type === 'defend_card' && step.card_id && step.attack_card_id) {
-                actionText = `отбил ${cardCopy(step.card_id)} → ${cardCopy(step.attack_card_id)}`;
+                actionText = `бьёт ${cardCopy(step.attack_card_id)} картой ${cardCopy(step.card_id)}`;
             } else if (step.type === 'transfer_card' && step.card_id) {
                 actionText = `перевёл ${cardCopy(step.card_id)} ⇄`;
             } else if (step.type === 'take_cards') {
@@ -841,33 +897,41 @@
 
     function renderTable(state, res) {
         const table = state.table || [];
-        const botSummary = formatBotActionSummary(state, res);
-        const botFeedHtml = botSummary ? `<div class="durak-bot-feed" role="status">${esc(botSummary)}</div>` : '';
         if (!table.length) {
+            uiState.renderedTableKeys.clear();
             const result = uiState.lastTrickResult;
             if (result) {
                 return `
-                    <div class="durak-table-empty is-trick-result is-${esc(result.tone)}" role="status">
-                        <div class="durak-empty-title">${esc(result.text)}</div>
-                        ${result.secondaryText ? `<div class="durak-empty-subtitle">${esc(result.secondaryText)}</div>` : ''}
-                        ${botFeedHtml}
+                    <div class="durak-table-empty-wrap">
+                        <div class="durak-table-empty is-trick-result is-${esc(result.tone)}" role="status">
+                            <div class="durak-empty-title">${esc(result.text)}</div>
+                            ${result.secondaryText ? `<div class="durak-empty-subtitle">${esc(result.secondaryText)}</div>` : ''}
+                        </div>
                     </div>
                 `;
             }
+            const emptyHint = canAttack(state, res)
+                ? 'Выбери карту ниже, чтобы начать атаку'
+                : '';
             return `
-                <div class="durak-table-empty">
-                    <div class="durak-empty-title">Стол пуст</div>
-                    ${botFeedHtml}
+                <div class="durak-table-empty-wrap">
+                    <div class="durak-table-empty">
+                        <div class="durak-empty-title">Стол пуст</div>
+                        ${emptyHint ? `<div class="durak-empty-subtitle">${esc(emptyHint)}</div>` : ''}
+                    </div>
                 </div>
             `;
         }
 
+        const prevKeys = uiState.renderedTableKeys;
+        const nextKeys = new Set();
         const statusText = defenseStatusCopy(state, res);
-        return `
+        const isTakingMode = state.defender_mode === 'taking';
+        const singlePairClass = table.length === 1 ? ' is-single-pair' : '';
+        const html = `
             <div class="durak-table-stage">
-                ${botFeedHtml}
                 ${statusText ? `<div class="durak-defense-status${uiState.targetPromptActive ? ' is-prompting' : ''}">${esc(statusText)}</div>` : ''}
-                <div class="durak-table-grid">
+                <div class="durak-table-grid${singlePairClass}">
                     ${table.map(pair => {
                         const open = pair.attack && !pair.defend;
                         const selected = uiState.selectedAttackCardId === pair.attack;
@@ -876,6 +940,17 @@
                         const compatibleTarget = targetSelectionActive
                             && Boolean(uiState.selectedCardId)
                             && canBeatCard(uiState.selectedCardId, pair.attack, state.trump?.suit || '');
+                        const atkKey = pair.attack ? `atk:${pair.attack}` : '';
+                        const defKey = pair.defend ? `def:${pair.defend}` : '';
+                        if (atkKey) nextKeys.add(atkKey);
+                        if (defKey) nextKeys.add(defKey);
+                        const atkEntering = Boolean(atkKey && !prevKeys.has(atkKey));
+                        const defEntering = Boolean(defKey && !prevKeys.has(defKey));
+                        const defenseSlotHtml = pair.defend
+                            ? renderCard(pair.defend, { small: true, defend: true, cardKey: defKey, entering: defEntering })
+                            : (isTakingMode
+                                ? '<span class="durak-card-slot is-taking-slot">Берёт</span>'
+                                : '<span class="durak-card-slot is-waiting-slot" aria-hidden="true">···</span>');
                         return `
                             <button type="button"
                                 class="durak-trick ${open ? 'is-open' : ''} ${selected ? 'is-selected' : ''} ${pair.defend ? 'is-covered' : ''} ${compatibleTarget ? 'is-defendable-target' : ''} ${uiState.targetPromptActive && compatibleTarget ? 'is-prompt-target' : ''} ${targetSelectionActive && !canSelect ? 'is-unavailable-target' : ''}"
@@ -883,8 +958,8 @@
                                 aria-pressed="${selected ? 'true' : 'false'}"
                                 ${canSelect ? '' : 'disabled'}>
                                 <span class="durak-trick-cards">
-                                    ${pair.attack ? renderCard(pair.attack, { small: true }) : ''}
-                                    ${pair.defend ? renderCard(pair.defend, { small: true, defend: true }) : '<span class="durak-card-slot">Защита</span>'}
+                                    ${pair.attack ? renderCard(pair.attack, { small: true, cardKey: atkKey, entering: atkEntering }) : ''}
+                                    ${defenseSlotHtml}
                                 </span>
                                 ${canSelect ? `<span class="durak-trick-prompt">${uiState.selectedCardId ? 'Нажми, чтобы побить' : 'Выбрать эту атаку'}</span>` : ''}
                             </button>
@@ -897,6 +972,8 @@
                 </div>
             </div>
         `;
+        uiState.renderedTableKeys = nextKeys;
+        return html;
     }
 
     function renderDeck(state) {
@@ -951,12 +1028,12 @@
         const loserId = state.result?.loser_id == null ? '' : String(state.result.loser_id);
 
         if (state.result?.reason === 'all_finished' || !loserId) {
-            return 'Партия завершилась без проигравшего';
+            return 'Партия завершилась вничью';
         }
-        if (loserId === myId) return 'Ты остался дураком';
+        if (loserId === myId) return 'Ты в дураках';
 
         const loserName = playerNameById(res, loserId);
-        return `${loserName} остался дураком`;
+        return `В дураках: ${loserName}`;
     }
 
     function finalSubtitle(state, res) {
@@ -965,26 +1042,37 @@
         const finishOrder = (state.finish_order || []).map(String);
         const loserId = state.result?.loser_id == null ? '' : String(state.result.loser_id);
 
-        if (!playerOrder.includes(myId)) return 'Ты уже вышел из этой партии.';
+        if (!playerOrder.includes(myId)) return 'Выход из партии завершён.';
         if (state.result?.reason === 'all_finished' || !loserId) return 'Все игроки избавились от карт.';
         if (loserId === myId) return 'У остальных игроков карты закончились раньше.';
-        if (finishOrder.includes(myId)) return 'Ты победил и вышел из партии раньше проигравшего.';
+        const myPlace = finishOrder.indexOf(myId) + 1;
+        if (myPlace > 0) return `Ты не в дураках! Твоё место: ${myPlace}-е.`;
         return 'Партия закончена.';
     }
 
     function renderFinishOrder(state, res) {
         const finishOrder = (state.finish_order || []).map(String);
-        if ((state.player_order || []).length < 3 || !finishOrder.length) return '';
+        const loserId = state.result?.loser_id == null ? '' : String(state.result.loser_id);
+        if (!finishOrder.length && !loserId) return '';
+
+        const ordered = [...finishOrder];
+        const showLoserLast = Boolean(loserId && !ordered.includes(loserId));
 
         return `
             <div class="durak-final-order">
                 <div class="durak-final-section-title">Порядок выхода</div>
                 <ol>
-                    ${finishOrder.map(playerId => `
+                    ${ordered.map(playerId => `
                         <li>
                             <span class="durak-final-place">${esc(playerNameById(res, playerId))}</span>
                         </li>
                     `).join('')}
+                    ${showLoserLast ? `
+                        <li class="is-loser">
+                            <span class="durak-final-place">${esc(playerNameById(res, loserId))}</span>
+                            <span class="durak-final-loser-tag">в дураках</span>
+                        </li>
+                    ` : ''}
                 </ol>
             </div>
         `;
@@ -1220,14 +1308,14 @@
         const defenseTurn = isMyDefenseTurn(state, res);
         const defenseTarget = defenseTargetCard(state, res);
         const needsDefenseTarget = defenseTurn && openAttacks(state).length > 1 && !defenseTarget;
-        const transferAvailable = canTransfer(state, res);
+        const hasTransferCard = defenseTurn && cards.some(cardId => canTransferCard(state, res, cardId));
 
         if (defenseTurn) {
             if (uiState.confirmingTake) {
                 return 'Подтверди взятие карт или нажми «Отмена»';
             }
             if (!hasDefenseOrTransferOption(state, res)) {
-                return 'Нечем отбиться — нажми «Взять»';
+                return 'Нечем отбиться — нажми «Беру»';
             }
             if (uiState.selectedCardId) {
                 const selectedCopy = cardCopy(uiState.selectedCardId);
@@ -1247,13 +1335,13 @@
                     return `Нажми «Перевести ${selectedCopy}»`;
                 }
             }
-            if (transferAvailable) {
-                return 'Выбери подсвеченную карту: отбиться, перевести или взять';
+            if (hasTransferCard) {
+                return 'Выбери подсвеченную карту для защиты или перевода, либо нажми «Беру»';
             }
             if (needsDefenseTarget) {
                 return 'Выбери подсвеченную карту защиты или цель на столе';
             }
-            return 'Выбери подсвеченную карту защиты или нажми «Взять»';
+            return 'Выбери подсвеченную карту защиты или нажми «Беру»';
         }
 
         if (canAttack(state, res)) {
@@ -1261,7 +1349,7 @@
             if (!hasTable) {
                 return uiState.selectedCardId
                     ? `Нажми «Сходить ${cardCopy(uiState.selectedCardId)}»`
-                    : 'Выбери любую карту и нажми «Сходить»';
+                    : 'Нажми на карту или перетащи её на стол';
             }
             const passLabel = passActionLabel(state, res);
             if (uiState.selectedCardId && canPlayAttackCard(state, res, uiState.selectedCardId)) {
@@ -1305,6 +1393,9 @@
         const disabled = !isMyTurn(state, res) || uiState.busy || state.phase === 'finished';
         const actionHint = buildActionHint(state, res, cards);
 
+        const denseClass = cards.length >= 11 ? ' is-dense-2' : cards.length >= 7 ? ' is-dense-1' : '';
+        const scrollableClass = cards.length >= 10 ? ' is-scrollable' : '';
+
         return `
             <div class="durak-hand-head">
                 <div class="durak-hand-copy">
@@ -1318,30 +1409,32 @@
                     <div class="durak-hand-count">${cards.length}</div>
                 </div>
             </div>
-            <div class="durak-hand" role="list">
-                <div class="durak-hand-strip">
-                ${sortedCards.map(({ cardId, isGroupStart }, stackIndex) => {
-                    const defensePlayable = defenseTurn && (
-                        canUseDefenseCard(state, res, cardId)
-                        || (needsDefenseTarget && canBeatOpenAttack(state, cardId))
-                    );
-                    const transferPlayable = defenseTurn && canTransferCard(state, res, cardId);
-                    const defenseMuted = defenseTurn && !defensePlayable && !transferPlayable;
-                    const attackPlayable = attackTurn && canPlayAttackCard(state, res, cardId);
-                    const attackMuted = attackTurn && !attackPlayable;
-                    const cardMuted = defenseMuted || attackMuted;
-                    return renderCard(cardId, {
-                        button: true,
-                        disabled: disabled || cardMuted,
-                        selected: uiState.selectedCardId === cardId && !cardMuted,
-                        muted: cardMuted,
-                        defendable: defensePlayable,
-                        waitingTarget: needsDefenseTarget && uiState.selectedCardId === cardId,
-                        trump: cardSuit(cardId) === String(state.trump?.suit || ''),
-                        groupStart: isGroupStart,
-                        stackIndex
-                    });
-                }).join('')}
+            <div class="durak-hand-wrap${scrollableClass}">
+                <div class="durak-hand" role="list">
+                    <div class="durak-hand-strip${denseClass}">
+                    ${sortedCards.map(({ cardId, isGroupStart }, stackIndex) => {
+                        const defensePlayable = defenseTurn && (
+                            canUseDefenseCard(state, res, cardId)
+                            || (needsDefenseTarget && canBeatOpenAttack(state, cardId))
+                        );
+                        const transferPlayable = defenseTurn && canTransferCard(state, res, cardId);
+                        const defenseMuted = defenseTurn && !defensePlayable && !transferPlayable;
+                        const attackPlayable = attackTurn && canPlayAttackCard(state, res, cardId);
+                        const attackMuted = attackTurn && !attackPlayable;
+                        const cardMuted = defenseMuted || attackMuted;
+                        return renderCard(cardId, {
+                            button: true,
+                            disabled: disabled || cardMuted,
+                            selected: uiState.selectedCardId === cardId && !cardMuted,
+                            muted: cardMuted,
+                            defendable: defensePlayable || transferPlayable || (attackPlayable && (state.table || []).length > 0),
+                            waitingTarget: needsDefenseTarget && uiState.selectedCardId === cardId,
+                            trump: cardSuit(cardId) === String(state.trump?.suit || ''),
+                            groupStart: isGroupStart,
+                            stackIndex
+                        });
+                    }).join('')}
+                    </div>
                 </div>
             </div>
         `;
@@ -1349,55 +1442,61 @@
 
     function renderControls(state, res) {
         if (state.phase === 'finished') return '';
+        let inner = '';
         if (isMyDefenseTurn(state, res)) {
             if (uiState.confirmingTake && canTake(state, res)) {
                 const totalCards = tableCardCount(state.table);
-                return `
+                inner = `
                     <div class="durak-actions is-defense is-confirming-take">
                         <button type="button" class="durak-action-btn is-secondary" data-action="cancel-take" ${uiState.busy ? 'disabled' : ''}>Отмена</button>
-                        <button type="button" class="durak-action-btn is-danger is-confirming" data-action="take" ${uiState.busy ? 'disabled' : ''}>Точно взять (${totalCards})</button>
+                        <button type="button" class="durak-action-btn is-danger is-confirming" data-action="take" ${uiState.busy ? 'disabled' : ''}>Точно беру (${totalCards})</button>
+                    </div>
+                `;
+            } else {
+                const selectedCardId = uiState.selectedCardId;
+                const transferAvailable = canTransferCard(state, res, selectedCardId);
+                const compatibleTargets = compatibleOpenAttacks(state, selectedCardId);
+                const canDefendSelected = Boolean(selectedCardId) && compatibleTargets.length > 0;
+                const resolvedTarget = defenseTargetCard(state, res, selectedCardId);
+                const defendNeedsTargetPick = canDefendSelected && !resolvedTarget;
+                const actionCount = 1 + (transferAvailable ? 1 : 0) + (canDefendSelected ? 1 : 0);
+                const defendCopy = !canDefendSelected
+                    ? ''
+                    : resolvedTarget && openAttacks(state).length > 1
+                        ? `Отбиться ${esc(cardCopy(selectedCardId))} → ${esc(cardCopy(resolvedTarget))}`
+                        : `Отбиться ${esc(cardCopy(selectedCardId))}`;
+                const transferCopy = transferAvailable
+                    ? `Перевести ${esc(cardCopy(selectedCardId))} ⇄`
+                    : '';
+                const totalTableCards = tableCardCount(state.table);
+                const takeCopy = !hasDefenseOrTransferOption(state, res) && totalTableCards > 0
+                    ? `Беру (${totalTableCards})`
+                    : 'Беру';
+                inner = `
+                    <div class="durak-actions ${actionCount === 1 ? 'is-take-only' : ''} ${actionCount === 3 ? 'is-triple' : ''} is-defense">
+                        ${canDefendSelected ? `<button type="button" class="durak-action-btn is-defend${defendNeedsTargetPick ? ' is-needs-target' : ''}" data-action="defend" ${uiState.busy ? 'disabled' : ''}>${defendCopy}</button>` : ''}
+                        ${transferAvailable ? `<button type="button" class="durak-action-btn is-transfer" data-action="transfer" ${uiState.busy ? 'disabled' : ''}>${transferCopy}</button>` : ''}
+                        <button type="button" class="durak-action-btn is-danger" data-action="take" ${canTake(state, res) && !uiState.busy ? '' : 'disabled'}>${takeCopy}</button>
                     </div>
                 `;
             }
-
-            const selectedCardId = uiState.selectedCardId;
-            const transferAvailable = canTransferCard(state, res, selectedCardId);
-            const compatibleTargets = compatibleOpenAttacks(state, selectedCardId);
-            const canDefendSelected = Boolean(selectedCardId) && compatibleTargets.length > 0;
-            const resolvedTarget = defenseTargetCard(state, res, selectedCardId);
-            const defendNeedsTargetPick = canDefendSelected && !resolvedTarget;
-            const actionCount = 1 + (transferAvailable ? 1 : 0) + (canDefendSelected ? 1 : 0);
-            const defendCopy = !canDefendSelected
-                ? ''
-                : resolvedTarget && openAttacks(state).length > 1
-                    ? `Отбиться ${esc(cardCopy(selectedCardId))} → ${esc(cardCopy(resolvedTarget))}`
-                    : `Отбиться ${esc(cardCopy(selectedCardId))}`;
-            const transferCopy = transferAvailable
-                ? `Перевести ${esc(cardCopy(selectedCardId))} ⇄`
-                : '';
-            const totalTableCards = tableCardCount(state.table);
-            const takeCopy = !hasDefenseOrTransferOption(state, res) && totalTableCards > 0
-                ? `Взять (${totalTableCards})`
-                : 'Взять';
-            return `
-                <div class="durak-actions ${actionCount === 1 ? 'is-take-only' : ''} ${actionCount === 3 ? 'is-triple' : ''} is-defense">
-                    ${canDefendSelected ? `<button type="button" class="durak-action-btn is-defend${defendNeedsTargetPick ? ' is-needs-target' : ''}" data-action="defend" ${uiState.busy ? 'disabled' : ''}>${defendCopy}</button>` : ''}
-                    ${transferAvailable ? `<button type="button" class="durak-action-btn is-transfer" data-action="transfer" ${uiState.busy ? 'disabled' : ''}>${transferCopy}</button>` : ''}
-                    <button type="button" class="durak-action-btn is-danger" data-action="take" ${canTake(state, res) && !uiState.busy ? '' : 'disabled'}>${takeCopy}</button>
-                </div>
-            `;
+        } else {
+            const attackAvailable = canPlayAttackCard(state, res, uiState.selectedCardId);
+            const passAvailable = canPass(state, res);
+            if (attackAvailable || passAvailable) {
+                const actionCount = (attackAvailable ? 1 : 0) + (passAvailable ? 1 : 0);
+                const attackLabel = (state.table || []).length ? 'Подкинуть' : 'Сходить';
+                const passLabel = passActionLabel(state, res);
+                const passBtnClass = passLabel === 'Бито' ? 'is-beat' : 'is-secondary';
+                inner = `
+                    <div class="durak-actions ${actionCount === 1 ? 'is-single' : ''}">
+                        ${attackAvailable ? `<button type="button" class="durak-action-btn is-primary" data-action="confirm-attack" ${!uiState.busy ? '' : 'disabled'}>${attackLabel} ${esc(cardCopy(uiState.selectedCardId))}</button>` : ''}
+                        ${passAvailable ? `<button type="button" class="durak-action-btn ${passBtnClass}" data-action="pass" ${!uiState.busy ? '' : 'disabled'}>${esc(passLabel)}</button>` : ''}
+                    </div>
+                `;
+            }
         }
-        const attackAvailable = canPlayAttackCard(state, res, uiState.selectedCardId);
-        const passAvailable = canPass(state, res);
-        if (!attackAvailable && !passAvailable) return '';
-        const actionCount = (attackAvailable ? 1 : 0) + (passAvailable ? 1 : 0);
-        const attackLabel = (state.table || []).length ? 'Подкинуть' : 'Сходить';
-        return `
-            <div class="durak-actions ${actionCount === 1 ? 'is-single' : ''}">
-                ${attackAvailable ? `<button type="button" class="durak-action-btn" data-action="confirm-attack" ${!uiState.busy ? '' : 'disabled'}>${attackLabel} ${esc(cardCopy(uiState.selectedCardId))}</button>` : ''}
-                ${passAvailable ? `<button type="button" class="durak-action-btn" data-action="pass" ${!uiState.busy ? '' : 'disabled'}>${esc(passActionLabel(state, res))}</button>` : ''}
-            </div>
-        `;
+        return `<div class="durak-controls-slot${inner ? '' : ' is-empty'}">${inner}</div>`;
     }
 
     function getLayoutContainer(gameArea) {
@@ -1688,10 +1787,12 @@
         setupResizeHandling(shell, gameArea);
         const isActivePhase = state.phase === 'attack' || state.phase === 'defense';
         const myTurnActive = isActivePhase && isMyTurn(state, res);
+        const myDefenseActive = isActivePhase && isMyDefenseTurn(state, res);
         shell.classList.toggle('is-finished', state.phase === 'finished');
         shell.classList.toggle('is-setup', state.phase === 'setup');
         shell.classList.toggle('is-active', isActivePhase);
         shell.classList.toggle('is-my-turn', myTurnActive);
+        shell.classList.toggle('is-my-defense', myDefenseActive);
         const status = shell.querySelector('#durak-status-pill');
         if (status) {
             status.textContent = compactStatusCopy(state, res);
@@ -1709,16 +1810,16 @@
         let domUpdated = false;
         const board = shell.querySelector('#durak-board');
         if (board) {
+            const opponentCount = (res.players || []).filter(player => String(player.id) !== getMyId(res)).length;
+            const seatsGridClass = opponentCount <= 1 ? ' is-1-opp' : ' is-grid-opp';
             const nextBoardHtml = state.phase === 'setup'
                 ? renderSetupScreen(res)
                 : state.phase === 'finished'
                 ? renderFinalScreen(state, res)
                 : `
-                    <div class="durak-context-row${(state.player_order || []).length >= 5 ? ' is-five-player' : ''}">
-                        <div class="durak-seats${(state.player_order || []).length >= 5 ? ' is-five-player' : ''}">${renderPlayers(res, state)}</div>
-                        <div class="durak-context-actions">
-                            <div class="durak-context-status ${myTurnActive ? 'is-my-turn' : 'is-waiting'}">${esc(compactStatusCopy(state, res))}</div>
-                        </div>
+                    <div class="durak-context-row">
+                        <div class="durak-seats${seatsGridClass}">${renderPlayers(res, state)}</div>
+                        ${renderMatchupBar(state, res)}
                     </div>
                     <div class="durak-center">
                         ${renderDeck(state)}
@@ -2475,8 +2576,8 @@
                     : null;
                 const loserName = loser ? playerName(loser) : 'Игрок';
                 const outcome = gameState?.result?.reason === 'all_finished' || !loserId
-                    ? 'Партия завершилась без проигравшего'
-                    : `${loserName} остался дураком`;
+                    ? 'Партия завершилась вничью'
+                    : `В дураках: ${loserName}`;
                 const mode = durakModeLabel(gameState || {});
                 const deck = deckProfileLabel(gameState?.deck_profile_id);
 
