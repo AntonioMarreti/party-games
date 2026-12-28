@@ -60,7 +60,10 @@ async function quickCreateRoom(options = {}) {
         isCreateRoomPending = true;
         if (triggerEl) triggerEl.classList.add('is-loading');
         try {
-            await window.apiRequest({ action: 'update_room_settings', game_type: gameType });
+            const switchRes = await window.apiRequest({ action: 'update_room_settings', game_type: gameType });
+            if (switchRes && Number(switchRes.trimmed_bots || 0) > 0 && typeof window.showToast === 'function') {
+                window.showToast('Лишние боты убраны под лимит игры', 'info');
+            }
             if (typeof window.showScreen === 'function') window.showScreen('room');
             if (typeof window.checkState === 'function') await window.checkState({ force: true });
             return { status: 'ok', switched: true };
@@ -2791,14 +2794,8 @@ function renderPlayerList(players, containerId) {
 
     // Render Empty Slots / Add Bot Button
     const sgId = window.selectedGameId;
-    let botLimit = 0;
-    if (sgId === 'blokus') botLimit = 4;
-    else if (sgId === 'bunker') botLimit = 12;
-    else if (sgId === 'tictactoe') botLimit = 2;
-    else if (sgId === 'partybattle') botLimit = 16;
-    else if (sgId === 'brainbattle') botLimit = 16;
-    else if (sgId === 'wordclash_party') botLimit = 8;
-    else if (sgId === 'durak') botLimit = 5;
+    const botCfg = getGameBotConfig(sgId);
+    const botLimit = botCfg.supported ? Number(botCfg.maxTotalPlayers || 0) : 0;
 
     if (amIHost && botLimit > 0 && players.length < botLimit) {
         const div = document.createElement('div');
@@ -3244,55 +3241,96 @@ async function sendInvites() {
 
 // === BOT MANAGEMENT ===
 
-function showAddBotModal() {
-    const html = `
-    <div class="d-grid gap-3 p-2">
-        <button class="glass-btn glass-btn-success d-flex align-items-center justify-content-center gap-3 py-3" onclick="addBot('easy')">
-             <i class="bi bi-lightning-fill fs-4"></i>
-             <span class="fw-bold">Лёгкий</span>
-        </button>
-        <button class="glass-btn glass-btn-warning d-flex align-items-center justify-content-center gap-3 py-3" onclick="addBot('medium')">
-             <i class="bi bi-robot fs-4"></i>
-             <span class="fw-bold">Средний</span>
-        </button>
-        <button class="glass-btn glass-btn-danger d-flex align-items-center justify-content-center gap-3 py-3" onclick="addBot('hard')">
-             <i class="bi bi-fire fs-4"></i>
-             <span class="fw-bold">Сложный</span>
-        </button>
-    </div>
-    `;
-    if (window.UIManager && window.UIManager.showAlert) {
-        window.UIManager.showAlert('Выберите сложность', html, 'info');
-    } else if (window.showAlert) {
-        window.showAlert('Выберите сложность', html, 'info');
+let isAddBotPending = false;
+
+function getGameBotConfig(gameId) {
+    const id = String(gameId || window.selectedGameId || window.currentRoomState?.game_type || '').trim();
+    if (window.LobbyStage && typeof window.LobbyStage.parseGameBounds === 'function') {
+        const bounds = window.LobbyStage.parseGameBounds(id);
+        return {
+            supported: Boolean(bounds.supportsBots),
+            maxTotalPlayers: Number(bounds.botLimit || 0),
+            supportsDifficulty: Boolean(bounds.supportsDifficulty)
+        };
     }
+    const game = Array.isArray(window.AVAILABLE_GAMES)
+        ? window.AVAILABLE_GAMES.find(g => g && g.id === id)
+        : null;
+    if (game && game.botConfig) {
+        return {
+            supported: Boolean(game.botConfig.supported),
+            maxTotalPlayers: Number(game.botConfig.maxTotalPlayers || 0),
+            supportsDifficulty: Boolean(game.botConfig.supportsDifficulty)
+        };
+    }
+    return { supported: false, maxTotalPlayers: 0, supportsDifficulty: false };
 }
 
-async function addBot(difficulty) {
-    // Manually close the alert modal
-    const modalEl = document.getElementById('alertModal'); // Or customAlertModal depending on UIManager implementation
-    // Assuming UIManager uses 'customAlertModal-...' but we need to close it.
-    // If we used UIManager.showAlert, it creates a unique ID.
-    // The legacy code used 'customAlertModal'.
+function showAddBotModal() {
+    const gameId = window.selectedGameId || window.currentRoomState?.game_type || '';
+    const cfg = getGameBotConfig(gameId);
 
-    // Quick fix: Try to close specific modal if accessible, or just let API run
-    // Ideally we should have a closeLastAlert() helper.
-    // For now, let's just run the API.
-
-    // If using 'customAlertModal' specifically from HTML:
-    const legacyModal = document.getElementById('customAlertModal');
-    if (legacyModal && window.bootstrap?.Modal) {
-        const m = window.bootstrap.Modal.getInstance(legacyModal);
-        if (m) m.hide();
+    if (!cfg.supported) {
+        if (typeof window.showToast === 'function') {
+            window.showToast(
+                gameId === 'spyfall'
+                    ? 'В «Шпионе» участвуют только живые игроки'
+                    : 'Эта игра не поддерживает ботов',
+                'info'
+            );
+        }
+        return;
     }
-    // Also try closing generic custom overlays
-    document.querySelectorAll('.custom-modal-overlay').forEach(el => el.remove());
-    if (typeof window.syncModalOpenState === 'function') window.syncModalOpenState();
 
-    await window.apiRequest({
-        action: 'add_bot',
-        difficulty: difficulty
-    });
+    // Games without difficulty tiers (e.g. bunker, partybattle): 1-tap instant bot add
+    if (!cfg.supportsDifficulty) {
+        addBot('medium');
+        return;
+    }
+
+    const modalEl = document.getElementById('addBotModal');
+    if (modalEl && window.bootstrap?.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        return;
+    }
+
+    // Graceful fallback if modal DOM is missing
+    addBot('medium');
+}
+
+async function addBot(difficulty = 'medium') {
+    if (isAddBotPending) return;
+    isAddBotPending = true;
+
+    const modalEl = document.getElementById('addBotModal');
+    if (modalEl && window.bootstrap?.Modal) {
+        const instance = window.bootstrap.Modal.getInstance(modalEl);
+        if (instance) instance.hide();
+    }
+
+    try {
+        const res = await window.apiRequest({
+            action: 'add_bot',
+            difficulty: difficulty
+        });
+        if (!res || res.status !== 'ok') {
+            if (typeof window.showToast === 'function') {
+                window.showToast(res?.message || 'Не удалось добавить бота', 'warning');
+            }
+            return res;
+        }
+        if (typeof window.checkState === 'function') {
+            await window.checkState({ force: true });
+        }
+        return res;
+    } catch (e) {
+        if (typeof window.showToast === 'function') {
+            window.showToast('Не удалось добавить бота', 'warning');
+        }
+        return { status: 'error' };
+    } finally {
+        isAddBotPending = false;
+    }
 }
 
 async function removeBot(userId) {
@@ -3302,10 +3340,13 @@ async function removeBot(userId) {
         'Удалить бота?',
         'Вы уверены, что хотите кикнуть этого бота?',
         async () => {
-            await window.apiRequest({
+            const res = await window.apiRequest({
                 action: 'remove_bot',
                 target_id: userId
             });
+            if (res && res.status === 'ok' && typeof window.checkState === 'function') {
+                await window.checkState({ force: true });
+            }
         },
         { confirmText: 'Удалить', isDanger: true }
     );
@@ -3644,11 +3685,8 @@ function _refreshGameList(lobbyState) {
                     </span>
                     <span>${g.name}</span>
                 `;
-                chip.onclick = () => {
+                chip.onclick = async () => {
                     window.selectedGameId = g.id;
-                    if (window.isHost && typeof window.apiRequest === 'function') {
-                        window.apiRequest({ action: 'update_room_settings', game_type: g.id }).catch(() => {});
-                    }
                     _refreshGameList(lobbyState);
                     const modalEl = document.getElementById('gameSelectorModal');
                     if (modalEl && window.bootstrap?.Modal) {
@@ -3656,6 +3694,17 @@ function _refreshGameList(lobbyState) {
                         modal.hide();
                     }
                     renderLobby(lobbyState);
+                    if (window.isHost && typeof window.apiRequest === 'function') {
+                        try {
+                            const res = await window.apiRequest({ action: 'update_room_settings', game_type: g.id });
+                            if (res && Number(res.trimmed_bots || 0) > 0 && typeof window.showToast === 'function') {
+                                window.showToast('Лишние боты убраны под лимит игры', 'info');
+                            }
+                            if (typeof window.checkState === 'function') {
+                                window.checkState({ force: true });
+                            }
+                        } catch (_) {}
+                    }
                 };
                 favStrip.appendChild(chip);
             });
@@ -3714,11 +3763,8 @@ function _refreshGameList(lobbyState) {
             };
         }
 
-        card.onclick = () => {
+        card.onclick = async () => {
             window.selectedGameId = game.id;
-            if (window.isHost && typeof window.apiRequest === 'function') {
-                window.apiRequest({ action: 'update_room_settings', game_type: game.id }).catch(() => {});
-            }
             _refreshGameList(lobbyState);
 
             const modalEl = document.getElementById('gameSelectorModal');
@@ -3727,6 +3773,18 @@ function _refreshGameList(lobbyState) {
                 modal.hide();
             }
             renderLobby(lobbyState);
+
+            if (window.isHost && typeof window.apiRequest === 'function') {
+                try {
+                    const res = await window.apiRequest({ action: 'update_room_settings', game_type: game.id });
+                    if (res && Number(res.trimmed_bots || 0) > 0 && typeof window.showToast === 'function') {
+                        window.showToast('Лишние боты убраны под лимит игры', 'info');
+                    }
+                    if (typeof window.checkState === 'function') {
+                        window.checkState({ force: true });
+                    }
+                } catch (_) {}
+            }
         };
 
         return card;

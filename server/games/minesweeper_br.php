@@ -115,66 +115,31 @@ function handleGameAction($pdo, $room, $user, $data)
     }
 
     if ($action === 'reveal_cell') {
-        $idx = (int) $data['index'];
-        if (isset($state['revealed'][$idx]))
-            return ['status' => 'ok']; // Already revealed
-
-        // 1. Initial Generation if needed
-        if ($state['grid'] === null) {
-            $state['grid'] = generateSafeBoard($state['boardSize'], $state['mineCount'], $idx);
+        $idx = (int) ($data['index'] ?? -1);
+        $totalCells = (int) ($state['boardSize'][0] ?? 9) * (int) ($state['boardSize'][1] ?? 9);
+        if ($idx < 0 || $idx >= $totalCells) {
+            return ['status' => 'error', 'message' => 'Неверная клетка'];
+        }
+        if (isset($state['revealed'][$idx])) {
+            return ['status' => 'ok', 'state' => $state]; // Already revealed
         }
 
-        // 2. Perform Reveal
-        $cellValue = $state['grid'][$idx];
-        if ($cellValue === -1) {
-            $state['revealed'][$idx] = $user['id'];
-            $state['scores'][$user['id']] = max(0, ($state['scores'][$user['id']] ?? 0) - 50);
-            
-            // SOLO MODE: Instant Game Over
-            if (count($state['turnOrder']) === 1) {
-                $state['status'] = 'finished';
-                $state['history'][] = ['type' => 'mine_hit_solo', 'user_id' => $user['id'], 'index' => $idx];
-                finalizeMinesweeper($pdo, $room['id'], $state);
-            } else {
-                $state['stunned'][$user['id']] = 1; // Stun for 1 turn in multiplayer
-                $state['history'][] = ['type' => 'reveal', 'user_id' => $user['id'], 'index' => $idx, 'is_mine' => true];
-                advanceTurn($state);
-            }
-        } else {
-            $before = $state['safeCellsRemaining'];
-            revealRecursively($state, $idx, $user['id']);
-            $opened = $before - $state['safeCellsRemaining'];
-            if ($opened > 0) {
-                $state['scores'][$user['id']] = ($state['scores'][$user['id']] ?? 0) + ($opened * 10);
-            }
-            $state['history'][] = ['type' => 'reveal', 'user_id' => $user['id'], 'index' => $idx, 'is_mine' => false];
-            advanceTurn($state);
-        }
-
-        checkVictory($pdo, $room['id'], $state);
+        minesweeperExecuteReveal($pdo, (int) $room['id'], $state, $user['id'], $idx);
         updateGameState($room['id'], $state);
         return ['status' => 'ok', 'state' => $state];
     }
 
     if ($action === 'toggle_flag') {
-        $idx = (int) $data['index'];
+        $idx = (int) ($data['index'] ?? -1);
 
         if ($state['grid'] === null) {
             return ['status' => 'error', 'message' => 'Первый ход должен быть открытием клетки'];
         }
 
         if (isset($state['revealed'][$idx]))
-            return ['status' => 'ok'];
+            return ['status' => 'ok', 'state' => $state];
 
-        if (isset($state['flags'][$idx])) {
-            // Removing a flag is free (correction, not a move)
-            unset($state['flags'][$idx]);
-        } else {
-            // Placing a flag costs a turn, but gives no points to prevent "sonar" exploit
-            $state['flags'][$idx] = $user['id'];
-            advanceTurn($state);
-        }
-
+        minesweeperExecuteToggleFlag($state, $user['id'], $idx);
         updateGameState($room['id'], $state);
         return ['status' => 'ok', 'state' => $state];
     }
@@ -226,7 +191,7 @@ function handleGameAction($pdo, $room, $user, $data)
             if ($state['status'] === 'finished') {
                 finalizeMinesweeper($pdo, $room['id'], $state);
             } else {
-                advanceTurn($state);
+                minesweeperAdvanceTurn($state);
             }
         }
 
@@ -427,16 +392,399 @@ function revealRecursively(&$state, $idx, $uid)
     }
 }
 
-function advanceTurn(&$state)
+function minesweeperExecuteReveal($pdo, int $roomId, array &$state, $userId, int $idx): void
 {
-    $state['currentTurnIndex'] = ($state['currentTurnIndex'] + 1) % count($state['turnOrder']);
-
-    // Check if next player is stunned
-    $nextUid = $state['turnOrder'][$state['currentTurnIndex']];
-    if (($state['stunned'][$nextUid] ?? 0) > 0) {
-        $state['stunned'][$nextUid]--;
-        advanceTurn($state); // Skip this turn
+    if ($state['grid'] === null) {
+        $state['grid'] = generateSafeBoard($state['boardSize'], $state['mineCount'], $idx);
     }
+
+    unset($state['flags'][$idx]);
+    $cellValue = $state['grid'][$idx];
+    if ($cellValue === -1) {
+        $state['revealed'][$idx] = $userId;
+        $state['scores'][$userId] = max(0, ($state['scores'][$userId] ?? 0) - 50);
+
+        if (count($state['turnOrder']) === 1) {
+            $state['status'] = 'finished';
+            $state['history'][] = ['type' => 'mine_hit_solo', 'user_id' => $userId, 'index' => $idx];
+            if ($pdo && $roomId > 0) {
+                finalizeMinesweeper($pdo, $roomId, $state);
+            }
+        } else {
+            $state['stunned'][$userId] = 1; // Stun for 1 turn in multiplayer
+            $state['history'][] = ['type' => 'reveal', 'user_id' => $userId, 'index' => $idx, 'is_mine' => true];
+            minesweeperAdvanceTurn($state);
+        }
+    } else {
+        $before = $state['safeCellsRemaining'];
+        revealRecursively($state, $idx, $userId);
+        $opened = $before - $state['safeCellsRemaining'];
+        if ($opened > 0) {
+            $state['scores'][$userId] = ($state['scores'][$userId] ?? 0) + ($opened * 10);
+        }
+        $state['history'][] = ['type' => 'reveal', 'user_id' => $userId, 'index' => $idx, 'is_mine' => false];
+        minesweeperAdvanceTurn($state);
+    }
+
+    checkVictory($pdo, $roomId, $state);
+}
+
+function minesweeperExecuteToggleFlag(array &$state, $userId, int $idx): void
+{
+    if (isset($state['flags'][$idx])) {
+        unset($state['flags'][$idx]);
+    } else {
+        $state['flags'][$idx] = $userId;
+        $state['history'][] = ['type' => 'flag', 'user_id' => $userId, 'index' => $idx];
+        minesweeperAdvanceTurn($state);
+    }
+}
+
+function minesweeperAdvanceTurn(&$state)
+{
+    $turnOrder = $state['turnOrder'] ?? [];
+    $count = count($turnOrder);
+    if ($count === 0) {
+        return;
+    }
+
+    $maxSkips = $count * 3;
+    for ($step = 0; $step < $maxSkips; $step++) {
+        $state['currentTurnIndex'] = (((int) ($state['currentTurnIndex'] ?? 0)) + 1) % $count;
+        $nextUid = $turnOrder[$state['currentTurnIndex']];
+        if (($state['stunned'][$nextUid] ?? 0) > 0) {
+            $state['stunned'][$nextUid]--;
+            continue;
+        }
+        return;
+    }
+}
+
+// === SERVER-SIDE MINESWEEPER BOT ENGINE (Wave B1) ===
+
+function minesweeperFindPendingBotAction(array $state, array $players): ?array
+{
+    if (($state['status'] ?? '') !== 'playing') {
+        return null;
+    }
+    $turnOrder = $state['turnOrder'] ?? [];
+    $turnIndex = (int) ($state['currentTurnIndex'] ?? 0);
+    if (!isset($turnOrder[$turnIndex])) {
+        return null;
+    }
+    $currentUid = (string) $turnOrder[$turnIndex];
+
+    foreach ($players as $p) {
+        $pid = (string) ($p['id'] ?? $p['user_id'] ?? '');
+        if ($pid === $currentUid && !empty($p['is_bot'])) {
+            $diff = strtolower((string) ($p['bot_difficulty'] ?? 'medium'));
+            if (!in_array($diff, ['easy', 'medium', 'hard'], true)) {
+                $diff = 'medium';
+            }
+            return [
+                'bot_user_id' => $pid,
+                'difficulty' => $diff,
+                'delay_ms' => 1050,
+            ];
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Fair deduction over ONLY revealed cells (never inspects hidden mine positions).
+ *
+ * @return array{safe: array<int, int>, mines: array<int, int>, frontierRisk: array<int, float>}
+ */
+function minesweeperAnalyzeVisibleBoard(array $state, bool $useSubsetLogic): array
+{
+    [$rows, $cols] = $state['boardSize'];
+    $grid = $state['grid'];
+    $revealed = $state['revealed'] ?? [];
+
+    $deducedSafe = [];
+    $deducedMines = [];
+
+    // Iterate deduction until fixed point
+    for ($pass = 0; $pass < 12; $pass++) {
+        $progress = false;
+        $constraints = [];
+
+        foreach ($revealed as $idx => $_owner) {
+            $i = (int) $idx;
+            $val = (int) ($grid[$i] ?? 0);
+            if ($val <= 0) {
+                continue;
+            }
+
+            $neighbors = getNeighbors($i, $rows, $cols);
+            $revealedMines = 0;
+            $knownMines = 0;
+            $unknown = [];
+
+            foreach ($neighbors as $n) {
+                if (isset($revealed[$n])) {
+                    if ((int) ($grid[$n] ?? 0) === -1) {
+                        $revealedMines++;
+                    }
+                } elseif (isset($deducedMines[$n])) {
+                    $knownMines++;
+                } elseif (!isset($deducedSafe[$n])) {
+                    $unknown[] = $n;
+                }
+            }
+
+            $rem = $val - $revealedMines - $knownMines;
+            if (empty($unknown)) {
+                continue;
+            }
+
+            if ($rem <= 0) {
+                foreach ($unknown as $u) {
+                    if (!isset($deducedSafe[$u])) {
+                        $deducedSafe[$u] = true;
+                        $progress = true;
+                    }
+                }
+            } elseif ($rem === count($unknown)) {
+                foreach ($unknown as $u) {
+                    if (!isset($deducedMines[$u])) {
+                        $deducedMines[$u] = true;
+                        $progress = true;
+                    }
+                }
+            } else {
+                $constraints[] = ['unknown' => $unknown, 'rem' => $rem];
+            }
+        }
+
+        // Subset constraint resolution (for hard, or when basic pass stalled)
+        if ($useSubsetLogic && !$progress && count($constraints) > 1) {
+            $cCount = count($constraints);
+            for ($a = 0; $a < $cCount; $a++) {
+                $uA = $constraints[$a]['unknown'];
+                $remA = $constraints[$a]['rem'];
+                for ($b = 0; $b < $cCount; $b++) {
+                    if ($a === $b) {
+                        continue;
+                    }
+                    $uB = $constraints[$b]['unknown'];
+                    if (count($uB) >= count($uA)) {
+                        continue;
+                    }
+                    // Check if uB is a strict subset of uA
+                    if (empty(array_diff($uB, $uA))) {
+                        $diff = array_values(array_diff($uA, $uB));
+                        $remDiff = $remA - $constraints[$b]['rem'];
+                        if ($remDiff === 0) {
+                            foreach ($diff as $d) {
+                                if (!isset($deducedSafe[$d])) {
+                                    $deducedSafe[$d] = true;
+                                    $progress = true;
+                                }
+                            }
+                        } elseif ($remDiff === count($diff)) {
+                            foreach ($diff as $d) {
+                                if (!isset($deducedMines[$d])) {
+                                    $deducedMines[$d] = true;
+                                    $progress = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!$progress) {
+            break;
+        }
+    }
+
+    // Estimate frontier mine risk per unknown cell
+    $frontierRisk = [];
+    foreach ($revealed as $idx => $_owner) {
+        $i = (int) $idx;
+        $val = (int) ($grid[$i] ?? 0);
+        if ($val <= 0) {
+            continue;
+        }
+        $neighbors = getNeighbors($i, $rows, $cols);
+        $revealedMines = 0;
+        $knownMines = 0;
+        $unknown = [];
+        foreach ($neighbors as $n) {
+            if (isset($revealed[$n])) {
+                if ((int) ($grid[$n] ?? 0) === -1) {
+                    $revealedMines++;
+                }
+            } elseif (isset($deducedMines[$n])) {
+                $knownMines++;
+            } elseif (!isset($deducedSafe[$n])) {
+                $unknown[] = $n;
+            }
+        }
+        if (!empty($unknown)) {
+            $prob = max(0.0, min(1.0, ($val - $revealedMines - $knownMines) / count($unknown)));
+            foreach ($unknown as $u) {
+                if (!isset($frontierRisk[$u]) || $prob > $frontierRisk[$u]) {
+                    $frontierRisk[$u] = $prob;
+                }
+            }
+        }
+    }
+
+    return [
+        'safe' => array_keys($deducedSafe),
+        'mines' => array_keys($deducedMines),
+        'frontierRisk' => $frontierRisk,
+    ];
+}
+
+function minesweeperChooseBotAction(array $state, string $difficulty = 'medium'): ?array
+{
+    [$rows, $cols] = $state['boardSize'];
+    $totalCells = $rows * $cols;
+
+    // First click of the game -> safe center opening
+    if ($state['grid'] === null) {
+        $centerR = (int) floor($rows / 2) + mt_rand(-1, 1);
+        $centerC = (int) floor($cols / 2) + mt_rand(-1, 1);
+        $centerR = max(0, min($rows - 1, $centerR));
+        $centerC = max(0, min($cols - 1, $centerC));
+        return ['type' => 'reveal_cell', 'index' => ($centerR * $cols) + $centerC];
+    }
+
+    $revealed = $state['revealed'] ?? [];
+    $flags = $state['flags'] ?? [];
+    $diff = strtolower($difficulty);
+
+    $unrevealed = [];
+    for ($i = 0; $i < $totalCells; $i++) {
+        if (!isset($revealed[$i])) {
+            $unrevealed[] = $i;
+        }
+    }
+    if (empty($unrevealed)) {
+        return null;
+    }
+
+    $analysis = minesweeperAnalyzeVisibleBoard($state, $diff === 'hard');
+    $safe = $analysis['safe'];
+    $deducedMines = $analysis['mines'];
+    $deducedMineSet = array_fill_keys($deducedMines, true);
+    $frontierRisk = $analysis['frontierRisk'];
+
+    // Prevent consecutive flag loops (always reveal after a flag or near endgame)
+    $lastHist = !empty($state['history']) ? end($state['history']) : null;
+    $lastWasFlag = is_array($lastHist) && (($lastHist['type'] ?? '') === 'flag');
+    $allowFlag = !$lastWasFlag
+        && ((int) ($state['safeCellsRemaining'] ?? 0) > 4)
+        && (count($flags) < (int) ($state['mineCount'] ?? 10));
+
+    $unflaggedMines = array_values(array_filter(
+        $deducedMines,
+        static fn(int $m): bool => !isset($flags[$m]) && !isset($revealed[$m])
+    ));
+
+    if ($diff === 'easy') {
+        // Easy: 60% uses safe deduction, 12% flags a deduced mine, 28% gambles on frontier/unrevealed
+        $roll = mt_rand(1, 100);
+        if (!empty($safe) && $roll <= 60) {
+            return ['type' => 'reveal_cell', 'index' => $safe[array_rand($safe)]];
+        }
+        if ($allowFlag && !empty($unflaggedMines) && $roll > 60 && $roll <= 72) {
+            return ['type' => 'toggle_flag', 'index' => $unflaggedMines[array_rand($unflaggedMines)]];
+        }
+        $nonFlagged = array_values(array_filter($unrevealed, static fn(int $c): bool => !isset($flags[$c])));
+        $frontierPool = array_values(array_filter(array_keys($frontierRisk), static fn(int $c): bool => !isset($flags[$c])));
+        if (!empty($frontierPool)) {
+            return ['type' => 'reveal_cell', 'index' => $frontierPool[array_rand($frontierPool)]];
+        }
+        $pool = !empty($nonFlagged) ? $nonFlagged : $unrevealed;
+        return ['type' => 'reveal_cell', 'index' => $pool[array_rand($pool)]];
+    }
+
+    if ($diff === 'medium') {
+        if (!empty($safe)) {
+            if ($allowFlag && !empty($unflaggedMines) && mt_rand(1, 100) <= 14) {
+                return ['type' => 'toggle_flag', 'index' => $unflaggedMines[array_rand($unflaggedMines)]];
+            }
+            return ['type' => 'reveal_cell', 'index' => $safe[array_rand($safe)]];
+        }
+    } else {
+        // HARD: always take 100% deduced safe cells immediately
+        if (!empty($safe)) {
+            return ['type' => 'reveal_cell', 'index' => $safe[array_rand($safe)]];
+        }
+    }
+
+    // No 100% safe cell deduced: pick lowest estimated mine probability (excluding deduced mines)
+    $revealedMinesCount = 0;
+    foreach ($revealed as $idx => $_owner) {
+        if ((int) ($state['grid'][(int) $idx] ?? 0) === -1) {
+            $revealedMinesCount++;
+        }
+    }
+    $remainingPool = array_values(array_filter(
+        $unrevealed,
+        static fn(int $c): bool => !isset($deducedMineSet[$c])
+    ));
+    if (empty($remainingPool)) {
+        $remainingPool = $unrevealed;
+    }
+
+    $remMinesEst = max(0, (int) ($state['mineCount'] ?? 0) - $revealedMinesCount - count($deducedMines));
+    $interiorPrior = min(0.95, $remMinesEst / max(1, count($remainingPool)));
+
+    $bestRisk = 2.0;
+    $bestCandidates = [];
+    foreach ($remainingPool as $cellIdx) {
+        $risk = array_key_exists($cellIdx, $frontierRisk) ? $frontierRisk[$cellIdx] : $interiorPrior;
+        if (isset($flags[$cellIdx])) {
+            $risk = min(0.99, $risk + 0.35);
+        }
+        if ($risk < $bestRisk - 0.001) {
+            $bestRisk = $risk;
+            $bestCandidates = [$cellIdx];
+        } elseif (abs($risk - $bestRisk) <= 0.001) {
+            $bestCandidates[] = $cellIdx;
+        }
+    }
+
+    return ['type' => 'reveal_cell', 'index' => $bestCandidates[array_rand($bestCandidates)]];
+}
+
+function minesweeperAdvanceBotStep($pdo, array $room, array $state, array $players): array
+{
+    $pending = minesweeperFindPendingBotAction($state, $players);
+    if ($pending === null) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $botUid = $pending['bot_user_id'];
+    // Safety guard: if current bot still has stun counter > 0, consume stun and advance turn
+    if ((int) ($state['stunned'][$botUid] ?? 0) > 0) {
+        $state['stunned'][$botUid]--;
+        minesweeperAdvanceTurn($state);
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    $chosen = minesweeperChooseBotAction($state, $pending['difficulty']);
+    if ($chosen === null) {
+        checkVictory($pdo, (int) ($room['id'] ?? 0), $state);
+        return ['changed' => true, 'acted' => false, 'state' => $state];
+    }
+
+    $roomId = (int) ($room['id'] ?? 0);
+    if (($chosen['type'] ?? '') === 'toggle_flag') {
+        minesweeperExecuteToggleFlag($state, $botUid, (int) $chosen['index']);
+    } else {
+        minesweeperExecuteReveal($pdo, $roomId, $state, $botUid, (int) $chosen['index']);
+    }
+
+    return ['changed' => true, 'acted' => true, 'state' => $state];
 }
 
 function checkVictory($pdo, $roomId, &$state)
@@ -477,18 +825,20 @@ function finalizeMinesweeper($pdo, $roomId, &$state)
     $state['gameResults'] = $playersData;
 
     // Save Stats
-    $statsFile = __DIR__ . '/../actions/stats.php';
-    if (file_exists($statsFile)) {
-        require_once $statsFile;
-        if (function_exists('recordGameStats')) {
-            $roomStmt = $pdo->prepare("SELECT * FROM rooms WHERE id = ?");
-            $roomStmt->execute([$roomId]);
-            $roomInfo = $roomStmt->fetch(PDO::FETCH_ASSOC);
-            if ($roomInfo) {
-                $startedAt = (int) ($state['started_at'] ?? 0);
-                $duration = $startedAt > 0 ? max(0, time() - $startedAt) : 0;
-                recordGameStats($pdo, $roomInfo, $playersData, $duration);
-                $state['stats_recorded'] = true;
+    if ($pdo && $roomId > 0) {
+        $statsFile = __DIR__ . '/../actions/stats.php';
+        if (file_exists($statsFile)) {
+            require_once $statsFile;
+            if (function_exists('recordGameStats')) {
+                $roomStmt = $pdo->prepare("SELECT * FROM rooms WHERE id = ?");
+                $roomStmt->execute([$roomId]);
+                $roomInfo = $roomStmt->fetch(PDO::FETCH_ASSOC);
+                if ($roomInfo) {
+                    $startedAt = (int) ($state['started_at'] ?? 0);
+                    $duration = $startedAt > 0 ? max(0, time() - $startedAt) : 0;
+                    recordGameStats($pdo, $roomInfo, $playersData, $duration);
+                    $state['stats_recorded'] = true;
+                }
             }
         }
     }

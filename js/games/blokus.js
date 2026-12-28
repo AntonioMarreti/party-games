@@ -321,8 +321,7 @@ function render_blokus(res) {
     // Enable Global Reactions
     if (window.renderReactionToolbar) window.renderReactionToolbar();
 
-    // 6. Check for Bot Turn
-    checkBotTurn();
+    // Bot turns are executed 100% server-side via BotRuntime (host-independent).
 
     // SOUNDS: Check for turn change
     if (blokusState.serverState.status === 'playing') {
@@ -340,110 +339,7 @@ function render_blokus(res) {
 }
 
 async function checkBotTurn() {
-    if (document.hidden) return;
-    const s = blokusState.serverState;
-    if (!s || s.status !== 'playing') return;
-
-    // Avoid reacting to same turn data twice
-    if (blokusState.lastBotTurnIndex === s.currentTurnIndex) return;
-
-    const currentColor = s.turnOrder[s.currentTurnIndex];
-    const roomPlayers = blokusState.players; // From res.players (DB info with is_bot)
-    if (!roomPlayers) return;
-
-    let activePlayer = null;
-    const colors = ['BLUE', 'YELLOW', 'RED', 'GREEN'];
-
-    // Map Color -> Player
-    const mode = s.mode || 'standard';
-
-    if (mode === 'standard') {
-        const idx = colors.indexOf(currentColor);
-        if (idx !== -1) activePlayer = roomPlayers[idx];
-    } else if (mode === '2player') {
-        // P1(0): Blue/Red, P2(1): Yellow/Green
-        if (currentColor === 'BLUE' || currentColor === 'RED') activePlayer = roomPlayers[0];
-        else activePlayer = roomPlayers[1];
-    } else if (mode === '3player') {
-        const idx = colors.indexOf(currentColor);
-        if (idx !== -1 && idx < 3) activePlayer = roomPlayers[idx]; // Blue, Yellow, Red
-        else if (currentColor === 'GREEN') {
-            activePlayer = roomPlayers[s.greenOwnerIndex];
-        }
-    } else if (mode === 'duo') {
-        // Duo: Blue(0), Yellow(1)
-        if (currentColor === 'BLUE') activePlayer = roomPlayers[0];
-        else if (currentColor === 'YELLOW') activePlayer = roomPlayers[1];
-    }
-
-    if (activePlayer && activePlayer.is_bot == 1) {
-
-
-        // Set lock immediately to prevent double-scheduling in next poll
-        // But we MUST clear it if we fail to start the action
-        blokusState.lastBotTurnIndex = s.currentTurnIndex;
-
-        // Slight delay to simulate thinking and allow UI to render "Bot Turn"
-        // Non-host clients wait slightly longer with jitter so host acts first when active
-        const botDelayMs = window.isHost
-            ? (1000 + Math.random() * 1000)
-            : (3000 + Math.random() * 2000);
-        setTimeout(async () => {
-            // Re-check state availability
-            if (document.hidden || !blokusState.serverState) {
-                blokusState.lastBotTurnIndex = -1;
-                return;
-            }
-
-            // Double check we are still on the same turn (game didn't advance while waiting)
-            if (blokusState.serverState.currentTurnIndex !== blokusState.lastBotTurnIndex) return;
-
-            try {
-                if (typeof BlokusBot === 'undefined') {
-                    throw new Error("BlokusBot class not found");
-                }
-
-                // Instantiate Bot
-                const bot = new BlokusBot(blokusState.serverState, currentColor, activePlayer.bot_difficulty || 'medium');
-                const bestMove = bot.findBestMove();
-
-                let res;
-                if (bestMove) {
-                    // Send to Server
-                    res = await apiRequest({
-                        action: 'game_action',
-                        game_action: 'place_piece',
-                        piece_id: bestMove.pieceId,
-                        shape: JSON.stringify(bestMove.shape),
-                        x: bestMove.x,
-                        y: bestMove.y
-                    });
-                } else {
-                    res = await apiRequest({
-                        action: 'game_action',
-                        game_action: 'pass_turn'
-                    });
-                }
-
-                if (res?.status !== 'ok') {
-                    console.warn("[Bot] Move rejected:", res?.message || res);
-                    blokusState.lastBotTurnIndex = -1;
-                    return;
-                }
-
-                // We do NOT clear the lock here on success, because we want to wait for the
-                // server to process and change the currentTurnIndex, which will naturally release the lock.
-                window.audioManager.play('move'); // Bot made a move
-
-            } catch (e) {
-                console.error("[Bot] Error:", e);
-                // CRITICAL: If we failed, we might want to release the lock to try agin?
-                // Or maybe just log it. Retrying immediately might spam if it's a logic bug.
-                // Let's reset it so we retry on next poll (approx 1s later)
-                blokusState.lastBotTurnIndex = -1;
-            }
-        }, botDelayMs); // Host: 1-2s, non-host fallback: 3-5s
-    }
+    // Deprecated: Blokus bot turns are executed 100% server-side via BotRuntime.
 }
 
 function renderResults(state) {

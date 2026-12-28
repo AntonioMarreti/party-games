@@ -9,13 +9,32 @@
     const LOBBY_EMOJIS = ['🔥', '😂', '👀', '⚡', '🎉'];
 
     const GAME_BOT_LIMITS = {
-        blokus: 4,
         bunker: 12,
-        tictactoe: 2,
         partybattle: 16,
         brainbattle: 16,
+        wordclash: 8,
         wordclash_party: 8,
-        durak: 5
+        durak: 5,
+        blokus: 4,
+        minesweeper_br: 8,
+        backgammon_game: 2,
+        tictactoe: 2,
+        tictactoe_ultimate: 2
+    };
+
+    const GAME_BOT_DIFFICULTY_FALLBACK = {
+        bunker: false,
+        partybattle: false,
+        brainbattle: true,
+        wordclash: true,
+        wordclash_party: true,
+        durak: true,
+        blokus: true,
+        minesweeper_br: true,
+        backgammon_game: true,
+        tictactoe: true,
+        tictactoe_ultimate: true,
+        spyfall: false
     };
 
     const GAME_MIN_PLAYERS_FALLBACK = {
@@ -71,8 +90,21 @@
             }
         }
 
-        const botLimit = GAME_BOT_LIMITS[gameId] || 0;
-        return { minPlayers, maxPlayers, botLimit, supportsBots: botLimit > 0, game };
+        const botConfig = game?.botConfig || null;
+        const supportsBots = botConfig
+            ? Boolean(botConfig.supported)
+            : Number(GAME_BOT_LIMITS[gameId] || 0) > 0;
+        const botLimit = supportsBots
+            ? Number(botConfig?.maxTotalPlayers || GAME_BOT_LIMITS[gameId] || 0)
+            : 0;
+        const supportsDifficulty = botConfig
+            ? Boolean(botConfig.supportsDifficulty)
+            : Boolean(GAME_BOT_DIFFICULTY_FALLBACK[gameId]);
+        if (supportsBots && botLimit > maxPlayers) {
+            maxPlayers = botLimit;
+        }
+
+        return { minPlayers, maxPlayers, botLimit, supportsBots, supportsDifficulty, game };
     }
 
     function formatNeededPill(needed) {

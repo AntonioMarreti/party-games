@@ -191,9 +191,12 @@ function expectDurakActionError(callable $action, string $expectedMessage): void
 }
 
 $uiSource = file_get_contents(__DIR__ . '/../js/modules/room-manager.js');
+$gamesConfigSource = file_get_contents(__DIR__ . '/../js/config/games-config.js');
+$lobbyStageSource = file_get_contents(__DIR__ . '/../js/modules/lobby-stage.js');
 durakActionAssert(
-    preg_match("/else if \(sgId === 'durak'\) botLimit = 5;/", $uiSource) === 1,
-    'Durak should expose a five-player bot limit in the room UI'
+    preg_match("/id:\s*'durak'[\s\S]*?botConfig:\s*\{\s*supported:\s*true,\s*maxTotalPlayers:\s*5/", $gamesConfigSource) === 1
+    && preg_match('/durak:\s*5/', $lobbyStageSource) === 1,
+    'Durak should expose a five-player bot limit in games-config and lobby-stage'
 );
 durakActionAssert(
     preg_match('/players\.length < botLimit/', $uiSource) === 1,

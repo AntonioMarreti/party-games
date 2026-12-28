@@ -1007,9 +1007,34 @@ window.addEventListener('tabChanged', (e) => {
 let checkStatePromise = null;
 let checkStateAbortController = null;
 let checkStateSeq = 0;
+let botNextDueTimer = null;
+
+function clearBotNextDueTimer() {
+    if (botNextDueTimer) {
+        clearTimeout(botNextDueTimer);
+        botNextDueTimer = null;
+    }
+}
+
+function scheduleBotNextDue(nextDueMs) {
+    clearBotNextDueTimer();
+    const delay = Number(nextDueMs || 0);
+    if (!(delay > 0) || document.hidden || window.__pgSuspendPolling) return;
+    const waitMs = Math.max(120, Math.min(delay + 80, 10000));
+    botNextDueTimer = setTimeout(() => {
+        botNextDueTimer = null;
+        if (!document.hidden && !window.__pgSuspendPolling && window.currentRoomCode && typeof window.checkState === 'function') {
+            window.checkState({ force: true });
+        }
+    }, waitMs);
+}
+
+window.clearBotNextDueTimer = clearBotNextDueTimer;
+window.scheduleBotNextDue = scheduleBotNextDue;
 
 function abortActiveCheckState() {
     checkStateSeq++;
+    clearBotNextDueTimer();
     if (checkStateAbortController) {
         try {
             checkStateAbortController.abort();
@@ -1207,7 +1232,14 @@ window.checkState = async function (options = {}) {
 
             const notifsCount = res.notifications ? res.notifications.length : 0;
             if (window.updateNotificationBadge) updateNotificationBadge(notifsCount);
+
+            if (Number(res.bot_next_due_ms || 0) > 0) {
+                scheduleBotNextDue(res.bot_next_due_ms);
+            } else {
+                clearBotNextDueTimer();
+            }
         } else {
+            clearBotNextDueTimer();
             if (window.RoomManager) window.RoomManager.stopPolling();
             stopGameBackgroundWorkExcept(null, 'left_room');
             window.currentRoomCode = null;

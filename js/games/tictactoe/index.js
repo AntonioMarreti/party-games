@@ -8,12 +8,9 @@ window.render_tictactoe = function (res) {
         ? JSON.parse(res.room.game_state)
         : res.room.game_state;
 
-    // 1. Bot Check (Run outside hash to be robust, but protect with flag inside check)
-    if (window.TicTacToeBot && res.is_host) {
-        window.TicTacToeBot.check(state, res.players, true);
-    }
+    // Bots execute 100% server-side via BotRuntime (host-independent).
 
-    // 2. Prevent redundant re-renders (flickering fix)
+    // Prevent redundant re-renders (flickering fix)
     const stateHash = JSON.stringify({
         phase: state.phase,
         turn: state.current_turn,
@@ -25,6 +22,6 @@ window.render_tictactoe = function (res) {
     if (window._tttLastHash === stateHash) return;
     window._tttLastHash = stateHash;
 
-    // 3. Render UI
+    // Render UI
     window.renderTicTacToe(wrapper, state, res);
 };

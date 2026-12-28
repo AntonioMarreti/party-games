@@ -649,3 +649,43 @@
         </div>
     </div>
 </div>
+
+<!-- 14. Add Bot Difficulty Modal -->
+<div class="modal fade lobby-modal" id="addBotModal" tabindex="-1" aria-labelledby="add-bot-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered add-bot-modal-dialog">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-0">
+                <h5 class="modal-title" id="add-bot-modal-title">Добавить бота</h5>
+                <button type="button" class="btn-close add-bot-modal-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <div class="add-bot-option-list" role="group" aria-label="Сложность бота">
+                    <button type="button" class="btn-unstyled add-bot-option-btn add-bot-option-btn--easy" onclick="addBot('easy')">
+                        <span class="add-bot-option-icon" aria-hidden="true"><i class="bi bi-feather"></i></span>
+                        <span class="add-bot-option-copy">
+                            <span class="add-bot-option-title">Лёгкий</span>
+                            <span class="add-bot-option-desc">Спокойный темп, прощает ошибки</span>
+                        </span>
+                        <i class="bi bi-chevron-right add-bot-option-chevron" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn-unstyled add-bot-option-btn add-bot-option-btn--medium" onclick="addBot('medium')">
+                        <span class="add-bot-option-icon" aria-hidden="true"><i class="bi bi-robot"></i></span>
+                        <span class="add-bot-option-copy">
+                            <span class="add-bot-option-title">Средний</span>
+                            <span class="add-bot-option-desc">Сбалансированный соперник</span>
+                        </span>
+                        <i class="bi bi-chevron-right add-bot-option-chevron" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn-unstyled add-bot-option-btn add-bot-option-btn--hard" onclick="addBot('hard')">
+                        <span class="add-bot-option-icon" aria-hidden="true"><i class="bi bi-fire"></i></span>
+                        <span class="add-bot-option-copy">
+                            <span class="add-bot-option-title">Сложный</span>
+                            <span class="add-bot-option-desc">Просчитывает ходы и играет на победу</span>
+                        </span>
+                        <i class="bi bi-chevron-right add-bot-option-chevron" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -24,6 +24,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '4-16', time: '30-60 мин', difficulty: 'Средняя' },
+        botConfig: { supported: true, maxTotalPlayers: 12, supportsDifficulty: false },
         rules: [
             { icon: 'bi-radioactive', text: 'Адаптируйте стратегию под тип катастрофы' },
             { icon: 'bi-briefcase-fill', text: 'Открывайте карты и доказывайте свою пользу' },
@@ -112,7 +113,8 @@ window.AVAILABLE_GAMES = [
                 <li><strong>4. Результат:</strong> Ваша скорость напрямую влияет на количество полученных очков. Чем быстрее правильный ответ, тем выше вы в таблице лидеров турнира.</li>
             </ul>
         `,
-        stats: { players: '1-8', time: '5-15 мин', difficulty: 'Легкая' },
+        stats: { players: '1-16', time: '5-15 мин', difficulty: 'Легкая' },
+        botConfig: { supported: true, maxTotalPlayers: 16, supportsDifficulty: true },
         rules: [
             { icon: 'bi-puzzle-fill', text: 'Логика: математика и сравнения' },
             { icon: 'bi-grid-3x3-gap-fill', text: 'Внимание: поиск дубликатов и лишнего' },
@@ -192,6 +194,7 @@ window.AVAILABLE_GAMES = [
             <p>Настраивайте количество раундов, выбирайте интересующие темы и используйте AI для бесконечной генерации контента!</p>
         `,
         stats: { players: '3-16', time: '15-40 мин', difficulty: 'Легкая' },
+        botConfig: { supported: true, maxTotalPlayers: 16, supportsDifficulty: false },
         rules: [
             { icon: 'bi-shuffle', text: 'Разнообразные игровые режимы в одной сессии' },
             { icon: 'bi-stars', text: 'AI-генерация уникальных ситуаций и шуток' },
@@ -220,6 +223,7 @@ window.AVAILABLE_GAMES = [
             <p><strong>Главная фишка:</strong> Ваш ход определяет, в какой части большого поля будет ходить соперник. Мастерство заключается в том, чтобы не только выигрывать свои клетки, но и умело «загонять» оппонента в невыгодные позиции.</p>
         `,
         stats: { players: '2', time: '5-15 мин', difficulty: 'Высокая' },
+        botConfig: { supported: true, maxTotalPlayers: 2, supportsDifficulty: true },
         rules: [
             { icon: 'bi-grid-3x3', text: 'Побеждайте в мини-полях' },
             { icon: 'bi-compass', text: 'Управляйте ходами соперника' },
@@ -250,12 +254,11 @@ window.AVAILABLE_GAMES = [
                 `
             }
         ],
-        scripts: [
-            'js/games/tictactoe_ultimate/index.js',
+        files: [
+            'js/games/tictactoe_ultimate/tictactoe_ultimate.css',
             'js/games/tictactoe_ultimate/ui.js',
-            'js/games/tictactoe_ultimate/bot.js'
+            'js/games/tictactoe_ultimate/index.js'
         ],
-        css: ['js/games/tictactoe_ultimate/tictactoe_ultimate.css'],
         renderFunction: 'render_tictactoe_ultimate'
     },
     {
@@ -277,6 +280,7 @@ window.AVAILABLE_GAMES = [
             <p>Побеждает тот, кто к концу матча сможет выставить на поле больше всего квадратов. Blokus — это идеальный баланс между простотой Тетриса и стратегической глубиной Шахмат.</p>
         `,
         stats: { players: '2-4', time: '15-25 мин', difficulty: 'Высокая' },
+        botConfig: { supported: true, maxTotalPlayers: 4, supportsDifficulty: true },
         rules: [
             { icon: 'bi-bounding-box', text: 'Захват территории поля' },
             { icon: 'bi-node-plus', text: 'Правило касания только углами' },
@@ -342,6 +346,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '1-8', time: '3-10 мин', difficulty: 'Средняя' },
+        botConfig: { supported: true, maxTotalPlayers: 8, supportsDifficulty: true },
         rules: [
             { icon: 'bi-spellcheck', text: 'Словарь из тысяч русских слов' },
             { icon: 'bi-eye-fill', text: 'Следите за прогрессом врагов LIVE' },
@@ -464,6 +469,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '2-8', time: '5-15 мин', difficulty: 'Легкая' },
+        botConfig: { supported: true, maxTotalPlayers: 8, supportsDifficulty: true },
         rules: [
             { icon: 'bi-person-badge-fill', text: 'Один ведущий выбирает слово на раунд' },
             { icon: 'bi-shield-lock-fill', text: 'Секрет и варианты скрыты от отгадывающих' },
@@ -495,6 +501,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '2-5', time: '10-25 мин', difficulty: 'Средняя' },
+        botConfig: { supported: true, maxTotalPlayers: 5, supportsDifficulty: true },
         rules: [
             { icon: 'bi-shield-check', text: 'Защищайтесь старшей картой той же масти или козырем' },
             { icon: 'bi-arrow-repeat', text: 'Подкидывайте только ранги, которые уже есть на столе' },
@@ -552,6 +559,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '2', time: '1-3 мин', difficulty: 'Легкая' },
+        botConfig: { supported: true, maxTotalPlayers: 2, supportsDifficulty: true },
         rules: [
             { icon: 'bi-grid-3x3', text: 'Поле 3х3: классика жанра' },
             { icon: 'bi-robot', text: 'Три уровня сложности бота' },
@@ -605,6 +613,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '3-10', time: '8-15 мин', difficulty: 'Средняя' },
+        botConfig: { supported: false, maxTotalPlayers: 10, supportsDifficulty: false },
         rules: [
             { icon: 'bi-chat-left-dots', text: 'Задавайте обтекаемые вопросы' },
             { icon: 'bi-search', text: 'Внимательно слушайте ответы других' },
@@ -651,6 +660,7 @@ window.AVAILABLE_GAMES = [
             </ul>
         `,
         stats: { players: '1-8', time: '5-15 мин', difficulty: 'Высокая' },
+        botConfig: { supported: true, maxTotalPlayers: 8, supportsDifficulty: true },
         rules: [
             { icon: 'bi-shield-check', text: 'Поле всегда решается чистой логикой' },
             { icon: 'bi-crosshair', text: 'Каждый клик — стратегическое решение' },
@@ -697,6 +707,7 @@ window.AVAILABLE_GAMES = [
             <p><strong>Длинные нарды</strong> — классическая настольная игра для двух игроков на логику и стратегию. Управляйте фишками, выбрасывайте кубики и проведите свою партию до победного сброса с доски.</p>
         `,
         stats: { players: '2', time: '10-20 мин', difficulty: 'Средняя' },
+        botConfig: { supported: true, maxTotalPlayers: 2, supportsDifficulty: true },
         rules: [
             { icon: 'bi-dice-5', text: '15 фишек, бросок кубиков определяет ход' },
             { icon: 'bi-arrow-clockwise', text: 'Движение строго против часовой стрелки' },

@@ -42,6 +42,22 @@ function moodWatchMutation($pdo, $action, $user): void
     }
 }
 
+function moodNotifyRoom(int $roomId, int $uid = 0): void
+{
+    if ($roomId <= 0) {
+        return;
+    }
+    $key = moodRealtimeKey();
+    if ($key === '') {
+        return;
+    }
+    try {
+        moodNotifyRooms([$roomId], $uid, $key);
+    } catch (Throwable $ignored) {
+        error_log('MoodOn WS room notification failed');
+    }
+}
+
 function moodNotifyRooms(array $rooms, int $uid, string $key): void
 {
     $sockPath = getenv('MOODON_WS_SOCK') ?: '/run/moodon-dev-ws.sock';

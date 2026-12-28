@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../lib/room_invite_cards.php';
+require_once __DIR__ . '/../lib/bot_runtime.php';
 
 function failGameLifecycle($message, $data = [], $pdo = null)
 {
@@ -100,6 +101,7 @@ function action_start_game($pdo, $user, $data)
             failGameLifecycle('Game already started', ['actor_user_id' => (int) $user['id'], 'room_id' => (int) $room['id'], 'room_code' => $room['room_code'] ?? null, 'requested_action' => 'start_game', 'status' => $room['status'] ?? null, 'game_type' => $room['game_type'] ?? null], $pdo);
         }
 
+        $trimmedBots = moodonTrimBotsForGame($pdo, (int) $room['id'], $gameName);
         $counts = getRoomPlayerCounts($pdo, $room['id']);
         $minPlayers = getMinPlayersForGame($gameName);
         if ($counts['total_players'] < $minPlayers) {
@@ -150,11 +152,23 @@ function action_start_game($pdo, $user, $data)
                 } else {
                     $initialState = getInitialState();
                 }
-                if ($gameName === 'backgammon_game' && function_exists('bgAdvanceBotStep')) {
-                    $botInit = bgAdvanceBotStep($pdo, $room, $initialState);
-                    if (isset($botInit['state'])) {
-                        $initialState = $botInit['state'];
-                    }
+
+                $roomPlayers = botRuntimeSupportsGame($gameName)
+                    ? botRuntimeFetchRoomPlayers($pdo, (int) $room['id'])
+                    : [];
+
+                if (($gameName === 'tictactoe' || $gameName === 'tictactoe_ultimate')
+                    && ($initialState['phase'] ?? '') === 'lobby'
+                    && !empty($roomPlayers)
+                ) {
+                    $initialState['phase'] = 'playing';
+                    $initialState['current_turn'] = (string) ($roomPlayers[0]['user_id'] ?? $roomPlayers[0]['id'] ?? '');
+                    $initialState['started_at'] = time();
+                }
+
+                $botNextDueMs = 0;
+                if (botRuntimeSupportsGame($gameName) && is_array($initialState)) {
+                    $botNextDueMs = botRuntimeScheduleOnState($gameName, $initialState, $roomPlayers);
                 }
                 if ($gameName === 'partybattle' && function_exists('pb_extractPersistedRecentCards')) {
                     $persistedRecentCards = pb_extractPersistedRecentCards($room['game_state'] ?? null);
@@ -163,7 +177,7 @@ function action_start_game($pdo, $user, $data)
                     }
                 }
                 $pdo->prepare("UPDATE rooms SET game_type = ?, status = 'playing', game_state = ? WHERE id = ?")
-                    ->execute([$gameName, json_encode($initialState), $room['id']]);
+                    ->execute([$gameName, json_encode($initialState, JSON_UNESCAPED_UNICODE), $room['id']]);
 
                 $pdo->commit();
 
@@ -175,12 +189,17 @@ function action_start_game($pdo, $user, $data)
                     'game_type' => $gameName,
                     'players_total' => $counts['total_players'],
                     'humans_total' => $counts['human_players'],
+                    'trimmed_bots' => $trimmedBots,
                     'previous_status' => $room['status'] ?? null,
                     'new_status' => 'playing',
                 ], 'Game started');
                 syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
 
-                echo json_encode(['status' => 'ok']);
+                echo json_encode([
+                    'status' => 'ok',
+                    ...($trimmedBots > 0 ? ['trimmed_bots' => $trimmedBots] : []),
+                    ...($botNextDueMs > 0 ? ['bot_next_due_ms' => $botNextDueMs] : []),
+                ]);
             } else {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
@@ -407,24 +426,28 @@ function action_game_action($pdo, $user, $data)
             return;
         }
 
-        if ($gameName === 'durak' && isset($result['state']) && in_array(
-            $data['game_action'] ?? $data['type'] ?? '',
-            ['start_match', 'attack_card', 'defend_card', 'pass_throw_in', 'take_cards', 'transfer_card', 'start_rematch'],
-            true
-        )) {
-            $botResult = durakAdvanceBots($pdo, $room, $result['state']);
-            if (($botResult['status'] ?? 'ok') === 'error') {
-                $pdo->rollBack();
-                echo json_encode($botResult);
-                return;
-            }
-            $result['state'] = $botResult['state'];
-        }
-
-        if ($gameName === 'backgammon_game' && isset($result['state']) && function_exists('bgAdvanceBotStep')) {
-            $bgBotResult = bgAdvanceBotStep($pdo, $room, $result['state']);
-            if (isset($bgBotResult['state'])) {
-                $result['state'] = $bgBotResult['state'];
+        $botNextDueMs = 0;
+        if (botRuntimeSupportsGame($gameName)) {
+            $roomPlayers = botRuntimeFetchRoomPlayers($pdo, (int) $room['id']);
+            if (isset($result['state']) && is_array($result['state'])) {
+                $botNextDueMs = botRuntimeScheduleOnState($gameName, $result['state'], $roomPlayers);
+            } else {
+                // Handlers like tictactoe/tictactoe_ultimate/blokus write state via updateGameState() directly
+                $curStateStmt = $pdo->prepare("SELECT status, game_type, game_state FROM rooms WHERE id = ?");
+                $curStateStmt->execute([$room['id']]);
+                $curRow = $curStateStmt->fetch(PDO::FETCH_ASSOC);
+                if ($curRow && ($curRow['status'] ?? '') === 'playing' && ($curRow['game_type'] ?? '') === $gameName && !empty($curRow['game_state'])) {
+                    $decodedAfter = json_decode((string) $curRow['game_state'], true);
+                    if (is_array($decodedAfter)) {
+                        $beforeReady = botRuntimeReadReadyAtMs($gameName, $decodedAfter);
+                        $botNextDueMs = botRuntimeScheduleOnState($gameName, $decodedAfter, $roomPlayers);
+                        $afterReady = botRuntimeReadReadyAtMs($gameName, $decodedAfter);
+                        if ($beforeReady !== $afterReady) {
+                            $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")
+                                ->execute([json_encode($decodedAfter, JSON_UNESCAPED_UNICODE), $room['id']]);
+                        }
+                    }
+                }
             }
         }
 
@@ -440,11 +463,14 @@ function action_game_action($pdo, $user, $data)
             }
 
             $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")
-                ->execute([json_encode($result['state']), $room['id']]);
+                ->execute([json_encode($result['state'], JSON_UNESCAPED_UNICODE), $room['id']]);
         }
 
         $pdo->commit();
         $response = $result ?? ['status' => 'ok'];
+        if ($botNextDueMs > 0) {
+            $response['bot_next_due_ms'] = $botNextDueMs;
+        }
         if ($gameName === 'durak' && isset($response['state']) && function_exists('durakBuildPlayerProjection')) {
             $response['state'] = durakBuildPlayerProjection($response['state'], $user['id']);
         }

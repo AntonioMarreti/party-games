@@ -10,12 +10,9 @@ window.render_tictactoe_ultimate = function (res) {
 
     if (!state || !state.boards) return;
 
-    // 1. Bot Check
-    if (window.TicTacToeUltimateBot && res.is_host) {
-        window.TicTacToeUltimateBot.check(state, res.players, true);
-    }
+    // Bots execute 100% server-side via BotRuntime (host-independent).
 
-    // 2. Prevent redundant re-renders (state is large, hash is better)
+    // Prevent redundant re-renders (state is large, hash is better)
     const stateHash = JSON.stringify({
         phase: state.phase,
         turn: state.current_turn,
@@ -28,7 +25,7 @@ window.render_tictactoe_ultimate = function (res) {
     if (window._tttUltimateLastHash === stateHash) return;
     window._tttUltimateLastHash = stateHash;
 
-    // 3. Render UI (Defined in ui.js)
+    // Render UI (Defined in ui.js)
     if (window.renderTicTacToeUltimateUI) {
         window.renderTicTacToeUltimateUI(wrapper, state, res);
     }

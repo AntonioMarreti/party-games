@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../lib/gamification.php';
 require_once __DIR__ . '/../lib/room_invite_cards.php';
 require_once __DIR__ . '/../lib/schema_ensure.php';
+require_once __DIR__ . '/../lib/bot_runtime.php';
 
 // TODO(scheduled-games): keep this file focused on live rooms only.
 // Scheduled open games live in actions/scheduled_games.php and must not affect
@@ -357,6 +358,7 @@ function action_kick_player($pdo, $user, $data)
 
 function action_add_bot($pdo, $user, $data)
 {
+    ensureBotUsersPool($pdo);
     $room = null;
     try {
         $pdo->beginTransaction();
@@ -375,28 +377,34 @@ function action_add_bot($pdo, $user, $data)
             sendError('Нельзя менять состав комнаты во время активной игры');
         }
 
-        // Check limit
+        $roomGameType = (string) ($room['game_type'] ?? 'lobby');
+        $botConfig = moodonGetBotGameConfig($roomGameType);
+        if (!$botConfig['supported']) {
+            $pdo->rollBack();
+            if (strtolower(trim($roomGameType)) === 'spyfall') {
+                sendError('В «Шпионе» участвуют только живые игроки');
+            }
+            sendError('Эта игра не поддерживает ботов');
+        }
+
+        // Check game-specific maxTotalPlayers limit
+        $maxTotalPlayers = (int) ($botConfig['maxTotalPlayers'] ?? 12);
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM room_players WHERE room_id = ?");
         $stmt->execute([$room['id']]);
-        if ($stmt->fetchColumn() >= 12) {
+        if ((int) $stmt->fetchColumn() >= $maxTotalPlayers) {
             $pdo->rollBack();
-            sendError('Room is full (Max 12)');
+            sendError("Комната заполнена (максимум {$maxTotalPlayers})");
         }
 
         $difficulty = $data['difficulty'] ?? 'medium';
-        if (!in_array($difficulty, ['easy', 'medium', 'hard']))
+        if (!in_array($difficulty, ['easy', 'medium', 'hard'], true)) {
             $difficulty = 'medium';
+        }
+        if (!$botConfig['supportsDifficulty'] && !isset($data['difficulty'])) {
+            $difficulty = 'medium';
+        }
 
-        // Bot Pool Ranges
-        $ranges = [
-            'easy' => [-100, -109],
-            'medium' => [-200, -209],
-            'hard' => [-300, -309]
-        ];
-
-        $range = $ranges[$difficulty];
-        $start = $range[0];
-        $end = $range[1];
+        [$min, $max] = moodonGetBotDifficultyRange($difficulty);
 
         // Get the bot users already in the room.
         $stmt = $pdo->prepare("SELECT user_id FROM room_players WHERE room_id = ? AND is_bot = 1");
@@ -404,12 +412,23 @@ function action_add_bot($pdo, $user, $data)
         $existingBotUserIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
         // Find an unused bot from the selected difficulty pool.
-        $min = min($start, $end);
-        $max = max($start, $end);
         $stmt = $pdo->prepare("SELECT id FROM users WHERE telegram_id BETWEEN ? AND ? AND is_bot = 1");
         $stmt->execute([$min, $max]);
         $allPoolIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
         $candidates = array_diff($allPoolIds, $existingBotUserIds);
+
+        // Self-healing fallback: seed missing pool bots if candidates unexpectedly empty
+        if (empty($candidates)) {
+            try {
+                applyBotUsersPoolSeed($pdo);
+                $stmt = $pdo->prepare("SELECT id FROM users WHERE telegram_id BETWEEN ? AND ? AND is_bot = 1");
+                $stmt->execute([$min, $max]);
+                $allPoolIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
+                $candidates = array_diff($allPoolIds, $existingBotUserIds);
+            } catch (Throwable $seedErr) {
+                // Keep empty candidates and fall through to clean error
+            }
+        }
 
         if (empty($candidates)) {
             $pdo->rollBack();
@@ -426,6 +445,7 @@ function action_add_bot($pdo, $user, $data)
             'actor_user_id' => (int) $user['id'],
             'target_user_id' => (int) $botUserId,
             'difficulty' => $difficulty,
+            'game_type' => $roomGameType,
         ], 'Bot added to room');
 
         $pdo->commit();
@@ -733,6 +753,16 @@ function action_get_state($pdo, $user, $data)
     unset($room['password'], $room['ip_hash']);
 
     $gameType = strtolower($room['game_type'] ?? '');
+    $botNextDueMs = 0;
+    $botActed = false;
+    if (isRoomPlayingState($room) && !empty($room['game_state']) && botRuntimeSupportsGame($gameType)) {
+        $botAdvance = botRuntimeAdvanceRoom($pdo, $room, $players, [
+            'actor_user_id' => (int) ($user['id'] ?? 0),
+        ]);
+        $botNextDueMs = (int) ($botAdvance['next_due_ms'] ?? 0);
+        $botActed = !empty($botAdvance['acted']);
+    }
+
     if (($gameType === 'spyfall' || $gameType === 'spy') && !empty($room['game_state'])) {
         $state = json_decode($room['game_state'], true);
         if ($state && $state['phase'] === 'playing') {
@@ -832,41 +862,14 @@ function action_get_state($pdo, $user, $data)
                 $room['game_state'] = json_encode(minesweeperBuildPlayerProjection($state, $user['id']), JSON_UNESCAPED_UNICODE);
             }
         }
-    } elseif ($gameType === 'backgammon_game' && isRoomPlayingState($room) && !empty($room['game_state'])) {
-        $state = json_decode($room['game_state'], true);
-        if (is_array($state)) {
-            require_once __DIR__ . '/../games/backgammon_game.php';
-            if (function_exists('bgNeedBotTick') && bgNeedBotTick($state, $players)) {
-                try {
-                    $pdo->beginTransaction();
-                    $lockStmt = $pdo->prepare("SELECT game_state, status, game_type FROM rooms WHERE id = ? FOR UPDATE");
-                    $lockStmt->execute([$room['id']]);
-                    $lockedRow = $lockStmt->fetch();
-                    if ($lockedRow && ($lockedRow['game_type'] ?? '') === 'backgammon_game' && ($lockedRow['status'] ?? '') === 'playing' && !empty($lockedRow['game_state'])) {
-                        $lockedState = json_decode($lockedRow['game_state'], true);
-                        if (is_array($lockedState)) {
-                            $botStep = bgAdvanceBotStep($pdo, $room, $lockedState, ['players' => $players]);
-                            if (!empty($botStep['changed']) && isset($botStep['state'])) {
-                                $encoded = json_encode($botStep['state'], JSON_UNESCAPED_UNICODE);
-                                $pdo->prepare("UPDATE rooms SET game_state = ? WHERE id = ?")->execute([$encoded, $room['id']]);
-                                $room['game_state'] = $encoded;
-                            }
-                        }
-                    }
-                    $pdo->commit();
-                } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                }
-            }
-        }
     }
 
     echo json_encode([
         'status' => 'in_room',
         ...(function_exists('moodRealtimeKey') && ($wsKey = moodRealtimeKey())
             ? ['ws_ticket' => moodSign('sub', (int)$room['id'], (int)$user['id'], $wsKey)] : []),
+        ...($botNextDueMs > 0 ? ['bot_next_due_ms' => $botNextDueMs] : []),
+        ...($botActed ? ['bot_acted' => true] : []),
         'user' => normalize_current_user_fields($user),
         'room' => $room,
         'players' => $players,
@@ -960,9 +963,13 @@ function action_update_room_settings($pdo, $user, $data)
                 ->execute([$updatedGameType, $roomId]);
         }
 
-        if ($gameTypeChanged && roomPlayersHasIsReadyColumn($pdo)) {
-            $pdo->prepare("UPDATE room_players SET is_ready = 0 WHERE room_id = ? AND is_host = 0 AND is_bot = 0")
-                ->execute([$roomId]);
+        $trimmedBots = 0;
+        if ($gameTypeChanged) {
+            if (roomPlayersHasIsReadyColumn($pdo)) {
+                $pdo->prepare("UPDATE room_players SET is_ready = 0 WHERE room_id = ? AND is_host = 0 AND is_bot = 0")
+                    ->execute([$roomId]);
+            }
+            $trimmedBots = moodonTrimBotsForGame($pdo, $roomId, $updatedGameType);
         }
 
         // Load existing public_rooms metadata if present
@@ -1051,6 +1058,7 @@ function action_update_room_settings($pdo, $user, $data)
             'is_public' => $isPublic,
             'custom_title' => $customTitle,
             'game_type' => $updatedGameType,
+            'trimmed_bots' => $trimmedBots,
             'invite_token' => $inviteToken,
         ]);
     } catch (Exception $e) {
@@ -1101,7 +1109,7 @@ function getRoomGameMetaServer(string $gameType): array
 {
     static $map = [
         'bunker' => ['name' => 'Бункер', 'min' => 4, 'max' => 16],
-        'brainbattle' => ['name' => 'Мозговая Битва', 'min' => 1, 'max' => 8],
+        'brainbattle' => ['name' => 'Мозговая Битва', 'min' => 1, 'max' => 16],
         'partybattle' => ['name' => 'Party Battle', 'min' => 3, 'max' => 16],
         'tictactoe_ultimate' => ['name' => 'Крестики-нолики Ultimate', 'min' => 2, 'max' => 2],
         'blokus' => ['name' => 'Blokus', 'min' => 2, 'max' => 4],

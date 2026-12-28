@@ -354,6 +354,14 @@ function betaForward(?array $session, string $key): never
         $room = 1000000000000 + (int)$result['room']['id'];
         $result['ws_ticket'] = moodSign('sub', $room, $user, $ws);
         $result['mixed_clients'] = true;
+        if (!empty($result['bot_acted'])) {
+            try {
+                moodNotifyRooms([$room], $user, $ws);
+            } catch (Throwable $ignored) {
+                error_log('Beta bot notification unavailable');
+            }
+            unset($result['bot_acted']);
+        }
         $seen = betaOpen($_COOKIE['__Host-moodon_room'] ?? '', $key);
         if (($seen['room'] ?? 0) !== $room || ($seen['uid'] ?? 0) !== $user) {
             betaCookie('room', betaSeal(['room'=>$room,'uid'=>$user,'expires'=>$session['expires']], $key), $session['expires']);

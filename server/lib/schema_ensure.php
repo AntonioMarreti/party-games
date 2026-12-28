@@ -183,3 +183,145 @@ function touchUserLastSeen($pdo, int $userId): void
         // Best-effort presence touch; never interrupt request flow
     }
 }
+
+/**
+ * Stamp-guarded self-healing 48-bot users pool (16 easy, 16 medium, 16 hard).
+ * Safe to run on first request and as a fallback inside action_add_bot.
+ */
+function getBotPoolStampPath(?string $stampDir = null, ?string $dbKey = null): string
+{
+    $dir = $stampDir !== null && $stampDir !== ''
+        ? rtrim($stampDir, '/\\')
+        : rtrim(sys_get_temp_dir(), '/\\');
+
+    if ($dbKey === null || $dbKey === '') {
+        $parts = [
+            defined('DB_HOST') ? (string) DB_HOST : '',
+            defined('DB_NAME') ? (string) DB_NAME : '',
+            realpath(__DIR__ . '/..') ?: __DIR__,
+        ];
+        $dbKey = implode('|', $parts);
+    }
+
+    $hash = substr(hash('sha256', 'bot_pool_48_v1|' . $dbKey), 0, 16);
+    return $dir . DIRECTORY_SEPARATOR . 'moodon_bot_pool_48_v1_' . $hash . '.stamp';
+}
+
+function applyBotUsersPoolSeed($pdo): int
+{
+    if (!is_object($pdo)) {
+        return 0;
+    }
+
+    require_once __DIR__ . '/bot_runtime.php';
+    $defs = moodonGetBotPoolDefinitions();
+    if (empty($defs)) {
+        return 0;
+    }
+
+    $driver = '';
+    if (method_exists($pdo, 'getAttribute')) {
+        try {
+            $driver = strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+        } catch (Throwable $e) {
+            $driver = '';
+        }
+    }
+
+    // Detect optional columns on users table safely (outside DDL changes)
+    $columns = [];
+    if ($driver === 'sqlite') {
+        try {
+            $colStmt = $pdo->query("PRAGMA table_info(users)");
+            foreach (($colStmt ? $colStmt->fetchAll(PDO::FETCH_ASSOC) : []) as $row) {
+                if (!empty($row['name'])) {
+                    $columns[(string) $row['name']] = true;
+                }
+            }
+        } catch (Throwable $e) {
+            $columns = [];
+        }
+    } else {
+        try {
+            $colStmt = $pdo->query("SHOW COLUMNS FROM users");
+            foreach (($colStmt ? $colStmt->fetchAll(PDO::FETCH_ASSOC) : []) as $row) {
+                if (!empty($row['Field'])) {
+                    $columns[(string) $row['Field']] = true;
+                }
+            }
+        } catch (Throwable $e) {
+            $columns = [];
+        }
+    }
+
+    $hasCustomName = empty($columns) || isset($columns['custom_name']);
+    $hasCustomAvatar = empty($columns) || isset($columns['custom_avatar']);
+    $hasHiddenLb = empty($columns) || isset($columns['is_hidden_in_leaderboard']);
+
+    $insertCols = ['telegram_id', 'first_name', 'is_bot'];
+    if ($hasCustomName) {
+        $insertCols[] = 'custom_name';
+    }
+    if ($hasCustomAvatar) {
+        $insertCols[] = 'custom_avatar';
+    }
+    if ($hasHiddenLb) {
+        $insertCols[] = 'is_hidden_in_leaderboard';
+    }
+
+    $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+    $colSql = implode(', ', $insertCols);
+    $insertPrefix = $driver === 'sqlite' ? 'INSERT OR IGNORE INTO users' : 'INSERT IGNORE INTO users';
+    $sql = "{$insertPrefix} ({$colSql}) VALUES ({$placeholders})";
+    $stmt = $pdo->prepare($sql);
+
+    $seeded = 0;
+    foreach ($defs as $bot) {
+        $params = [
+            (int) $bot['telegram_id'],
+            (string) $bot['first_name'],
+            1,
+        ];
+        if ($hasCustomName) {
+            $params[] = (string) $bot['custom_name'];
+        }
+        if ($hasCustomAvatar) {
+            $params[] = (string) $bot['custom_avatar'];
+        }
+        if ($hasHiddenLb) {
+            $params[] = 1;
+        }
+        $stmt->execute($params);
+        $seeded++;
+    }
+
+    return $seeded;
+}
+
+function ensureBotUsersPool($pdo, ?string $stampDir = null, ?string $dbKey = null, bool $force = false): bool
+{
+    static $checkedKeys = [];
+
+    if (!is_object($pdo)) {
+        return false;
+    }
+
+    try {
+        $stampPath = getBotPoolStampPath($stampDir, $dbKey);
+        if (!$force && isset($checkedKeys[$stampPath]) && is_file($stampPath)) {
+            return true;
+        }
+        if (!$force && is_file($stampPath)) {
+            $checkedKeys[$stampPath] = true;
+            return true;
+        }
+
+        applyBotUsersPoolSeed($pdo);
+
+        @file_put_contents($stampPath, 'bot_pool_48_v1|' . gmdate('c') . "\n", LOCK_EX);
+        $checkedKeys[$stampPath] = true;
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}

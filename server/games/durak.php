@@ -638,6 +638,146 @@ function durakBotStateSignature(array $state): string
     ]);
 }
 
+function durakFindPendingBotAction(array $state, array $players): ?array
+{
+    $phase = (string) ($state['phase'] ?? '');
+    if ($phase === '' || $phase === 'setup' || $phase === 'finished') {
+        return null;
+    }
+
+    $actorId = (string) ($state['actor_id'] ?? '');
+    if ($actorId === '') {
+        return null;
+    }
+
+    $botDiff = null;
+    foreach ($players as $p) {
+        $pid = (string) ($p['id'] ?? $p['user_id'] ?? '');
+        if ($pid === $actorId && !empty($p['is_bot'])) {
+            $rawDiff = strtolower(trim((string) ($p['bot_difficulty'] ?? 'medium')));
+            $botDiff = in_array($rawDiff, ['easy', 'medium', 'hard'], true) ? $rawDiff : 'medium';
+            break;
+        }
+    }
+
+    if ($botDiff === null) {
+        $stateBotDiffs = is_array($state['bot_difficulties'] ?? null) ? $state['bot_difficulties'] : [];
+        if (array_key_exists($actorId, $stateBotDiffs)) {
+            $rawDiff = strtolower(trim((string) $stateBotDiffs[$actorId]));
+            $botDiff = in_array($rawDiff, ['easy', 'medium', 'hard'], true) ? $rawDiff : 'medium';
+        }
+    }
+
+    if ($botDiff === null) {
+        return null;
+    }
+
+    return [
+        'bot_user_id' => $actorId,
+        'difficulty' => $botDiff,
+        'delay_ms' => 1100,
+    ];
+}
+
+function durakAdvanceSingleBotStep($pdo, array $room, array $state, array $options = []): array
+{
+    durakNormalizeState($state);
+    $phase = (string) ($state['phase'] ?? '');
+    if ($phase === '' || $phase === 'setup' || $phase === 'finished') {
+        return ['status' => 'ok', 'changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $players = is_array($options['players'] ?? null) ? $options['players'] : [];
+    $pending = durakFindPendingBotAction($state, $players);
+    if ($pending === null) {
+        $roomId = (int) ($room['id'] ?? 0);
+        if ($pdo instanceof PDO && $roomId > 0) {
+            $dbDiffs = durakGetBotDifficulties($pdo, $roomId);
+            $actorId = (string) ($state['actor_id'] ?? '');
+            if ($actorId !== '' && array_key_exists($actorId, $dbDiffs)) {
+                $pending = [
+                    'bot_user_id' => $actorId,
+                    'difficulty' => $dbDiffs[$actorId],
+                    'delay_ms' => 1100,
+                ];
+            }
+        }
+    }
+
+    if ($pending === null) {
+        return ['status' => 'ok', 'changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $actorId = (string) $pending['bot_user_id'];
+    $difficulty = (string) $pending['difficulty'];
+    $beforeSig = durakBotStateSignature($state);
+    $beforeDrawCount = count($state['draw_pile'] ?? []);
+    $beforeDiscardCount = count($state['discard'] ?? []);
+    $beforeActiveCount = count($state['in_game_players'] ?? []);
+    $wasOpeningAttack = empty($state['table']);
+    $stepsWithoutProgress = (int) ($state['bot_no_progress_steps'] ?? 0);
+
+    $action = durakChooseBotAction($state, $actorId, $difficulty);
+    if ($action === null) {
+        return ['status' => 'error', 'changed' => false, 'acted' => false, 'state' => $state, 'message' => 'У бота нет допустимого хода'];
+    }
+
+    if ($stepsWithoutProgress >= 48 && ($action['type'] ?? '') === 'take_cards') {
+        $defendCandidates = array_values(array_filter(
+            durakListLegalBotActions($state, $actorId),
+            static fn(array $candidate): bool => ($candidate['type'] ?? '') === 'defend_card'
+        ));
+        if (!empty($defendCandidates)) {
+            $action = $defendCandidates[0];
+        }
+    }
+
+    $result = durakApplyBotAction($state, $actorId, $action);
+    if (($result['status'] ?? '') !== 'ok' || !isset($result['state'])) {
+        return ['status' => 'error', 'changed' => false, 'acted' => false, 'state' => $state, 'message' => 'Ход бота отклонён правилами игры'];
+    }
+
+    $state = $result['state'];
+    durakNormalizeState($state);
+    if (durakBotStateSignature($state) === $beforeSig) {
+        return ['status' => 'error', 'changed' => false, 'acted' => false, 'state' => $state, 'message' => 'Ход бота не изменил состояние партии'];
+    }
+
+    $executedType = (string) ($action['type'] ?? '');
+    $event = [
+        'player_id' => $actorId,
+        'type' => ($executedType === 'attack_card' && $wasOpeningAttack) ? 'open_attack' : $executedType,
+        'card_id' => isset($action['card_id']) ? (string) $action['card_id'] : null,
+        'attack_card_id' => isset($action['attack_card_id']) ? (string) $action['attack_card_id'] : null,
+    ];
+    $recentEvents = is_array($state['last_bot_actions'] ?? null) ? $state['last_bot_actions'] : [];
+    $recentEvents[] = $event;
+    $state['last_bot_actions'] = array_slice($recentEvents, -4);
+
+    if (
+        count($state['draw_pile'] ?? []) < $beforeDrawCount
+        || count($state['discard'] ?? []) > $beforeDiscardCount
+        || count($state['in_game_players'] ?? []) < $beforeActiveCount
+    ) {
+        $state['bot_no_progress_steps'] = 0;
+    } else {
+        $state['bot_no_progress_steps'] = $stepsWithoutProgress + 1;
+    }
+
+    if (($state['phase'] ?? '') === 'finished' && empty($state['stats_recorded']) && is_object($pdo) && !empty($room['id'])) {
+        require_once __DIR__ . '/../actions/stats.php';
+        if (function_exists('recordGameStats')) {
+            $playersData = durakBuildResultPlayersData($state);
+            $startedAt = (int) ($state['started_at'] ?? 0);
+            $duration = $startedAt > 0 ? max(0, time() - $startedAt) : 0;
+            recordGameStats($pdo, $room, $playersData, $duration);
+            $state['stats_recorded'] = true;
+        }
+    }
+
+    return ['status' => 'ok', 'changed' => true, 'acted' => true, 'state' => $state];
+}
+
 function durakAdvanceBots(?PDO $pdo, array $room, array $state): array
 {
     durakNormalizeState($state);
