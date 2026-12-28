@@ -265,25 +265,13 @@ async function runBunkerTick() {
 }
 
 function startBunkerTick() {
-    if (!canRunBunkerTick()) {
-        stopBunkerTick('not_required');
-        return;
-    }
-    var isHostNow = Number(bunkerTickSnapshot?.res?.is_host || 0) === 1;
-    if (window.bunkerTickInterval) {
-        if (bunkerTickIntervalIsHost === isHostNow) return;
-        clearInterval(window.bunkerTickInterval);
-        window.bunkerTickInterval = null;
-    }
-    bunkerTickIntervalIsHost = isHostNow;
-    var intervalMs = isHostNow ? 2000 : (3500 + Math.floor(Math.random() * 1500));
-    window.bunkerTickInterval = setInterval(runBunkerTick, intervalMs);
+    // Wave B2: Bunker bots are driven 100% by server BotRuntime (bot_next_due_ms + WS).
+    stopBunkerTick('server_bot_runtime');
 }
 
 function syncBunkerTickLifecycle(state, res) {
     bunkerTickSnapshot = { state: state, res: res };
-    if (canRunBunkerTick()) startBunkerTick();
-    else stopBunkerTick('state_not_eligible');
+    stopBunkerTick('server_bot_runtime');
 }
 
 if (window.bunkerTickInterval) {

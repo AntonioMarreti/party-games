@@ -406,79 +406,15 @@
     };
 
     function syncBrainBattleAutoTick(state, res = {}) {
-        const roomKey = getBrainBattleAutoTickRoomKey(res);
-        const gameScreen = document.getElementById('screen-game');
-        const isGameScreenActive = !!gameScreen?.classList.contains('active-screen');
-        if (
-            document.hidden
-            || !state
-            || state.phase !== 'playing'
-            || res?.room?.status !== 'playing'
-            || res?.room?.game_type !== 'brainbattle'
-            || Number(res?.is_host || 0) !== 1
-            || !isGameScreenActive
-            || !roomKey
-        ) {
-            stopBrainBattleAutoTick('not_playing_or_room_inactive', {
-                phase: state?.phase || null,
-                room_status: res?.room?.status || null,
-                room_key: roomKey || null
-            });
-            return;
-        }
-
-        startBrainBattleAutoTick({
-            roomKey,
-            roomId: res?.room?.id || null,
-            roomCode: res?.room?.room_code || null,
-            phase: state.phase,
-            roundId: state.round_id || null,
-            currentRound: state.current_round || null,
-            gameType: res?.room?.game_type || null,
-            isHost: Number(res?.is_host || 0) === 1
+        // Wave B2: BrainBattle bots & round timeouts are driven by server BotRuntime (bot_next_due_ms + WS).
+        stopBrainBattleAutoTick('server_bot_runtime', {
+            phase: state?.phase || null,
+            room_status: res?.room?.status || null
         });
     }
 
-    function startBrainBattleAutoTick(snapshot) {
-        if (document.hidden || snapshot?.gameType !== 'brainbattle') {
-            stopBrainBattleAutoTick('start_guard');
-            return;
-        }
-        if (
-            brainBattleAutoTickInterval
-            && brainBattleAutoTickRoomKey === snapshot.roomKey
-            && Boolean(brainBattleAutoTickSnapshot?.isHost) === Boolean(snapshot.isHost)
-        ) {
-            brainBattleAutoTickSnapshot = snapshot;
-            debugBrainBattleAutoTick('already_running', {
-                phase: snapshot.phase,
-                room_key: snapshot.roomKey,
-                round_id: snapshot.roundId
-            });
-            return;
-        }
-
-        if (brainBattleAutoTickInterval) {
-            stopBrainBattleAutoTick('room_changed', {
-                previous_room_key: brainBattleAutoTickRoomKey,
-                next_room_key: snapshot.roomKey
-            });
-        }
-
-        const intervalMs = snapshot.isHost
-            ? BRAINBATTLE_AUTO_TICK_MS
-            : (BRAINBATTLE_AUTO_TICK_MS + 1500 + Math.floor(Math.random() * 1500));
-        brainBattleAutoTickRoomKey = snapshot.roomKey;
-        brainBattleAutoTickSnapshot = snapshot;
-        brainBattleAutoTickInterval = window.setInterval(runBrainBattleAutoTick, intervalMs);
-        debugBrainBattleAutoTick('start', {
-            interval_ms: intervalMs,
-            phase: snapshot.phase,
-            room_key: snapshot.roomKey,
-            room_id: snapshot.roomId,
-            room_code: snapshot.roomCode,
-            round_id: snapshot.roundId
-        });
+    function startBrainBattleAutoTick() {
+        stopBrainBattleAutoTick('server_bot_runtime');
     }
 
     function stopBrainBattleAutoTick(reason = 'stop', details = {}) {

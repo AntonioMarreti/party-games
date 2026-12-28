@@ -221,7 +221,7 @@ function moodonTrimBotsForGame($pdo, int $roomId, string $gameType): int
 }
 
 /**
- * Games handled by server-side BotRuntime in Wave B1.
+ * Games handled by server-side BotRuntime (Wave B1 + Wave B2: all 11 bot-enabled games).
  */
 function botRuntimeSupportsGame(string $gameType): bool
 {
@@ -232,6 +232,11 @@ function botRuntimeSupportsGame(string $gameType): bool
         'minesweeper_br' => true,
         'durak' => true,
         'backgammon_game' => true,
+        'bunker' => true,
+        'partybattle' => true,
+        'brainbattle' => true,
+        'wordclash' => true,
+        'wordclash_party' => true,
     ];
     return isset($supported[strtolower(trim($gameType))]);
 }
@@ -286,6 +291,16 @@ function botRuntimeDefaultDelayMs(string $gameType, ?int $overrideMs = null): in
                 return random_int(950, 1450);
             case 'minesweeper_br':
                 return random_int(900, 1400);
+            case 'bunker':
+                return random_int(1400, 2100);
+            case 'partybattle':
+                return random_int(1000, 1500);
+            case 'brainbattle':
+                return random_int(1200, 2400);
+            case 'wordclash':
+                return random_int(2500, 4000);
+            case 'wordclash_party':
+                return random_int(1400, 2600);
             case 'tictactoe':
             case 'tictactoe_ultimate':
             default:
@@ -302,7 +317,7 @@ function botRuntimeDefaultDelayMs(string $gameType, ?int $overrideMs = null): in
  *
  * @return array{bot_user_id: string, difficulty: string, delay_ms: int}|null
  */
-function botRuntimeFindPendingAction(string $gameType, array $state, array $players): ?array
+function botRuntimeFindPendingAction(string $gameType, array $state, array $players, ?int $nowMs = null): ?array
 {
     $clean = strtolower(trim($gameType));
     if (!botRuntimeRequireGameModule($clean)) {
@@ -343,6 +358,26 @@ function botRuntimeFindPendingAction(string $gameType, array $state, array $play
                 'difficulty' => (string) ($pending['difficulty'] ?? 'medium'),
                 'delay_ms' => (int) ($pending['delayMs'] ?? 800),
             ];
+        case 'bunker':
+            return function_exists('bunkerFindPendingBotAction')
+                ? bunkerFindPendingBotAction($state, $players)
+                : null;
+        case 'partybattle':
+            return function_exists('pbFindPendingBotAction')
+                ? pbFindPendingBotAction($state, $players)
+                : null;
+        case 'brainbattle':
+            return function_exists('bbFindPendingBotAction')
+                ? bbFindPendingBotAction($state, $players, $nowMs)
+                : null;
+        case 'wordclash':
+            return function_exists('wcFindPendingBotAction')
+                ? wcFindPendingBotAction($state, $players)
+                : null;
+        case 'wordclash_party':
+            return function_exists('wcpFindPendingBotAction')
+                ? wcpFindPendingBotAction($state, $players)
+                : null;
         default:
             return null;
     }
@@ -403,7 +438,7 @@ function botRuntimeWriteReadyAtMs(string $gameType, array &$state, ?int $readyAt
 function botRuntimeCheckDue(string $gameType, array $state, array $players, ?int $nowMs = null, bool $immediate = false): array
 {
     $now = $nowMs ?? (int) round(microtime(true) * 1000);
-    $pending = botRuntimeFindPendingAction($gameType, $state, $players);
+    $pending = botRuntimeFindPendingAction($gameType, $state, $players, $now);
     $readyAtMs = botRuntimeReadReadyAtMs($gameType, $state);
 
     if ($pending === null) {
@@ -420,7 +455,7 @@ function botRuntimeCheckDue(string $gameType, array $state, array $players, ?int
 
     $delayMs = botRuntimeDefaultDelayMs($gameType, isset($pending['delay_ms']) ? (int) $pending['delay_ms'] : null);
 
-    if ($immediate) {
+    if ($immediate || !empty($pending['due_now'])) {
         return [
             'has_pending' => true,
             'due_now' => true,
@@ -479,7 +514,7 @@ function botRuntimeScheduleOnState(string $gameType, array &$state, array $playe
     }
 
     $now = $nowMs ?? (int) round(microtime(true) * 1000);
-    $pending = botRuntimeFindPendingAction($clean, $state, $players);
+    $pending = botRuntimeFindPendingAction($clean, $state, $players, $now);
     if ($pending === null) {
         botRuntimeWriteReadyAtMs($clean, $state, null);
         return 0;
@@ -531,6 +566,31 @@ function botRuntimeExecuteSingleStep($pdo, string $gameType, array $room, array 
         case 'backgammon_game':
             return function_exists('bgAdvanceBotStep')
                 ? bgAdvanceBotStep($pdo, $room, $state, ['players' => $players, 'nowMs' => $nowMs, 'immediate' => true])
+                : ['changed' => false, 'acted' => false, 'state' => $state];
+
+        case 'bunker':
+            return function_exists('bunkerAdvanceBotStep')
+                ? bunkerAdvanceBotStep($pdo, $room, $state, $players)
+                : ['changed' => false, 'acted' => false, 'state' => $state];
+
+        case 'partybattle':
+            return function_exists('pbAdvanceBotStep')
+                ? pbAdvanceBotStep($pdo, $room, $state, $players)
+                : ['changed' => false, 'acted' => false, 'state' => $state];
+
+        case 'brainbattle':
+            return function_exists('bbAdvanceBotStep')
+                ? bbAdvanceBotStep($pdo, $room, $state, $players, $nowMs)
+                : ['changed' => false, 'acted' => false, 'state' => $state];
+
+        case 'wordclash':
+            return function_exists('wcAdvanceBotStep')
+                ? wcAdvanceBotStep($pdo, $room, $state, $players)
+                : ['changed' => false, 'acted' => false, 'state' => $state];
+
+        case 'wordclash_party':
+            return function_exists('wcpAdvanceBotStep')
+                ? wcpAdvanceBotStep($pdo, $room, $state, $players)
                 : ['changed' => false, 'acted' => false, 'state' => $state];
 
         default:
@@ -668,7 +728,7 @@ function botRuntimeAdvanceRoom($pdo, array &$room, array $players, array $option
 
         $nextDueMs = 0;
         if ($changed) {
-            $afterPending = botRuntimeFindPendingAction($gameType, $nextState, $players);
+            $afterPending = botRuntimeFindPendingAction($gameType, $nextState, $players, $nowMs);
             if ($afterPending !== null) {
                 $nextDelay = botRuntimeDefaultDelayMs($gameType, isset($afterPending['delay_ms']) ? (int) $afterPending['delay_ms'] : null);
                 // Preserve backgammon's explicit roll->move delay if bgAdvanceBotStep set a longer one

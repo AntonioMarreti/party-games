@@ -66,25 +66,13 @@
     }
 
     function startWordClashPartyTick() {
-        if (!canRunWordClashPartyTick()) {
-            stopWordClashPartyTick('not_required');
-            return;
-        }
-        const isHostNow = isHost(wcpTickSnapshot?.res);
-        if (window.wcpTickInterval) {
-            if (wcpTickIntervalIsHost === isHostNow) return;
-            clearInterval(window.wcpTickInterval);
-            window.wcpTickInterval = null;
-        }
-        wcpTickIntervalIsHost = isHostNow;
-        const intervalMs = isHostNow ? 3000 : (4500 + Math.floor(Math.random() * 1500));
-        window.wcpTickInterval = setInterval(runWordClashPartyTick, intervalMs);
+        // Wave B2: WordClash Party bots are driven 100% by server BotRuntime (bot_next_due_ms + WS).
+        stopWordClashPartyTick('server_bot_runtime');
     }
 
     function syncWordClashPartyTickLifecycle(state, res) {
         wcpTickSnapshot = { state, res };
-        if (canRunWordClashPartyTick()) startWordClashPartyTick();
-        else stopWordClashPartyTick('state_not_eligible');
+        stopWordClashPartyTick('server_bot_runtime');
     }
 
     if (window.wcpTickInterval) {

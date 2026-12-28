@@ -450,8 +450,6 @@ function handleGameAction($pdo, $room, $user, $postData)
         ];
         $state['round'] = $round;
 
-        processGameBots($pdo, $room, $state);
-
         $round = $state['round'] ?? $round;
         if (is_array($round) && ($round['step'] ?? null) === 'submit') {
             $allIds = pb_getRoomPlayerIds($pdo, $room['id']);
@@ -492,8 +490,6 @@ function handleGameAction($pdo, $room, $user, $postData)
         $round['voting']['votes'][$userId] = $targetId;
         $state['round'] = $round;
 
-        processGameBots($pdo, $room, $state);
-
         $round = $state['round'] ?? $round;
         if (is_array($round) && ($round['step'] ?? null) === 'vote') {
             $playerCount = count(pb_getRoomPlayerIds($pdo, $room['id']));
@@ -506,6 +502,15 @@ function handleGameAction($pdo, $room, $user, $postData)
 
         updateGameState($room['id'], $state);
         return ['status' => 'ok'];
+    }
+
+    if ($type === 'tick') {
+        $players = pb_getRoomPlayers($pdo, $room['id']);
+        $stepResult = pbAdvanceBotStep($pdo, $room, $state, $players);
+        if (!empty($stepResult['changed'])) {
+            updateGameState($room['id'], $state);
+        }
+        return ['status' => 'ok', 'changed' => !empty($stepResult['changed'])];
     }
 
     if ($type === 'next_round') {
@@ -1427,6 +1432,16 @@ function pb_getBotFallbackLibrary($mode)
             'Ответь так странно, чтобы никто не спорил.',
             'Переведи тему на что угодно, только не на правду.',
             'Сделай вид, что именно так и было задумано.',
+            'Улыбнись загадочно и просто смени комнату.',
+            'Скажи, что у тебя на это есть научное объяснение.',
+            'Начни аплодировать первым, чтобы всех сбить с толку.',
+            'Притворись, что проверял реакцию окружающих.',
+            'Обвини ретроградный Меркурий и уйди красиво.',
+            'Скажи, что это новая модная привычка из интернета.',
+            'Сделай паузу и просто спроси про погоду.',
+            'Ответь, что подробности будут в следующей серии.',
+            'Соври с каменным лицом и не моргай.',
+            'Сразу переведи разговор на еду и спаси вечер.',
         ],
         'caption' => [
             'Когда работаешь на чистом отчаянии.',
@@ -1435,6 +1450,16 @@ function pb_getBotFallbackLibrary($mode)
             'Когда надо выглядеть уверенно, а внутри паника.',
             'Ожидание: контроль. Реальность: хаос.',
             'Собрался с мыслями. Мысли не пришли.',
+            'Утро понедельника в одном выражении лица.',
+            'Когда пообещал, что всё успеешь за пять минут.',
+            'Мой внутренний голос прямо перед важным решением.',
+            'Тот самый момент, когда перепутал все кнопки.',
+            'Когда спросили, готов ли ты к презентации.',
+            'План был надёжный, но что-то пошло не так.',
+            'Когда пытаешься вспомнить, зачем зашёл на кухню.',
+            'Максимальная концентрация на абсолютно лишней задаче.',
+            'Я после одной чашки кофе и двух часов сна.',
+            'Когда все смотрят на тебя, а ты просто мимо проходил.',
         ],
         'bluff' => [
             'еловой смолы',
@@ -1443,6 +1468,16 @@ function pb_getBotFallbackLibrary($mode)
             'сушёных ягод',
             'коры деревьев',
             'перетёртых орехов',
+            'морской соли',
+            'пчелиного воска',
+            'овечьей шерсти',
+            'речного ила',
+            'сухой травы',
+            'жареных зёрен',
+            'яичной скорлупы',
+            'кедровых шишек',
+            'глиняной пыли',
+            'мяты и мёда',
         ],
         'acronym' => [
             'Срочно Требуется Очень Ловкий Агент',
@@ -1451,6 +1486,16 @@ function pb_getBotFallbackLibrary($mode)
             'Союз Тех, Кто Опоздал Логично',
             'Секретная Техника Очень Лёгкой Атаки',
             'Сервис Тупо Очень Ломает Атмосферу',
+            'Служба Тихого Отдыха Людей',
+            'Собрание Талантливых Отважных Лидеров',
+            'Сектор Тёплых Осенних Лекций',
+            'Спецотряд Творческих Оптимистов Любителей',
+            'Станция Точного Определения Лени',
+            'Совет Труднейших Обычных Логик',
+            'Система Тройного Обмана Логики',
+            'Секретный Тренажёр Отличного Лайфхака',
+            'Служба Тотального Обсуждения Ланча',
+            'Скрытый Турнир Обычных Людей',
         ],
         'joke' => [
             'Потому что план Б снова испугался.',
@@ -1459,10 +1504,287 @@ function pb_getBotFallbackLibrary($mode)
             'Так обычно и начинается катастрофа.',
             'Ну хоть скучно не было.',
             'Это уже звучит как успех.',
+            'Потом мы договорились никому об этом не рассказывать.',
+            'Сначала казалось гениально, но только первые три секунды.',
+            'Никто не ожидал, а оно взяло и сработало.',
+            'История умалчивает, чем всё закончилось на самом деле.',
+            'В этот момент даже чайник решил промолчать.',
+            'Опыт бесценный, повторять конечно не будем.',
+            'С тех пор инструкцию всё-таки читают заранее.',
+            'Зато теперь есть идеальный тост на праздник.',
+            'Главное делать вид, что так и задумано.',
+            'На этом моменте логика аккуратно вышла из чата.',
         ],
     ];
 
     return $libraries[$mode] ?? $libraries['joke'];
+}
+
+/**
+ * Loads local bot jokes from server/games/packs/partybattle_bots.json (cached in memory).
+ */
+function pb_loadLocalBotPackJokes(): array
+{
+    static $jokes = null;
+    if ($jokes !== null) {
+        return $jokes;
+    }
+
+    $jokes = [];
+    $packPath = __DIR__ . '/packs/partybattle_bots.json';
+    if (is_file($packPath)) {
+        $decoded = json_decode((string) file_get_contents($packPath), true);
+        if (is_array($decoded) && is_array($decoded['bot_jokes'] ?? null)) {
+            foreach ($decoded['bot_jokes'] as $line) {
+                $clean = trim((string) $line);
+                if ($clean !== '') {
+                    $jokes[] = $clean;
+                }
+            }
+        }
+    }
+
+    return $jokes;
+}
+
+/**
+ * Fast local bot answer picker for BotRuntime (never makes blocking LLM HTTP calls inside FOR UPDATE).
+ */
+function pb_pickLocalBotSubmission(array $state, array $round, string $botId): ?string
+{
+    $mode = (string) ($round['mode'] ?? '');
+    if ($mode === '') {
+        return null;
+    }
+
+    if ($mode === 'meme') {
+        $fromHand = pb_generateBotSubmission($state, $botId);
+        if (is_string($fromHand) && trim($fromHand) !== '') {
+            return $fromHand;
+        }
+        $emergency = pb_getEmergencyPartyBattleEntries('meme');
+        return !empty($emergency) ? (string) $emergency[array_rand($emergency)] : null;
+    }
+
+    $prompt = is_array($round['prompt'] ?? null) ? $round['prompt'] : [];
+    $existingLookup = [];
+    foreach (($round['submissions']['entries'] ?? []) as $entry) {
+        $val = trim((string) ($entry['value'] ?? ''));
+        if ($val !== '') {
+            $existingLookup[mb_strtolower($val, 'UTF-8')] = true;
+        }
+    }
+
+    $pool = pb_getBotFallbackLibrary($mode);
+    if ($mode === 'joke') {
+        $pool = array_merge($pool, pb_loadLocalBotPackJokes());
+    }
+    shuffle($pool);
+
+    $sanitizedPool = [];
+    foreach ($pool as $candidate) {
+        $clean = pb_sanitizeBotAnswer($candidate, $mode, $prompt);
+        if ($clean === null) {
+            continue;
+        }
+        $sanitizedPool[] = $clean;
+        $key = mb_strtolower($clean, 'UTF-8');
+        if (!isset($existingLookup[$key])) {
+            return $clean;
+        }
+    }
+
+    // Safety net: if a very large room exhausted all unique fallback answers, still return a valid answer so round never stalls
+    if (!empty($sanitizedPool)) {
+        return $sanitizedPool[array_rand($sanitizedPool)];
+    }
+
+    return 'Зато теперь есть что вспоминать.';
+}
+
+/**
+ * Detects whether PartyBattle currently has a pending server-side bot action.
+ */
+function pbFindPendingBotAction(array $state, array $players): ?array
+{
+    $round = $state['round'] ?? null;
+    if (!is_array($round)) {
+        return null;
+    }
+
+    $step = (string) ($round['step'] ?? '');
+    $mode = (string) ($round['mode'] ?? '');
+    $config = pb_getModeConfig($mode);
+    if ($config === null) {
+        return null;
+    }
+
+    $bots = [];
+    $totalPlayers = 0;
+    foreach ($players as $player) {
+        if (!is_array($player)) {
+            continue;
+        }
+        $pid = (string) ($player['user_id'] ?? $player['id'] ?? '');
+        if ($pid === '') {
+            continue;
+        }
+        $totalPlayers++;
+        if ((int) ($player['is_bot'] ?? 0) === 1) {
+            $bots[$pid] = $player;
+        }
+    }
+
+    if ($step === 'submit' && !empty($config['has_submission'])) {
+        $entries = is_array($round['submissions']['entries'] ?? null) ? $round['submissions']['entries'] : [];
+        foreach ($bots as $botId => $bot) {
+            if (!isset($entries[$botId])) {
+                return [
+                    'bot_user_id' => $botId,
+                    'difficulty' => strtolower(trim((string) ($bot['bot_difficulty'] ?? 'medium'))),
+                    'delay_ms' => random_int(1000, 1500),
+                    'action' => 'submit',
+                ];
+            }
+        }
+        if ($totalPlayers > 0 && count(pb_getHumanSubmissionEntries($round)) >= $totalPlayers) {
+            return [
+                'bot_user_id' => 'system',
+                'difficulty' => 'medium',
+                'delay_ms' => 300,
+                'action' => 'close_submit',
+            ];
+        }
+        return null;
+    }
+
+    if ($step === 'vote') {
+        $votes = is_array($round['voting']['votes'] ?? null) ? $round['voting']['votes'] : [];
+        $options = is_array($round['voting']['options'] ?? null) ? $round['voting']['options'] : [];
+        $optionIds = array_map('strval', array_keys($options));
+
+        foreach ($bots as $botId => $bot) {
+            if (isset($votes[$botId])) {
+                continue;
+            }
+            $candidates = $optionIds;
+            if (empty($config['allow_self_vote'])) {
+                $candidates = array_values(array_filter($candidates, static fn(string $cid): bool => $cid !== $botId));
+            }
+            if (!empty($candidates)) {
+                return [
+                    'bot_user_id' => $botId,
+                    'difficulty' => strtolower(trim((string) ($bot['bot_difficulty'] ?? 'medium'))),
+                    'delay_ms' => random_int(1000, 1500),
+                    'action' => 'vote',
+                ];
+            }
+        }
+        if ($totalPlayers > 0 && count($votes) >= $totalPlayers) {
+            return [
+                'bot_user_id' => 'system',
+                'difficulty' => 'medium',
+                'delay_ms' => 300,
+                'action' => 'close_vote',
+            ];
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Executes one atomic server-side bot step for PartyBattle without external LLM calls.
+ *
+ * @return array{changed: bool, acted: bool, state: array}
+ */
+function pbAdvanceBotStep($pdo, array $room, array &$state, array $players): array
+{
+    $pending = pbFindPendingBotAction($state, $players);
+    if ($pending === null) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $round = $state['round'] ?? null;
+    if (!is_array($round)) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $config = pb_getModeConfig((string) ($round['mode'] ?? ''));
+    if ($config === null) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $totalPlayers = count($players);
+    if ($totalPlayers <= 0 && !empty($room['id'])) {
+        $totalPlayers = count(pb_getRoomPlayerIds($pdo, $room['id']));
+    }
+
+    $action = (string) ($pending['action'] ?? '');
+    $botId = (string) ($pending['bot_user_id'] ?? '');
+
+    if ($action === 'submit') {
+        $answer = pb_pickLocalBotSubmission($state, $round, $botId);
+        if ($answer === null) {
+            return ['changed' => false, 'acted' => false, 'state' => $state];
+        }
+
+        if (!isset($round['submissions']['entries']) || !is_array($round['submissions']['entries'])) {
+            $round['submissions']['entries'] = [];
+        }
+        $round['submissions']['entries'][$botId] = [
+            'id' => $botId,
+            'author_id' => $botId,
+            'kind' => $config['submission_kind'],
+            'value' => $answer,
+        ];
+        $state['round'] = $round;
+
+        if ($totalPlayers > 0 && count(pb_getHumanSubmissionEntries($round)) >= $totalPlayers) {
+            pb_closeSubmissionStep($state);
+        } else {
+            pb_syncLegacyState($state);
+        }
+
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'close_submit') {
+        pb_closeSubmissionStep($state);
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'vote') {
+        $options = is_array($round['voting']['options'] ?? null) ? $round['voting']['options'] : [];
+        $candidates = array_map('strval', array_keys($options));
+        if (empty($config['allow_self_vote'])) {
+            $candidates = array_values(array_filter($candidates, static fn(string $cid): bool => $cid !== $botId));
+        }
+        if (empty($candidates)) {
+            return ['changed' => false, 'acted' => false, 'state' => $state];
+        }
+
+        if (!isset($round['voting']['votes']) || !is_array($round['voting']['votes'])) {
+            $round['voting']['votes'] = [];
+        }
+        $round['voting']['votes'][$botId] = $candidates[array_rand($candidates)];
+        $state['round'] = $round;
+
+        if ($totalPlayers > 0 && count($round['voting']['votes']) >= $totalPlayers) {
+            pb_closeVotingStep($state);
+        } else {
+            pb_syncLegacyState($state);
+        }
+
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'close_vote') {
+        pb_closeVotingStep($state);
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    return ['changed' => false, 'acted' => false, 'state' => $state];
 }
 
 function pb_generateHands($pdo, $room, &$state)

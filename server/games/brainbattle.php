@@ -522,9 +522,9 @@ function bbBuildTimeoutResult($state)
     ];
 }
 
-function bbTimeoutMissingHumanAnswers($pdo, $room, &$state)
+function bbTimeoutMissingHumanAnswers($pdo, $room, &$state, $now = null)
 {
-    if (($state['phase'] ?? '') !== 'playing' || !bbIsRoundTimedOut($state)) {
+    if (($state['phase'] ?? '') !== 'playing' || !bbIsRoundTimedOut($state, $now)) {
         return false;
     }
 
@@ -1030,8 +1030,6 @@ function handleGameAction($pdo, $room, $user, $postData)
             $state['scores'][$userId] = 0;
         $state['scores'][$userId] += (int) $score;
 
-        // Process Bots!
-        processBots($pdo, $room['id'], $state);
         bbTimeoutMissingHumanAnswers($pdo, $room, $state);
         bbStoreRoundHistoryEntry($state);
 
@@ -2461,17 +2459,287 @@ JSON: {\"question\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"],
     return ['type' => 'math_blitz', 'title' => 'Ошибка', 'question' => '2+2', 'options' => [4], 'correct_val' => 4];
 }
 
+/**
+ * Difficulty tuning profile for BrainBattle bots using room_players.bot_difficulty.
+ */
+function bbDifficultyProfile(string $difficulty): array
+{
+    $norm = strtolower(trim($difficulty));
+    if ($norm === 'easy') {
+        return [
+            'accuracy' => 38,
+            'answer_time_min_ms' => 4200,
+            'answer_time_max_ms' => 8500,
+            'delay_min_ms' => 2000,
+            'delay_max_ms' => 3400,
+            'reaction_min_ms' => 380,
+            'reaction_max_ms' => 620,
+            'blind_min_error_ms' => 450,
+            'blind_max_error_ms' => 2200,
+        ];
+    }
+    if ($norm === 'hard') {
+        return [
+            'accuracy' => 92,
+            'answer_time_min_ms' => 1100,
+            'answer_time_max_ms' => 2600,
+            'delay_min_ms' => 950,
+            'delay_max_ms' => 1650,
+            'reaction_min_ms' => 160,
+            'reaction_max_ms' => 270,
+            'blind_min_error_ms' => 25,
+            'blind_max_error_ms' => 280,
+        ];
+    }
+    return [
+        'accuracy' => 70,
+        'answer_time_min_ms' => 2400,
+        'answer_time_max_ms' => 5200,
+        'delay_min_ms' => 1400,
+        'delay_max_ms' => 2400,
+        'reaction_min_ms' => 260,
+        'reaction_max_ms' => 420,
+        'blind_min_error_ms' => 150,
+        'blind_max_error_ms' => 900,
+    ];
+}
+
+function bbPickWrongAnswerForGame(string $gameType, array $roundData, $correctVal)
+{
+    if ($gameType === 'edible_inedible') {
+        return $correctVal === 'Съедобное' ? 'Несъедобное' : 'Съедобное';
+    }
+    if ($gameType === 'fact_check') {
+        return $correctVal === 'Правда' ? 'Ложь' : 'Правда';
+    }
+    if ($gameType === 'greater_less') {
+        $n1 = $roundData['n1_val'] ?? null;
+        $n2 = $roundData['n2_val'] ?? null;
+        if ($n1 !== null && $n2 !== null) {
+            return bbAnswersMatch($n1, $correctVal) ? $n2 : $n1;
+        }
+    }
+    if ($gameType === 'thimbles') {
+        $cups = max(2, (int) ($roundData['cups'] ?? 3));
+        $wrong = [];
+        for ($i = 0; $i < $cups; $i++) {
+            if (!bbAnswersMatch($i, $correctVal)) {
+                $wrong[] = $i;
+            }
+        }
+        return !empty($wrong) ? $wrong[array_rand($wrong)] : 0;
+    }
+    if ($gameType === 'find_duplicate' && !empty($roundData['grid']) && is_array($roundData['grid'])) {
+        $wrong = array_values(array_filter($roundData['grid'], static fn($v) => !bbAnswersMatch($v, $correctVal)));
+        if (!empty($wrong)) {
+            return $wrong[array_rand($wrong)];
+        }
+    }
+    if ($gameType === 'simon_says') {
+        return 'red,red,red,red' === (string) $correctVal ? 'blue,blue,blue,blue' : 'red,red,red,red';
+    }
+    return is_numeric($correctVal) ? ((int) $correctVal + 1) : 'wrong';
+}
+
+/**
+ * Generates a single bot's round result honoring room_players.bot_difficulty.
+ */
+function bbGenerateBotRoundResult(array $bot, array $state): array
+{
+    $roundData = is_array($state['round_data'] ?? null) ? $state['round_data'] : [];
+    $gameType = (string) ($state['previous_game_type'] ?? ($roundData['type'] ?? ''));
+    $difficulty = strtolower(trim((string) ($bot['bot_difficulty'] ?? 'medium')));
+    $profile = bbDifficultyProfile($difficulty);
+
+    $correctVal = $roundData['correct_val'] ?? null;
+    $options = is_array($roundData['options'] ?? null) ? array_values($roundData['options']) : [];
+
+    $correctIndex = -1;
+    foreach ($options as $i => $opt) {
+        if (bbAnswersMatch($opt, $correctVal)) {
+            $correctIndex = $i;
+            break;
+        }
+    }
+
+    $isCorrect = false;
+    $timeMs = random_int($profile['answer_time_min_ms'], $profile['answer_time_max_ms']);
+    $botAnswer = null;
+
+    if ($gameType === 'blind_timer') {
+        $target = (int) ($roundData['target'] ?? 5000);
+        $errorMs = random_int($profile['blind_min_error_ms'], $profile['blind_max_error_ms']);
+        $signedOffset = random_int(0, 1) ? $errorMs : -$errorMs;
+        $stoppedMs = max(0, $target + $signedOffset);
+
+        $timeMs = $errorMs;
+        $botAnswer = number_format($stoppedMs / 1000, 3, '.', '') . ' с';
+        $isCorrect = true;
+    } elseif ($gameType === 'reaction_test') {
+        $timeMs = random_int($profile['reaction_min_ms'], $profile['reaction_max_ms']);
+        $isCorrect = true;
+        $botAnswer = 'tap';
+    } elseif ($gameType === 'timing_safe') {
+        $isCorrect = random_int(1, 100) <= $profile['accuracy'];
+        $botAnswer = $isCorrect ? random_int(44, 56) : random_int(12, 34);
+    } elseif ($gameType === 'defuse_numbers') {
+        $isCorrect = random_int(1, 100) <= $profile['accuracy'];
+        $botAnswer = $isCorrect ? 9 : random_int(3, 8);
+    } elseif ($correctIndex !== -1 && count($options) > 1) {
+        $isCorrect = random_int(1, 100) <= $profile['accuracy'];
+        if ($isCorrect) {
+            $botAnswer = $options[$correctIndex];
+        } else {
+            $wrongIndices = [];
+            for ($i = 0; $i < count($options); $i++) {
+                if ($i !== $correctIndex) {
+                    $wrongIndices[] = $i;
+                }
+            }
+            $botAnswer = $options[$wrongIndices[array_rand($wrongIndices)]];
+        }
+    } else {
+        $isCorrect = random_int(1, 100) <= $profile['accuracy'];
+        $botAnswer = $isCorrect ? $correctVal : bbPickWrongAnswerForGame($gameType, $roundData, $correctVal);
+    }
+
+    $scoreBreakdown = bbBuildScoreBreakdown($gameType, $timeMs, $isCorrect);
+    $score = (int) $scoreBreakdown['final_score'];
+
+    return [
+        'time' => $timeMs,
+        'correct' => $isCorrect,
+        'score' => $score,
+        'answer' => $botAnswer,
+        'score_breakdown' => $scoreBreakdown,
+    ];
+}
+
+/**
+ * Detects whether BrainBattle has an unanswered bot or an active round deadline to enforce.
+ */
+function bbFindPendingBotAction(array $state, array $players, ?int $nowMs = null): ?array
+{
+    if (($state['phase'] ?? '') !== 'playing' || empty($state['round_data']) || !is_array($state['round_data'])) {
+        return null;
+    }
+
+    $results = is_array($state['round_results'] ?? null) ? $state['round_results'] : [];
+    $hasUnansweredHuman = false;
+
+    foreach ($players as $player) {
+        if (!is_array($player)) {
+            continue;
+        }
+        $pid = (string) ($player['user_id'] ?? $player['id'] ?? '');
+        if ($pid === '') {
+            continue;
+        }
+        $isBot = (int) ($player['is_bot'] ?? 0) === 1;
+        if ($isBot) {
+            if (!isset($results[$pid])) {
+                $diff = strtolower(trim((string) ($player['bot_difficulty'] ?? 'medium')));
+                $profile = bbDifficultyProfile($diff);
+                return [
+                    'bot_user_id' => $pid,
+                    'difficulty' => $diff,
+                    'delay_ms' => random_int($profile['delay_min_ms'], $profile['delay_max_ms']),
+                    'action' => 'bot_answer',
+                ];
+            }
+        } else {
+            if (!isset($results[$pid])) {
+                $hasUnansweredHuman = true;
+            }
+        }
+    }
+
+    // All bots have answered; schedule server timeout for any remaining humans without relying on client tick
+    if ($hasUnansweredHuman && !empty($state['round_started_at'])) {
+        $startedAt = (int) $state['round_started_at'];
+        $timeoutSec = bbGetRoundTimeoutSeconds($state);
+        $deadlineMs = ($startedAt + $timeoutSec) * 1000;
+        $now = $nowMs ?? (int) round(microtime(true) * 1000);
+        if ($now >= $deadlineMs) {
+            return [
+                'bot_user_id' => 'timeout',
+                'difficulty' => 'medium',
+                'delay_ms' => 100,
+                'action' => 'round_timeout',
+                'due_now' => true,
+            ];
+        }
+        return [
+            'bot_user_id' => 'timeout',
+            'difficulty' => 'medium',
+            'delay_ms' => max(250, $deadlineMs - $now),
+            'action' => 'round_timeout',
+        ];
+    }
+
+    return null;
+}
+
+/**
+ * Executes one atomic server-side BrainBattle step (either one bot answer or round timeout).
+ *
+ * @return array{changed: bool, acted: bool, state: array}
+ */
+function bbAdvanceBotStep($pdo, array $room, array &$state, array $players, ?int $nowMs = null): array
+{
+    $pending = bbFindPendingBotAction($state, $players, $nowMs);
+    if ($pending === null) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $action = (string) ($pending['action'] ?? '');
+
+    if ($action === 'bot_answer') {
+        $botId = (string) ($pending['bot_user_id'] ?? '');
+        if ($botId === '' || isset($state['round_results'][$botId])) {
+            return ['changed' => false, 'acted' => false, 'state' => $state];
+        }
+
+        $botRow = ['user_id' => $botId, 'bot_difficulty' => $pending['difficulty'] ?? 'medium'];
+        foreach ($players as $p) {
+            if ((string) ($p['user_id'] ?? $p['id'] ?? '') === $botId) {
+                $botRow = $p;
+                break;
+            }
+        }
+
+        $result = bbGenerateBotRoundResult($botRow, $state);
+        $state['round_results'][$botId] = $result;
+        if (!isset($state['scores'][$botId])) {
+            $state['scores'][$botId] = 0;
+        }
+        $state['scores'][$botId] += (int) ($result['score'] ?? 0);
+        bbStoreRoundHistoryEntry($state);
+
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'round_timeout') {
+        $nowSec = $nowMs !== null ? (int) floor($nowMs / 1000) : time();
+        $timedOut = bbTimeoutMissingHumanAnswers($pdo, $room, $state, $nowSec);
+        if ($timedOut) {
+            bbStoreRoundHistoryEntry($state);
+            return ['changed' => true, 'acted' => true, 'state' => $state];
+        }
+    }
+
+    return ['changed' => false, 'acted' => false, 'state' => $state];
+}
+
 function processBots($pdo, $roomId, &$state)
 {
-    require_once __DIR__ . '/../lib/AI/Bot/BotManager.php';
-
     if (($state['phase'] ?? '') !== 'playing' || empty($state['round_data']) || !is_array($state['round_data'])) {
         return;
     }
 
-    // 1. Get Bots in Room
+    // 1. Get Bots in Room with room_players.bot_difficulty
     $stmt = $pdo->prepare("
-        SELECT u.*
+        SELECT u.*, COALESCE(rp.bot_difficulty, 'medium') AS bot_difficulty
         FROM room_players rp
         JOIN users u ON rp.user_id = u.id
         WHERE rp.room_id = ?
@@ -2480,121 +2748,22 @@ function processBots($pdo, $roomId, &$state)
     $stmt->execute([$roomId]);
     $bots = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    if (empty($bots))
+    if (empty($bots)) {
         return;
-
-    $roundData = $state['round_data'];
-    $correctVal = $roundData['correct_val'] ?? null;
-    $options = $roundData['options'] ?? [];
-
-    // Determine correct index
-    $correctIndex = -1;
-    foreach ($options as $i => $opt) {
-        if ($opt == $correctVal) { // Loose comparison for numbers/strings
-            $correctIndex = $i;
-            break;
-        }
     }
-
-    // Determine game type to handle specific cases (like blind_timer)
-    $gameType = $state['previous_game_type'] ?? '';
 
     foreach ($bots as $bot) {
-        $botId = $bot['id'];
-        $chosenIndex = null;
-
-        // Skip if already answered
-        if (isset($state['round_results'][$botId]))
+        $botId = (string) ($bot['id'] ?? $bot['user_id'] ?? '');
+        if ($botId === '' || isset($state['round_results'][$botId])) {
             continue;
-
-        // 30% chance to "think longer" and not answer on this specific tick (simulate delays)
-        // BUT for MVP simplicity, let's make them all answer once triggered, but with varied times.
-        // Actually, let's just make them answer.
-
-        $brain = BotManager::getBot($botId, $bot['custom_name'] ?? $bot['first_name']);
-
-        // Logic for specific games
-        $isCorrect = false;
-        $timeMs = rand(2000, 8000); // Random speed 2s - 8s
-
-        $botBlindDisplay = null;
-        if ($gameType === 'blind_timer') {
-            // Special case logic for blind timer: timeMs stores accuracy delta (error in ms)
-            // Difficulty 1 => larger error, 10 => smaller error
-            $diff = max(1, min(10, (int) $brain->getPersona()->difficulty));
-            $target = (int) ($roundData['target'] ?? 5000);
-            $maxError = max(250, (11 - $diff) * 350);
-            $errorMs = rand(50, $maxError);
-            $signedOffset = rand(0, 1) ? $errorMs : -$errorMs;
-            $stoppedMs = max(0, $target + $signedOffset);
-
-            $timeMs = $errorMs;
-            $botBlindDisplay = number_format($stoppedMs / 1000, 3, '.', '') . ' с';
-            $isCorrect = true; // Always "correct" submission, score depends on accuracy
-        } elseif ($correctIndex !== -1) {
-            // Standard Quiz/Option games
-            $chosenIndex = $brain->answerQuiz($correctIndex, count($options));
-            $isCorrect = ($chosenIndex === $correctIndex);
-        } else {
-            // Games without options (e.g. reaction test, or open input?)
-            // For reaction_test:
-            if ($gameType === 'reaction_test') {
-                // Faster reaction for harder bots
-                $diff = $brain->getPersona()->difficulty;
-                $timeMs = rand(200, 600) - ($diff * 20);
-                if ($timeMs < 150)
-                    $timeMs = 150; // Human limit cap
-                $isCorrect = true;
-            } else {
-                // Fallback: Assume correct call for simplicity or 50/50
-                $isCorrect = (rand(1, 10) <= $brain->getPersona()->difficulty);
-            }
         }
 
-        $scoreBreakdown = bbBuildScoreBreakdown($gameType, $timeMs, $isCorrect);
-        $score = (int) $scoreBreakdown['final_score'];
+        $result = bbGenerateBotRoundResult($bot, $state);
+        $state['round_results'][$botId] = $result;
 
-        // Record Result
-        $botAnswer = null;
-        if ($gameType === 'blind_timer') {
-            $botAnswer = $botBlindDisplay ?? (number_format($timeMs / 1000, 3, '.', '') . ' с');
-        } elseif ($correctIndex !== -1 && isset($options[$chosenIndex])) {
-            $botAnswer = $options[$chosenIndex];
-        } elseif ($gameType === 'reaction_test') {
-            $botAnswer = 'tap';
+        if (!isset($state['scores'][$botId])) {
+            $state['scores'][$botId] = 0;
         }
-
-        $state['round_results'][(string) $botId] = [
-            'time' => $timeMs,
-            'correct' => $isCorrect,
-            'score' => (int) $score,
-            'answer' => $botAnswer,
-            'score_breakdown' => $scoreBreakdown
-        ];
-
-        if (!isset($state['scores'][(string) $botId]))
-            $state['scores'][(string) $botId] = 0;
-        $state['scores'][(string) $botId] += (int) $score;
-    }
-
-    // --- Chat Logic ---
-    // Try to chat
-    if (!empty($state['round_chat_sent'])) {
-        return;
-    }
-
-    $chatData = BotManager::maybeChat($pdo, $roomId, []); // Empty history for now, or fetch recent events
-
-    if ($chatData) {
-        $text = $chatData['message'];
-        $botId = $chatData['bot_id'];
-
-        // Add to Room Events so clients see it via polling
-        // We use 'chat' type which we just added support for in frontend
-        $payload = json_encode(['text' => $text]);
-
-        $pdo->prepare("INSERT INTO room_events (room_id, user_id, type, payload) VALUES (?, ?, 'chat', ?)")
-            ->execute([$roomId, $botId, $payload]);
-        $state['round_chat_sent'] = true;
+        $state['scores'][$botId] += (int) ($result['score'] ?? 0);
     }
 }

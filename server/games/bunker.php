@@ -1367,6 +1367,7 @@ function goToNextRound(&$state, $aliveIds)
         $state['active_player_index'] = 0;
         $state['current_player_id'] = !empty($queue) ? $queue[0] : null;
         $state['turn_phase'] = 'reveal';
+        $state['timer_start'] = time();
 
         if (!$state['current_player_id']) {
             // Safety: if no one left to take turns, go to voting/outro
@@ -1395,5 +1396,295 @@ function goToNextRound(&$state, $aliveIds)
             resolveThreats($state);
         }
     }
+}
+
+/**
+ * Extracts alive player IDs and alive bot rows from the room roster.
+ *
+ * @return array{alive_ids: string[], alive_bots: array<string, array>}
+ */
+function bunkerExtractAliveRoster(array $state, array $players): array
+{
+    $kickedLookup = array_fill_keys(bunkerNormalizeIds($state['kicked_players'] ?? []), true);
+    $aliveIds = [];
+    $aliveBots = [];
+
+    foreach ($players as $player) {
+        if (!is_array($player)) {
+            continue;
+        }
+        $pid = (string) ($player['user_id'] ?? $player['id'] ?? '');
+        if ($pid === '' || isset($kickedLookup[$pid])) {
+            continue;
+        }
+        $aliveIds[] = $pid;
+        if ((int) ($player['is_bot'] ?? 0) === 1) {
+            $aliveBots[$pid] = $player;
+        }
+    }
+
+    return [
+        'alive_ids' => array_values(array_unique($aliveIds)),
+        'alive_bots' => $aliveBots,
+    ];
+}
+
+/**
+ * Detects whether Bunker currently has a pending server-side bot action.
+ */
+function bunkerFindPendingBotAction(array $state, array $players): ?array
+{
+    $phase = (string) ($state['phase'] ?? '');
+    if (!in_array($phase, ['round', 'vote_query', 'voting', 'tie_voting', 'tie_reveal'], true)) {
+        return null;
+    }
+
+    $roster = bunkerExtractAliveRoster($state, $players);
+    $aliveIds = $roster['alive_ids'];
+    $aliveBots = $roster['alive_bots'];
+
+    if ($phase === 'round') {
+        $turnPhase = (string) ($state['turn_phase'] ?? '');
+        $currentId = (string) ($state['current_player_id'] ?? '');
+        if ($currentId === '' || !isset($aliveBots[$currentId])) {
+            return null;
+        }
+        $diff = strtolower(trim((string) ($aliveBots[$currentId]['bot_difficulty'] ?? 'medium')));
+        if ($turnPhase === 'reveal') {
+            return [
+                'bot_user_id' => $currentId,
+                'difficulty' => $diff,
+                'delay_ms' => random_int(1800, 2400),
+                'action' => 'reveal',
+            ];
+        }
+        if ($turnPhase === 'discussion') {
+            return [
+                'bot_user_id' => $currentId,
+                'difficulty' => $diff,
+                'delay_ms' => random_int(2200, 3000),
+                'action' => 'discussion',
+            ];
+        }
+        return null;
+    }
+
+    if ($phase === 'vote_query') {
+        $answers = is_array($state['vote_query_result'] ?? null) ? $state['vote_query_result'] : [];
+        foreach ($aliveBots as $pid => $bot) {
+            if (!array_key_exists($pid, $answers)) {
+                return [
+                    'bot_user_id' => $pid,
+                    'difficulty' => strtolower(trim((string) ($bot['bot_difficulty'] ?? 'medium'))),
+                    'delay_ms' => random_int(1000, 1500),
+                    'action' => 'vote_query',
+                ];
+            }
+        }
+        return null;
+    }
+
+    if ($phase === 'voting' || $phase === 'tie_voting') {
+        $votes = is_array($state['votes'] ?? null) ? $state['votes'] : [];
+        foreach ($aliveBots as $pid => $bot) {
+            if (array_key_exists($pid, $votes)) {
+                continue;
+            }
+            $targets = bunkerValidVoteTargets($state, $aliveIds, $pid);
+            if (!empty($targets)) {
+                return [
+                    'bot_user_id' => $pid,
+                    'difficulty' => strtolower(trim((string) ($bot['bot_difficulty'] ?? 'medium'))),
+                    'delay_ms' => random_int(1000, 1500),
+                    'action' => 'vote',
+                ];
+            }
+        }
+        return null;
+    }
+
+    if ($phase === 'tie_reveal') {
+        $candidates = bunkerNormalizeIds($state['tie_candidates'] ?? []);
+        $revealed = bunkerNormalizeIds($state['tie_revealed_players'] ?? []);
+        $revealedLookup = array_fill_keys($revealed, true);
+
+        foreach ($candidates as $cid) {
+            if (isset($revealedLookup[$cid]) || !isset($aliveBots[$cid])) {
+                continue;
+            }
+            $opts = bunkerHiddenTieOptions($state, $cid);
+            if (!empty($opts)) {
+                return [
+                    'bot_user_id' => $cid,
+                    'difficulty' => strtolower(trim((string) ($aliveBots[$cid]['bot_difficulty'] ?? 'medium'))),
+                    'delay_ms' => random_int(1000, 1500),
+                    'action' => 'tie_reveal',
+                ];
+            }
+        }
+
+        // Check if tie_reveal can already advance (all candidates revealed or have no hidden tie cards)
+        if (!empty($candidates)) {
+            $allReady = true;
+            foreach ($candidates as $cid) {
+                if (!isset($revealedLookup[$cid]) && !empty(bunkerHiddenTieOptions($state, $cid))) {
+                    $allReady = false;
+                    break;
+                }
+            }
+            if ($allReady) {
+                return [
+                    'bot_user_id' => 'system',
+                    'difficulty' => 'medium',
+                    'delay_ms' => 400,
+                    'action' => 'tie_reveal_advance',
+                ];
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Executes one atomic server-side bot step for Bunker.
+ *
+ * @return array{changed: bool, acted: bool, state: array}
+ */
+function bunkerAdvanceBotStep($pdo, array $room, array &$state, array $players): array
+{
+    $pending = bunkerFindPendingBotAction($state, $players);
+    if ($pending === null) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $roster = bunkerExtractAliveRoster($state, $players);
+    $aliveIds = !empty($roster['alive_ids'])
+        ? $roster['alive_ids']
+        : getAliveIds($pdo, $room['id'] ?? 0, $state['kicked_players'] ?? []);
+
+    $action = (string) ($pending['action'] ?? '');
+    $botId = (string) ($pending['bot_user_id'] ?? '');
+
+    if ($action === 'reveal') {
+        $cards = $state['players_cards'][$botId] ?? [];
+        $requestedCardType = '';
+        if (!empty($cards['professions']) && empty($cards['professions']['revealed'])) {
+            $requestedCardType = 'professions';
+        } else {
+            $candidates = [];
+            foreach ($cards as $key => $c) {
+                if (is_array($c) && isset($c['revealed']) && !$c['revealed']) {
+                    $candidates[] = $key;
+                }
+            }
+            if (!empty($candidates)) {
+                $requestedCardType = $candidates[array_rand($candidates)];
+            }
+        }
+
+        if ($requestedCardType !== '') {
+            $revealResult = bunkerProcessRoundRevealCard(
+                $pdo,
+                $room,
+                $state,
+                $botId,
+                $requestedCardType,
+                $aliveIds,
+                'bot_runtime'
+            );
+            if (($revealResult['status'] ?? 'error') !== 'ok') {
+                return ['changed' => false, 'acted' => false, 'state' => $state];
+            }
+        } else {
+            bunkerLogEvent('Bunker reveal attempt', [
+                'action' => 'bunker_reveal_attempt',
+                'room_id' => (int) ($room['id'] ?? 0),
+                'room_code' => $room['room_code'] ?? null,
+                'actor_user_id' => $botId,
+                'requested_card_type' => null,
+                'actual_revealed_card_type' => null,
+                'professions_revealed_before' => !empty($cards['professions']['revealed']),
+                'revealed_cards_before' => bunkerCountRevealedCards($cards),
+                'revealed_cards_after' => bunkerCountRevealedCards($cards),
+                'decision' => 'bot_runtime',
+                'reason' => 'no_hidden_cards',
+                'actor_cards_exists' => is_array($cards),
+            ]);
+            $state['turn_phase'] = 'discussion';
+            $state['timer_start'] = time();
+        }
+
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'discussion') {
+        $aliveIdsInQueue = array_values(array_intersect(bunkerNormalizeIds($state['turn_queue'] ?? []), $aliveIds));
+        $currentIndex = array_search((string) ($state['current_player_id'] ?? ''), $aliveIdsInQueue, true);
+        if ($currentIndex === false) {
+            $currentIndex = -1;
+        }
+
+        if ($currentIndex >= count($aliveIdsInQueue) - 1) {
+            startPostRoundPhase($state);
+        } else {
+            $nextId = $aliveIdsInQueue[$currentIndex + 1];
+            $state['active_player_index'] = $currentIndex + 1;
+            $state['current_player_id'] = $nextId;
+            $state['turn_phase'] = 'reveal';
+            $state['timer_start'] = time();
+        }
+
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'vote_query') {
+        if (!isset($state['vote_query_result']) || !is_array($state['vote_query_result'])) {
+            $state['vote_query_result'] = [];
+        }
+        $state['vote_query_result'][$botId] = 'yes';
+        finishVoteQueryIfReady($state, $aliveIds);
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'vote') {
+        $targets = bunkerValidVoteTargets($state, $aliveIds, $botId);
+        if (empty($targets)) {
+            return ['changed' => false, 'acted' => false, 'state' => $state];
+        }
+        if (!isset($state['votes']) || !is_array($state['votes'])) {
+            $state['votes'] = [];
+        }
+        $state['votes'][$botId] = $targets[array_rand($targets)];
+
+        $aliveVotesCount = count(array_intersect_key($state['votes'], array_flip($aliveIds)));
+        if ($aliveVotesCount >= count($aliveIds)) {
+            processVotingResults($state, $aliveIds);
+        }
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'tie_reveal' || $action === 'tie_reveal_advance') {
+        bunkerAdvanceTieRevealIfReady($state);
+        if (($state['phase'] ?? '') !== 'tie_reveal') {
+            return ['changed' => true, 'acted' => true, 'state' => $state];
+        }
+
+        if ($action === 'tie_reveal' && $botId !== '') {
+            $opts = bunkerHiddenTieOptions($state, $botId);
+            if (!empty($opts)) {
+                $pick = $opts[array_rand($opts)];
+                $state['players_cards'][$botId][$pick]['revealed'] = true;
+                if (!isset($state['tie_revealed_players']) || !is_array($state['tie_revealed_players'])) {
+                    $state['tie_revealed_players'] = [];
+                }
+                $state['tie_revealed_players'][] = $botId;
+                bunkerAdvanceTieRevealIfReady($state);
+                return ['changed' => true, 'acted' => true, 'state' => $state];
+            }
+        }
+    }
+
+    return ['changed' => false, 'acted' => false, 'state' => $state];
 }
 ?>

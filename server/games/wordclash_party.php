@@ -390,60 +390,15 @@ function handleGameAction($pdo, $room, $user, $postData)
     }
 
     if ($type === 'tick') {
-        $stmt = $pdo->prepare("SELECT user_id FROM room_players WHERE room_id = ? AND is_bot = 1");
+        $stmt = $pdo->prepare("SELECT user_id AS id, user_id, is_host, is_bot, bot_difficulty FROM room_players WHERE room_id = ? ORDER BY id ASC");
         $stmt->execute([$room['id']]);
-        $bots = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $roomPlayers = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        if (empty($bots)) {
-            return ['status' => 'ok'];
-        }
-
-        $changed = false;
-        $phase = $state['phase'] ?? '';
-
-        if ($phase === 'leader_choose' && in_array((string)($state['leader_id'] ?? ''), $bots)) {
-            if (!empty($state['candidate_words'][0])) {
-                if (wcpUsesActiveTargetPolicy($state) && !wcpIsActiveTargetWord($state['candidate_words'][0], (int) ($state['word_length'] ?? 5))) {
-                    return ['status' => 'error', 'message' => WCP_TARGET_WORD_ERROR];
-                }
-                $state['secret_word'] = $state['candidate_words'][0];
-                $state['phase'] = 'playing';
-                $state['round_start_time'] = time();
-                $state['guesses'] = [];
-                $state['candidate_words'] = [];
-                $state['rerolls'] = 0;
-                $state['bot_last_guess_at'] = [];
-                $changed = true;
-            }
-        } elseif ($phase === 'playing') {
-            foreach ($bots as $botId) {
-                if ($botId == ($state['leader_id'] ?? '')) continue;
-                if (!empty($state['guessed'][$botId])) continue;
-
-                $attempts = $state['guesses'][$botId] ?? [];
-                if (count($attempts) >= (int)($state['attempt_limit'] ?? 6)) continue;
-
-                $lastGuess = $state['bot_last_guess_at'][$botId] ?? 0;
-                if (time() - $lastGuess < 5) continue;
-
-                $wordLength = (int)($state['word_length'] ?? 5);
-                $words = wcpLoadTargetWords($wordLength);
-                if (!empty($words)) {
-                    $randomWord = $words[array_rand($words)];
-                    $res = wcpApplyGuess($pdo, $room, $state, $botId, $randomWord);
-                    if ($res['status'] === 'ok') {
-                        $state['bot_last_guess_at'][$botId] = time();
-                        $changed = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if ($changed) {
+        $stepResult = wcpAdvanceBotStep($pdo, $room, $state, $roomPlayers);
+        if (!empty($stepResult['changed'])) {
             updateGameState($room['id'], $state);
         }
-        return ['status' => 'ok'];
+        return ['status' => 'ok', 'changed' => !empty($stepResult['changed'])];
     }
 
     if ($type === 'next_round') {
@@ -648,4 +603,329 @@ function wcpApplyGuess($pdo, $room, &$state, $userId, $guess) {
 
     wcpMaybeFinishRound($pdo, $room, $state);
     return ['status' => 'ok'];
+}
+
+/**
+ * Picks a valid Russian word for a WordClash Party guessing bot honoring easy/medium/hard constraints.
+ */
+function wcpPickBotGuess(string $difficulty, array $botHistory, array $usedWords, array $dictionary, array $targetWords = []): ?string
+{
+    $normDiff = strtolower(trim($difficulty));
+    $usedLookup = array_fill_keys(array_map('wcpNormalizeWord', $usedWords), true);
+
+    $dictLookup = array_fill_keys($dictionary, true);
+    $primaryPool = [];
+    if (!empty($targetWords)) {
+        foreach ($targetWords as $tw) {
+            $norm = wcpNormalizeWord($tw);
+            if (isset($dictLookup[$norm])) {
+                $primaryPool[] = $norm;
+            }
+        }
+    }
+    if (empty($primaryPool)) {
+        $primaryPool = $dictionary;
+    }
+
+    $knownGreens = [];
+    $knownYellows = [];
+    $minCharCounts = [];
+    $knownGreys = [];
+    $presentChars = [];
+
+    foreach ($botHistory as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+        $word = wcpNormalizeWord($entry['word'] ?? '');
+        $pattern = is_array($entry['pattern'] ?? null) ? $entry['pattern'] : [];
+        if ($word === '' || empty($pattern)) {
+            continue;
+        }
+
+        $chars = mb_str_split($word);
+        $guessPresentCounts = [];
+
+        foreach ($chars as $i => $ch) {
+            $p = (int) ($pattern[$i] ?? 0);
+            if ($p === 2) {
+                $knownGreens[$i] = $ch;
+                $presentChars[$ch] = true;
+                $guessPresentCounts[$ch] = ($guessPresentCounts[$ch] ?? 0) + 1;
+            } elseif ($p === 1) {
+                $knownYellows[$ch][$i] = true;
+                $presentChars[$ch] = true;
+                $guessPresentCounts[$ch] = ($guessPresentCounts[$ch] ?? 0) + 1;
+            }
+        }
+
+        foreach ($guessPresentCounts as $ch => $cnt) {
+            if (!isset($minCharCounts[$ch]) || $cnt > $minCharCounts[$ch]) {
+                $minCharCounts[$ch] = $cnt;
+            }
+        }
+
+        foreach ($chars as $i => $ch) {
+            $p = (int) ($pattern[$i] ?? 0);
+            if ($p === 0 && empty($guessPresentCounts[$ch])) {
+                $knownGreys[$ch] = true;
+            }
+        }
+    }
+
+    foreach ($presentChars as $ch => $_) {
+        unset($knownGreys[$ch]);
+    }
+
+    $filterPool = static function (array $pool, string $mode) use ($usedLookup, $knownGreens, $knownGreys, $knownYellows, $minCharCounts): array {
+        $candidates = [];
+        foreach ($pool as $word) {
+            if (isset($usedLookup[$word])) {
+                continue;
+            }
+            if ($mode === 'easy') {
+                $candidates[] = $word;
+                continue;
+            }
+
+            $chars = mb_str_split($word);
+            $valid = true;
+
+            foreach ($knownGreens as $pos => $ch) {
+                if (($chars[$pos] ?? '') !== $ch) {
+                    $valid = false;
+                    break;
+                }
+            }
+            if (!$valid) {
+                continue;
+            }
+
+            foreach ($knownGreys as $ch => $_) {
+                if (mb_strpos($word, $ch, 0, 'UTF-8') !== false) {
+                    $valid = false;
+                    break;
+                }
+            }
+            if (!$valid) {
+                continue;
+            }
+
+            if ($mode === 'hard') {
+                foreach ($knownYellows as $ch => $badPositions) {
+                    if (mb_strpos($word, $ch, 0, 'UTF-8') === false) {
+                        $valid = false;
+                        break;
+                    }
+                    foreach ($badPositions as $badPos => $_) {
+                        if (($chars[$badPos] ?? '') === $ch) {
+                            $valid = false;
+                            break 2;
+                        }
+                    }
+                }
+                if (!$valid) {
+                    continue;
+                }
+                foreach ($minCharCounts as $ch => $minCnt) {
+                    if ($minCnt > 1 && mb_substr_count($word, $ch, 'UTF-8') < $minCnt) {
+                        $valid = false;
+                        break;
+                    }
+                }
+                if (!$valid) {
+                    continue;
+                }
+            }
+
+            $candidates[] = $word;
+        }
+        return $candidates;
+    };
+
+    $mode = in_array($normDiff, ['easy', 'medium', 'hard'], true) ? $normDiff : 'medium';
+    $modesToTry = $mode === 'hard'
+        ? ['hard', 'medium', 'easy']
+        : ($mode === 'medium' ? ['medium', 'easy'] : ['easy']);
+
+    foreach ($modesToTry as $tryMode) {
+        $cands = $filterPool($primaryPool, $tryMode);
+        if (!empty($cands)) {
+            return $cands[array_rand($cands)];
+        }
+        if ($primaryPool !== $dictionary) {
+            $cands = $filterPool($dictionary, $tryMode);
+            if (!empty($cands)) {
+                return $cands[array_rand($cands)];
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Detects whether WordClash Party has a pending bot leader choice or bot guess.
+ */
+function wcpFindPendingBotAction(array $state, array $players): ?array
+{
+    $phase = (string) ($state['phase'] ?? '');
+    if (!in_array($phase, ['leader_choose', 'playing'], true)) {
+        return null;
+    }
+
+    $botsById = [];
+    foreach ($players as $player) {
+        if (!is_array($player) || (int) ($player['is_bot'] ?? 0) !== 1) {
+            continue;
+        }
+        $pid = (string) ($player['user_id'] ?? $player['id'] ?? '');
+        if ($pid !== '') {
+            $botsById[$pid] = $player;
+        }
+    }
+
+    if (empty($botsById)) {
+        return null;
+    }
+
+    $leaderId = (string) ($state['leader_id'] ?? '');
+
+    if ($phase === 'leader_choose') {
+        if ($leaderId !== '' && isset($botsById[$leaderId]) && !empty($state['candidate_words'])) {
+            return [
+                'bot_user_id' => $leaderId,
+                'difficulty' => strtolower(trim((string) ($botsById[$leaderId]['bot_difficulty'] ?? 'medium'))),
+                'delay_ms' => random_int(1100, 1600),
+                'action' => 'leader_choose',
+            ];
+        }
+        return null;
+    }
+
+    // phase === 'playing'
+    if (empty($state['secret_word'])) {
+        return null;
+    }
+
+    $limit = max(1, (int) ($state['attempt_limit'] ?? 6));
+    $selectedBot = null;
+    $selectedAttempts = PHP_INT_MAX;
+    $selectedLastTs = PHP_INT_MAX;
+
+    foreach ($botsById as $botId => $bot) {
+        if ($botId === $leaderId) {
+            continue;
+        }
+        if (!empty($state['guessed'][$botId])) {
+            continue;
+        }
+        $attempts = is_array($state['guesses'][$botId] ?? null) ? $state['guesses'][$botId] : [];
+        $count = count($attempts);
+        if ($count >= $limit) {
+            continue;
+        }
+        $lastEntry = $count > 0 ? $attempts[$count - 1] : null;
+        $lastTs = is_array($lastEntry) ? (int) ($lastEntry['timestamp'] ?? 0) : 0;
+
+        if (
+            $selectedBot === null
+            || $count < $selectedAttempts
+            || ($count === $selectedAttempts && $lastTs < $selectedLastTs)
+        ) {
+            $selectedBot = $bot;
+            $selectedBot['_pid'] = $botId;
+            $selectedAttempts = $count;
+            $selectedLastTs = $lastTs;
+        }
+    }
+
+    if ($selectedBot === null) {
+        return null;
+    }
+
+    $diff = strtolower(trim((string) ($selectedBot['bot_difficulty'] ?? 'medium')));
+    if ($diff === 'easy') {
+        $delayMs = random_int(3200, 4800);
+    } elseif ($diff === 'hard') {
+        $delayMs = random_int(1500, 2600);
+    } else {
+        $delayMs = random_int(2200, 3600);
+    }
+
+    return [
+        'bot_user_id' => (string) $selectedBot['_pid'],
+        'difficulty' => $diff,
+        'delay_ms' => $delayMs,
+        'action' => 'guess',
+    ];
+}
+
+/**
+ * Executes one atomic server-side WordClash Party bot step.
+ *
+ * @return array{changed: bool, acted: bool, state: array}
+ */
+function wcpAdvanceBotStep($pdo, array $room, array &$state, array $players): array
+{
+    $pending = wcpFindPendingBotAction($state, $players);
+    if ($pending === null) {
+        return ['changed' => false, 'acted' => false, 'state' => $state];
+    }
+
+    $action = (string) ($pending['action'] ?? '');
+    $botId = (string) ($pending['bot_user_id'] ?? '');
+    $wordLength = (int) ($state['word_length'] ?? 5);
+
+    if ($action === 'leader_choose') {
+        $candidates = array_values(array_filter(array_map('wcpNormalizeWord', $state['candidate_words'] ?? [])));
+        $validCandidates = [];
+        $enforceActive = wcpUsesActiveTargetPolicy($state);
+        foreach ($candidates as $cand) {
+            if (!$enforceActive || wcpIsActiveTargetWord($cand, $wordLength)) {
+                $validCandidates[] = $cand;
+            }
+        }
+        if (empty($validCandidates)) {
+            $rebuilt = wcpBuildCandidateWords($wordLength, 4);
+            foreach ($rebuilt as $cand) {
+                $norm = wcpNormalizeWord($cand);
+                if (!$enforceActive || wcpIsActiveTargetWord($norm, $wordLength)) {
+                    $validCandidates[] = $norm;
+                }
+            }
+        }
+        if (empty($validCandidates)) {
+            return ['changed' => false, 'acted' => false, 'state' => $state];
+        }
+
+        $chosen = $validCandidates[array_rand($validCandidates)];
+        $state['secret_word'] = $chosen;
+        $state['candidate_words'] = [];
+        $state['phase'] = 'playing';
+        $state['round_started_at'] = time();
+        $state['rerolls'] = 0;
+
+        return ['changed' => true, 'acted' => true, 'state' => $state];
+    }
+
+    if ($action === 'guess') {
+        $difficulty = (string) ($pending['difficulty'] ?? 'medium');
+        $botHistory = is_array($state['guesses'][$botId] ?? null) ? $state['guesses'][$botId] : [];
+        $usedWords = array_values(array_filter(array_map(static fn($e) => (string) ($e['word'] ?? ''), $botHistory)));
+
+        $dictionary = wcpLoadWords($wordLength);
+        $targetWords = wcpLoadTargetWords($wordLength);
+        $guess = wcpPickBotGuess($difficulty, $botHistory, $usedWords, $dictionary, $targetWords);
+        if ($guess === null || $guess === '') {
+            return ['changed' => false, 'acted' => false, 'state' => $state];
+        }
+
+        $res = wcpApplyGuess($pdo, $room, $state, $botId, $guess);
+        if (($res['status'] ?? 'error') === 'ok') {
+            return ['changed' => true, 'acted' => true, 'state' => $state];
+        }
+    }
+
+    return ['changed' => false, 'acted' => false, 'state' => $state];
 }

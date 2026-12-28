@@ -213,7 +213,7 @@ function renderWordClash(res) {
     let isGameOver = state.phase === 'game_over';
     let modal = document.getElementById('wc-victory-modal');
 
-    if ((isIntermission || isGameOver) && state.winner_id) {
+    if (isIntermission || isGameOver) {
         if (!modal) {
             modal = document.createElement('div');
             modal.id = 'wc-victory-modal';
@@ -222,9 +222,10 @@ function renderWordClash(res) {
             wrapper.appendChild(modal);
         }
 
-        let winner = res.players.find(p => String(p.id) === String(state.winner_id));
+        let hasWinner = state.winner_id !== null && state.winner_id !== undefined && state.winner_id !== '';
+        let winner = hasWinner ? res.players.find(p => String(p.id) === String(state.winner_id)) : null;
         let wName = winner ? (winner.first_name || winner.username) : 'Гений слов';
-        let isMe = String(state.winner_id) === String(res.user.id);
+        let isMe = hasWinner && String(state.winner_id) === String(res.user.id);
 
         // Only update if content/winner changed
         let modalHash = `v2-${state.phase}-${state.winner_id}-${state.secret_word}-${JSON.stringify(state.scores)}`;
@@ -253,7 +254,7 @@ function renderWordClash(res) {
                     <div class="text-white-50 small mb-3">${roundSubtitle}</div>
                     
                     <div class="wc-victory-subtitle">
-                        ${isMe ? 'Вы угадали слово и заработали 10 баллов!' : `Угадал <b>${wName}</b>`}
+                        ${!hasWinner ? 'Никто не угадал слово за отведённые попытки' : (isMe ? 'Вы угадали слово и заработали 10 баллов!' : `Угадал <b>${wName}</b>`)}
                     </div>
 
                     <div class="wc-leaderboard">
