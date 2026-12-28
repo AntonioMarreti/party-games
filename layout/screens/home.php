@@ -35,13 +35,8 @@
 
         <div class="home-secondary-actions">
             <button type="button" class="btn-unstyled home-secondary-action" data-bs-toggle="modal" data-bs-target="#joinModal">
-                <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
-                <span>Войти по коду</span>
-            </button>
-            <button type="button" class="btn-unstyled home-secondary-action"
-                onclick="switchTab('games'); if (window.switchRoomsMode) window.switchRoomsMode('live');">
-                <i class="bi bi-people" aria-hidden="true"></i>
-                <span>Открытые комнаты</span>
+                <i class="bi bi-qr-code-scan" aria-hidden="true"></i>
+                <span>Войти по коду или QR</span>
             </button>
         </div>
 

@@ -338,23 +338,24 @@ body.tg-dark-theme.dark-mode .home-primary-cta > .bi-chevron-right {
 
 .home-secondary-actions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    grid-template-columns: 1fr;
+    gap: 8px;
 }
 
 .home-secondary-action {
-    min-height: 42px;
+    width: 100%;
+    min-height: 44px;
     display: flex !important;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 9px 10px;
+    gap: 8px;
+    padding: 10px 14px;
     border-radius: 15px;
     border: 1px solid var(--home-surface-border) !important;
     background: var(--home-surface-action-bg) !important;
     color: var(--home-surface-text) !important;
     box-shadow: var(--thermal-shadow-soft, 0 6px 16px color-mix(in srgb, var(--app-text), transparent 94%));
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 800;
     white-space: nowrap;
 }
@@ -613,15 +614,15 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .home-public-join-btn {
-    width: 100%;
-    min-height: 44px;
-    min-width: 78px;
+    width: auto;
+    min-height: 36px;
+    min-width: 74px;
     padding: 0 14px;
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 800;
     flex-shrink: 0;
 }
 
@@ -665,22 +666,34 @@ body.tg-dark-theme.thermal-safe #tab-home .home-flow .home-section-link {
 }
 
 .home-public-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-direction: column;
     gap: 8px;
 }
 
 .home-public-room-row {
     display: flex;
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 10px;
+    gap: 10px;
+    padding: 10px 12px;
     border-radius: 14px;
     border: 1px solid var(--home-surface-border);
     background: var(--home-surface-chip-bg);
     min-width: 0;
+}
+
+.home-public-room-title {
+    color: var(--home-surface-text);
+    font-size: 14px;
+    line-height: 1.25;
+}
+
+.home-public-lock-icon {
+    font-size: 11px;
+    color: var(--home-surface-muted);
+    vertical-align: 1px;
 }
 
 .home-public-room-row:first-child {

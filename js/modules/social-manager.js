@@ -445,7 +445,7 @@ function renderDailyTaskModalRow(task) {
             <button type="button" class="btn-unstyled daily-task-modal-status daily-task-modal-status-claim ${isLoading ? 'is-loading' : ''}"
                 onclick="event.stopPropagation(); claimDailyTaskReward(${taskId}, '${code}')"
                 aria-label="Забрать ${reward} XP">
-                ${isLoading ? '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>' : `Забрать +${reward} XP`}
+                ${isLoading ? '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>' : 'Забрать'}
             </button>
         `;
     } else if (isClaimed) {
@@ -2213,13 +2213,13 @@ function switchAvatarTab(tab) {
     if (pane) pane.style.display = 'block';
 
     document.querySelectorAll('[id^="tab-btn-"]').forEach(el => {
-        el.classList.remove('bg-white', 'shadow-sm', 'text-primary');
+        el.classList.remove('active', 'bg-white', 'shadow-sm', 'text-primary');
         el.classList.add('text-muted');
     });
 
     const btn = document.getElementById(`tab-btn-${tab}`);
     if (btn) {
-        btn.classList.add('bg-white', 'shadow-sm', 'text-primary');
+        btn.classList.add('active');
         btn.classList.remove('text-muted');
     }
 

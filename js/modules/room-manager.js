@@ -46,11 +46,14 @@ async function createRoom() {
     if (isCreateRoomPending) return;
 
     const passInput = document.getElementById('create-room-pass');
+    const passToggle = document.getElementById('create-room-pass-toggle');
     const titleInput = document.getElementById('create-room-title');
 
     // Check if element exists before accessing checked. If not (old modal?), default false.
     const publicCheckbox = document.getElementById('create-room-public');
     const isPublic = publicCheckbox ? publicCheckbox.checked : false;
+    const usePassword = !passToggle || passToggle.type !== 'checkbox' || passToggle.checked;
+    const roomPassword = (usePassword && passInput) ? passInput.value : '';
 
     const roomTitle = (titleInput && titleInput.value.trim()) ? titleInput.value.trim() : 'Party Game';
 
@@ -59,7 +62,7 @@ async function createRoom() {
     isCreateRoomPending = true;
     setPollingSuspended(true);
     try {
-        const res = await window.apiRequest({ action: 'create_room', password: passInput ? passInput.value : '' });
+        const res = await window.apiRequest({ action: 'create_room', password: roomPassword });
         if (res.status === 'ok') {
             markReplayFlowCompleted();
 
@@ -235,14 +238,20 @@ function toggleJoinRoomPassword(forceOpen = null) {
 
 function toggleCreateRoomPassword(forceOpen = null) {
     const wrap = document.getElementById('create-room-pass-wrap');
-    const toggleBtn = document.getElementById('create-room-pass-toggle');
+    const toggleEl = document.getElementById('create-room-pass-toggle');
     const passInput = document.getElementById('create-room-pass');
     if (!wrap) return;
 
     const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
     wrap.hidden = !shouldOpen;
-    if (toggleBtn) {
-        toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    if (toggleEl) {
+        if (toggleEl.type === 'checkbox') {
+            toggleEl.checked = shouldOpen;
+        }
+        toggleEl.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+    if (!shouldOpen && passInput) {
+        passInput.value = '';
     }
     if (shouldOpen && passInput) {
         setTimeout(() => passInput.focus(), 40);
@@ -537,18 +546,12 @@ async function loadPublicRooms() {
             const safeTitle = isLobbyRoom
                 ? 'Открытая комната'
                 : (window.safeHTML(r.title) || gameMeta.name || ('Комната ' + window.safeHTML(r.host_name)));
-            const safeDescription = isLobbyRoom
-                ? 'Игра ещё не выбрана'
-                : 'Можно присоединиться';
             const hostName = window.safeHTML(r.host_name || 'Хост');
             const gameName = window.safeHTML(gameMeta.name);
-            const playersWaitingText = roomSafeHtml(getWaitingPlayersText(r.players_count || 1));
+            const waitingShortText = roomSafeHtml(getWaitingShortText(r.players_count || 1));
             const lockBadge = Number(r.has_password) === 1
-                ? `<span class="public-room-badge"><i class="bi bi-lock-fill me-1"></i>Пароль</span>`
-                : `<span class="public-room-badge"><i class="bi bi-unlock me-1"></i>Открытая</span>`;
-            const gameBadge = isLobbyRoom
-                ? `<span class="public-room-badge"><i class="bi bi-grid-3x3-gap me-1"></i>Выбор игры</span>`
-                : `<span class="public-room-badge"><i class="bi bi-controller me-1"></i>${gameName}</span>`;
+                ? `<span class="public-room-lock-badge" title="Комната с паролем" aria-label="Комната с паролем"><i class="bi bi-lock-fill" aria-hidden="true"></i></span>`
+                : '';
 
             const roomHtml = `
                 <div class="public-room-main">
@@ -557,20 +560,18 @@ async function loadPublicRooms() {
                             <div class="public-room-game-icon" style="background:${gameMeta.bgColor}; color:${gameMeta.color};">
                                 <i class="bi ${gameMeta.icon}"></i>
                             </div>
-                            <div class="min-w-0">
-                                <div class="fw-bold public-room-title">${safeTitle}</div>
-                                <div class="small text-muted public-room-description">${safeDescription}</div>
+                            <div class="public-room-copy">
+                                <div class="public-room-title-row">
+                                    <div class="fw-bold public-room-title">${safeTitle}</div>
+                                    ${lockBadge}
+                                </div>
+                                <div class="public-room-submeta">${isLobbyRoom ? 'Выбор игры' : gameName} · Хост: ${hostName}</div>
                             </div>
                         </div>
-                        <div class="public-room-side">
-                            <div class="public-room-count">${playersWaitingText}</div>
-                            <button type="button" class="room-card-primary-btn">Войти</button>
-                        </div>
                     </div>
-                    <div class="public-room-meta-row">
-                        ${gameBadge}
-                        ${lockBadge}
-                        <span class="public-room-host">Хост: ${hostName}</span>
+                    <div class="public-room-footer">
+                        <div class="public-room-count"><i class="bi bi-people-fill" aria-hidden="true"></i><span>${waitingShortText}</span></div>
+                        <button type="button" class="room-card-primary-btn">Войти</button>
                     </div>
                 </div>
             `;
@@ -583,9 +584,9 @@ async function loadPublicRooms() {
                 div.style.cursor = 'pointer';
                 if (isHomeContainer) {
                     div.innerHTML = `
-                        <div class="min-w-0">
-                            <div class="fw-bold text-truncate">${safeTitle}</div>
-                            <div class="home-public-meta">${isLobbyRoom ? 'Выбор игры' : gameName} · ${playersWaitingText}</div>
+                        <div class="min-w-0 flex-grow-1">
+                            <div class="fw-bold text-truncate home-public-room-title">${safeTitle}${Number(r.has_password) === 1 ? ' <i class="bi bi-lock-fill home-public-lock-icon" aria-hidden="true"></i>' : ''}</div>
+                            <div class="home-public-meta text-truncate">${isLobbyRoom ? 'Выбор игры' : gameName} · ${waitingShortText}</div>
                         </div>
                         <button type="button" class="btn btn-primary rounded-pill home-public-join-btn" onclick="event.stopPropagation(); handleRoomJoinByData('${r.room_code}', ${Number(r.has_password) === 1 ? 1 : 0}, '${String(safeTitle).replace(/'/g, "\\'")}')">Войти</button>
                     `;
@@ -793,6 +794,14 @@ function getWaitingPlayersText(count) {
     return `${value} ${noun} ${verb}`;
 }
 
+function getWaitingShortText(count) {
+    const value = Math.max(0, Number(count || 0));
+    const lastTwo = value % 100;
+    const last = value % 10;
+    const verb = last === 1 && lastTwo !== 11 ? 'ждёт' : 'ждут';
+    return `${value} ${verb}`;
+}
+
 function getScheduledSubscribersText(count) {
     const value = Math.max(0, Number(count || 0));
     const lastTwo = value % 100;
@@ -854,10 +863,12 @@ function resetScheduledGameModalMode() {
     const titleEl = document.getElementById('scheduled-game-modal-title');
     const submitBtn = document.getElementById('scheduled-game-submit');
     const select = document.getElementById('scheduled-game-type');
+    const editHint = document.getElementById('scheduled-game-edit-hint');
     if (editIdInput) editIdInput.value = '';
     if (titleEl) titleEl.innerText = 'Собери игру';
     if (submitBtn) submitBtn.innerText = 'Собрать игру';
     if (select) select.disabled = false;
+    if (editHint) editHint.hidden = true;
 }
 
 function populateScheduledGameForm(defaultGameType = null) {
@@ -917,10 +928,12 @@ function rescheduleScheduledGame(id) {
     const minInput = document.getElementById('scheduled-game-min-players');
     const maxInput = document.getElementById('scheduled-game-max-players');
     const descriptionInput = document.getElementById('scheduled-game-description');
+    const editHint = document.getElementById('scheduled-game-edit-hint');
 
     if (editIdInput) editIdInput.value = String(game.id || id);
     if (titleEl) titleEl.innerText = 'Перенести игру';
     if (submitBtn) submitBtn.innerText = 'Перенести';
+    if (editHint) editHint.hidden = false;
     if (select) {
         select.value = game.game_type || select.value;
         select.disabled = true;

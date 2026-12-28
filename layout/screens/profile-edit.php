@@ -9,7 +9,7 @@
         </div>
 
         <!-- Compact Avatar & Name Section -->
-        <div class="d-flex align-items-center gap-3 mb-4 p-3 rounded-4"
+        <div class="d-flex align-items-center gap-3 mb-3 p-3 rounded-4"
             style="background: var(--bg-card); border: 1px solid var(--border-glass);">
             <div id="avatar-preview-area" class="flex-shrink-0"
                 style="width: 70px; height: 70px; border-radius: 50%; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.1); border: 2px solid var(--bg-app);">
@@ -54,7 +54,7 @@
                     </div>
                     <!-- Emoji Picker Container -->
                     <div id="emoji-picker-container" class="emoji-grid-scrollable no-scrollbar"
-                        style="max-height: 180px; overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;">
+                        style="max-height: 148px; overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;">
                         <!-- Populated by JS -->
                     </div>
                 </div>
@@ -198,7 +198,7 @@
                         <button class="btn btn-light rounded-4 py-3 flex-grow-1 fw-bold"
                             onclick="closeAvatarEditor()">Отмена</button>
                         <button class="btn btn-primary rounded-4 py-3 flex-grow-1 fw-bold"
-                            style="background: linear-gradient(135deg, var(--primary-color) 0%, var(--accent-color) 100%); border: none;"
+                            style="background: var(--app-accent); color: var(--app-accent-text); border: none;"
                             onclick="saveDrawnAvatar()">
                             Готово
                         </button>
@@ -208,16 +208,17 @@
 
         </div>
 
-        <button class="btn btn-primary w-100 py-3 rounded-4 fw-bold mt-2"
-            style="background: linear-gradient(135deg, var(--primary-color) 0%, var(--accent-color) 100%); border: none;"
-            onclick="saveProfile()">
-            Сохранить
-        </button>
-        <button type="button" class="btn btn-link w-100 mt-2 text-muted text-decoration-none"
-            style="min-height: 44px; display: inline-flex; align-items: center; justify-content: center;"
-            onclick="pendingAvatar=null; updatePreview();">
-            Сбросить аватар
-        </button>
+        <div class="profile-edit-actions">
+            <button class="btn btn-primary w-100 py-3 rounded-4 fw-bold profile-edit-save-btn"
+                onclick="saveProfile()">
+                Сохранить
+            </button>
+            <button type="button" class="btn btn-link w-100 mt-1 text-muted text-decoration-none"
+                style="min-height: 40px; display: inline-flex; align-items: center; justify-content: center;"
+                onclick="pendingAvatar=null; updatePreview();">
+                Сбросить аватар
+            </button>
+        </div>
     </div>
 </div>
 

@@ -7,8 +7,7 @@
 
     <div class="content-wrapper pt-4">
         <!-- Tabs -->
-        <ul class="nav nav-pills nav-fill mb-3 rounded-pill p-1 shadow-sm mx-3"
-            style="background: var(--bg-secondary);">
+        <ul class="nav nav-pills nav-fill mb-3 rounded-pill p-1 shadow-sm mx-3 leaderboard-tabs">
             <li class="nav-item">
                 <a class="nav-link active rounded-pill d-flex align-items-center justify-content-center" style="min-height: 44px;" id="btn-lb-global" data-bs-toggle="pill" href="#tab-lb-global"
                     onclick="loadLeaderboardList('global')">Глобальный</a>

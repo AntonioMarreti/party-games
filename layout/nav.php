@@ -16,3 +16,4 @@
         <span>Профиль</span>
     </button>
 </div>
+<div class="bottom-nav-scrim" aria-hidden="true"></div>

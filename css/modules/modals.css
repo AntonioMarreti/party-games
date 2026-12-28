@@ -605,6 +605,13 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     margin-bottom: 6px;
 }
 
+.lobby-modal-label-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
 .lobby-modal-label {
     display: block;
     font-size: 13px;
@@ -702,7 +709,7 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 .lobby-modal-paste-btn::after {
     content: '';
     position: absolute;
-    inset: -7px -4px;
+    inset: -7px -2px;
 }
 
 .lobby-modal-paste-btn:active {
@@ -712,43 +719,49 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 
 .lobby-modal-pass-toggle {
     position: relative;
-    min-height: 34px;
-    width: fit-content;
-    align-self: flex-start;
-    padding: 6px 12px;
-    border-radius: 999px;
-    display: inline-flex;
+    min-height: 44px;
+    width: 100%;
+    align-self: stretch;
+    padding: 10px 14px;
+    border-radius: 14px;
+    display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1.2;
-    color: var(--app-accent-ink, var(--app-accent)) !important;
-    background: var(--app-accent-soft);
-    border: 1px solid color-mix(in srgb, var(--app-accent-ink, var(--app-accent)) 24%, transparent);
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.25;
+    color: var(--app-text) !important;
+    background: var(--app-bg);
+    border: 1px solid color-mix(in srgb, var(--app-border), var(--app-text) 12%);
     text-decoration: none !important;
     cursor: pointer;
-    transition: background-color 0.15s ease, transform 0.12s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
-.lobby-modal-pass-toggle::after {
-    content: '';
-    position: absolute;
-    inset: -5px -4px;
+.lobby-modal-pass-toggle-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
 }
 
 .lobby-modal-pass-toggle:active {
-    transform: scale(0.97);
-    background: color-mix(in srgb, var(--primary-color) 15%, transparent);
+    transform: scale(0.985);
+    background: color-mix(in srgb, var(--app-text) 5%, var(--app-bg));
 }
 
 .lobby-modal-pass-toggle .bi-lock {
-    font-size: 12.5px;
-    opacity: 0.85;
+    font-size: 14px;
+    color: var(--app-text-muted);
+    opacity: 1;
+    flex-shrink: 0;
 }
 
 .lobby-modal-pass-chevron {
-    font-size: 11px;
+    font-size: 12px;
+    color: var(--app-text-muted);
+    flex-shrink: 0;
     transition: transform 0.18s ease;
 }
 
@@ -841,31 +854,102 @@ body.thermal-safe .lobby-modal .lobby-modal-primary-btn svg {
     background: color-mix(in srgb, var(--app-accent) 20%, transparent) !important;
 }
 
-.lobby-modal .create-room-public-row {
-    min-height: 48px;
-    padding: 8px 0;
+.lobby-modal .create-room-toggles {
+    display: flex;
+    flex-direction: column;
     border-top: 1px solid var(--app-border);
     border-bottom: 1px solid var(--app-border);
 }
 
-.lobby-modal .create-room-public-switch .form-check-input {
-    width: 48px;
-    height: 40px;
-    min-width: 44px;
-    min-height: 40px;
-    padding: 7px 0;
+.lobby-modal .create-room-public-row {
+    min-height: 54px;
+    padding: 10px 0;
+    border-top: 0;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.lobby-modal .create-room-toggles .create-room-public-row:last-child {
+    border-bottom: 0;
+}
+
+.lobby-modal .create-room-pass-field {
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.lobby-modal .create-room-public-title {
+    font-size: 14.5px;
+    font-weight: 750;
+    line-height: 1.25;
+}
+
+.lobby-modal .create-room-public-help {
+    font-size: 12.5px;
+    font-weight: 550;
+    line-height: 1.3;
+}
+
+.lobby-modal .create-room-public-switch {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 46px;
     margin: 0;
-    border-width: 0;
-    background-clip: content-box;
-    background-origin: content-box;
-    background-color: color-mix(in srgb, var(--app-text) 24%, transparent) !important;
-    border-color: transparent !important;
+    padding: 0;
+}
+
+.lobby-modal .create-room-public-switch .form-check-input {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    width: 46px !important;
+    height: 28px !important;
+    min-width: 46px !important;
+    min-height: 28px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    float: none !important;
+    border: none !important;
+    border-radius: 999px !important;
+    background-color: color-mix(in srgb, var(--app-text) 20%, var(--app-bg)) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    position: relative;
     cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.lobby-modal .create-room-public-switch .form-check-input::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.16), 0 0 1px rgba(0, 0, 0, 0.1);
+    transition: transform 0.2s ease, background-color 0.2s ease;
 }
 
 .lobby-modal .create-room-public-switch .form-check-input:checked {
     background-color: var(--app-accent) !important;
-    border-color: var(--app-accent) !important;
+}
+
+.lobby-modal .create-room-public-switch .form-check-input:checked::after {
+    transform: translateX(18px);
+    background: #FFFFFF;
+}
+
+.lobby-modal .create-room-public-switch .form-check-input:focus-visible {
+    box-shadow: 0 0 0 3px var(--app-focus-ring) !important;
+}
+
+body.thermal-safe .lobby-modal .lobby-modal-pass-toggle {
+    background: var(--app-bg) !important;
+    border-color: color-mix(in srgb, var(--app-border), var(--app-text) 12%) !important;
+    color: var(--app-text) !important;
 }
 
 body.thermal-safe .lobby-modal .modal-content {
@@ -2502,12 +2586,14 @@ body.dark-mode #modal-detailed-stats .rewards-achievement-filter.is-active {
 
 .daily-task-modal-title {
     color: var(--text-main);
-    font-size: 13px;
-    font-weight: 900;
-    line-height: 1.2;
-    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 850;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
 }
 
 .daily-task-modal-description,

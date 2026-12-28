@@ -216,10 +216,16 @@
                     <div class="lobby-modal-field">
                         <div class="lobby-modal-label-row">
                             <label class="lobby-modal-label mb-0" for="join-room-code">Код комнаты</label>
-                            <button type="button" class="btn-unstyled lobby-modal-paste-btn" onclick="pasteJoinRoomCode()">
-                                <i class="bi bi-clipboard-check" aria-hidden="true"></i>
-                                <span>Вставить</span>
-                            </button>
+                            <div class="lobby-modal-label-actions">
+                                <button type="button" class="btn-unstyled lobby-modal-paste-btn" onclick="pasteJoinRoomCode()">
+                                    <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+                                    <span>Вставить</span>
+                                </button>
+                                <button type="button" class="btn-unstyled lobby-modal-paste-btn" onclick="scanQrCode()" aria-label="Сканировать QR">
+                                    <i class="bi bi-qr-code-scan" aria-hidden="true"></i>
+                                    <span>QR</span>
+                                </button>
+                            </div>
                         </div>
                         <input type="text" id="join-room-code"
                             class="form-control lobby-modal-code-input"
@@ -231,8 +237,10 @@
                         class="btn-unstyled lobby-modal-pass-toggle"
                         onclick="toggleJoinRoomPassword()"
                         aria-expanded="false" aria-controls="join-room-pass-wrap">
-                        <i class="bi bi-lock" aria-hidden="true"></i>
-                        <span>У комнаты есть пароль?</span>
+                        <span class="lobby-modal-pass-toggle-left">
+                            <i class="bi bi-lock" aria-hidden="true"></i>
+                            <span>У комнаты есть пароль?</span>
+                        </span>
                         <i class="bi bi-chevron-down lobby-modal-pass-chevron" aria-hidden="true"></i>
                     </button>
 
@@ -241,10 +249,6 @@
                         <input type="password" id="join-room-pass" class="form-control"
                             placeholder="Введите пароль" autocomplete="off">
                     </div>
-
-                    <button type="button" class="btn lobby-modal-secondary-btn" onclick="scanQrCode()">
-                        <i class="bi bi-qr-code-scan me-2"></i>Сканировать QR
-                    </button>
 
                     <button type="submit" class="btn btn-primary lobby-modal-primary-btn">Присоединиться</button>
                 </form>
@@ -270,28 +274,33 @@
                         <input type="text" id="create-room-title" class="form-control"
                             placeholder="Например: Вечерний Бункер">
                     </div>
-                    <button type="button" id="create-room-pass-toggle"
-                        class="btn-unstyled lobby-modal-pass-toggle"
-                        onclick="toggleCreateRoomPassword()"
-                        aria-expanded="false" aria-controls="create-room-pass-wrap">
-                        <i class="bi bi-lock" aria-hidden="true"></i>
-                        <span>Защитить паролем (необязательно)</span>
-                        <i class="bi bi-chevron-down lobby-modal-pass-chevron" aria-hidden="true"></i>
-                    </button>
-                    <div id="create-room-pass-wrap" class="lobby-modal-field" hidden>
-                        <label class="lobby-modal-label" for="create-room-pass">Пароль комнаты</label>
-                        <input type="password" id="create-room-pass" class="form-control"
-                            placeholder="Введите пароль" autocomplete="off">
+                    <div class="create-room-toggles">
+                        <label class="create-room-public-row" for="create-room-pass-toggle">
+                            <span class="create-room-public-copy">
+                                <span class="create-room-public-title">Защитить паролем</span>
+                                <span class="create-room-public-help">Вход в комнату только по паролю</span>
+                            </span>
+                            <span class="form-check form-switch create-room-public-switch">
+                                <input class="form-check-input" type="checkbox" id="create-room-pass-toggle"
+                                    onchange="toggleCreateRoomPassword(this.checked)"
+                                    aria-expanded="false" aria-controls="create-room-pass-wrap">
+                            </span>
+                        </label>
+                        <div id="create-room-pass-wrap" class="lobby-modal-field create-room-pass-field" hidden>
+                            <label class="lobby-modal-label visually-hidden" for="create-room-pass">Пароль комнаты</label>
+                            <input type="password" id="create-room-pass" class="form-control"
+                                placeholder="Введите пароль" autocomplete="off">
+                        </div>
+                        <label class="create-room-public-row" for="create-room-public">
+                            <span class="create-room-public-copy">
+                                <span class="create-room-public-title">Сделать публичной</span>
+                                <span class="create-room-public-help">Комната появится в открытых играх</span>
+                            </span>
+                            <span class="form-check form-switch create-room-public-switch">
+                                <input class="form-check-input" type="checkbox" id="create-room-public">
+                            </span>
+                        </label>
                     </div>
-                    <label class="create-room-public-row" for="create-room-public">
-                        <span class="create-room-public-copy">
-                            <span class="create-room-public-title">Сделать публичной</span>
-                            <span class="create-room-public-help">Комната появится в открытых играх</span>
-                        </span>
-                        <span class="form-check form-switch create-room-public-switch">
-                            <input class="form-check-input" type="checkbox" id="create-room-public">
-                        </span>
-                    </label>
                     <button type="submit" id="create-room-submit" class="btn btn-primary lobby-modal-primary-btn">Создать</button>
                 </form>
             </div>
@@ -344,7 +353,7 @@
                         <textarea id="scheduled-game-description" class="form-control" rows="2"
                             placeholder="Коротко о формате игры"></textarea>
                     </div>
-                    <div class="form-text small">Записавшиеся увидят обновлённое время в расписании.</div>
+                    <div id="scheduled-game-edit-hint" class="form-text small" hidden>Записавшиеся увидят обновлённое время в расписании.</div>
                     <button type="submit" id="scheduled-game-submit" class="btn btn-primary lobby-modal-primary-btn">Собрать игру</button>
                 </form>
             </div>

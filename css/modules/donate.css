@@ -124,13 +124,14 @@
     width: 100%;
     padding: 18px;
     border-radius: 20px;
-    background: var(--accent-gold-gradient);
+    background: var(--accent-gold-gradient) !important;
     border: none;
-    color: var(--accent-gold-text);
+    color: #2B1A00 !important;
+    -webkit-text-fill-color: #2B1A00;
     font-weight: 800;
-    font-size: 18px;
+    font-size: 17px;
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
     box-shadow: 0 4px 15px color-mix(in srgb, var(--accent-gold), transparent 60%);
     position: relative;
     overflow: hidden;

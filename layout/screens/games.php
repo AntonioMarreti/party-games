@@ -4,10 +4,10 @@
         <div class="header-title">Открытые игры</div>
         <div class="header-subtitle">Найдите компанию или запишитесь на игру</div>
         <div class="rooms-search-field">
-            <label for="rooms-search-input" class="rooms-search-label">Поиск комнат</label>
+            <label for="rooms-search-input" class="visually-hidden">Поиск комнат</label>
             <div class="rooms-search-wrap">
                 <i class="bi bi-search rooms-search-icon" aria-hidden="true"></i>
-                <input id="rooms-search-input" type="text" class="search-bar" placeholder="Найти игру..." aria-label="Поиск игр">
+                <input id="rooms-search-input" type="text" class="search-bar" placeholder="Найти комнату или игру..." aria-label="Поиск комнат и игр">
             </div>
         </div>
     </div>

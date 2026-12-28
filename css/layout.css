@@ -114,7 +114,7 @@ body.tg-platform-android .game-detail-action-bar {
 }
 
 .room-content-wrapper {
-    padding-top: calc(80px + var(--app-safe-top));
+    padding-top: max(calc(14px + var(--app-safe-top, 54px)), 64px);
     padding-left: 24px;
     padding-right: 24px;
     padding-bottom: var(--app-bottom-nav-clearance);
@@ -184,7 +184,7 @@ body.tg-dark-theme.dark-mode .header-bg {
     transform: translateX(-50%);
     width: 90%;
     max-width: 380px;
-    background: var(--bottom-nav-bg);
+    background: color-mix(in srgb, var(--bottom-nav-bg) 96%, transparent);
     backdrop-filter: blur(14px) saturate(140%);
     -webkit-backdrop-filter: blur(14px) saturate(140%);
     border-radius: 32px;
@@ -201,17 +201,25 @@ body.tg-dark-theme.dark-mode .header-bg {
     opacity: 1;
 }
 
-.bottom-nav::before {
-    content: '';
-    position: absolute;
-    bottom: calc(-20px - var(--app-safe-bottom));
-    left: 50%;
-    transform: translateX(-50%);
-    width: 100vw;
-    height: calc(140px + var(--app-safe-bottom));
-    background: linear-gradient(to top, var(--app-bg, var(--bg-app)) 20%, transparent 100%);
+.bottom-nav + .bottom-nav-scrim {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(104px + var(--app-safe-bottom));
+    background: linear-gradient(
+        to top,
+        var(--app-bg, var(--bg-app)) 0%,
+        var(--app-bg, var(--bg-app)) 64%,
+        transparent 100%
+    );
     pointer-events: none;
-    z-index: -1;
+    z-index: 9999;
+}
+
+body:has(.bottom-nav[style*="flex"]) .bottom-nav + .bottom-nav-scrim {
+    display: block;
 }
 
 .bottom-nav .nav-item {
@@ -278,7 +286,7 @@ body.tg-dark-theme.dark-mode .header-bg {
 }
 
 .thermal-safe .bottom-nav {
-    background: var(--bottom-nav-bg, var(--thermal-surface-bg-strong)) !important;
+    background: var(--bottom-nav-bg, var(--app-surface)) !important;
     border: 1px solid var(--bottom-nav-border, var(--thermal-border)) !important;
     box-shadow: var(--thermal-shadow-card) !important;
     opacity: 1 !important;

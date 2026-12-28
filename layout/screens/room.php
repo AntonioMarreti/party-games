@@ -87,7 +87,6 @@
             <div id="guest-waiting-msg" class="guest-waiting-card" style="display: none; width: 100%;">
                 <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
                 <span class="guest-waiting-text">Ожидаем старт от ведущего...</span>
-                <button type="button" class="btn room-guest-leave-btn ms-auto" onclick="leaveRoom()">Выйти</button>
             </div>
         </div>
 

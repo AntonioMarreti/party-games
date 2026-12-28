@@ -19,7 +19,7 @@
         <div class="game-detail-action-bar position-absolute bottom-0 start-0 end-0 p-3 border-top"
             style="background: var(--bg-glass-strong); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); pointer-events: auto; padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important; overflow: hidden; border-color: var(--border-glass) !important; z-index: 200;">
             <button class="btn btn-primary w-100 py-3 rounded-4 fw-bold shadow-lg d-flex align-items-center justify-content-center gap-2" id="btn-try-game-now"
-                style="border: none; font-size: 16px; background: var(--header-gradient, var(--primary-color)); letter-spacing: -0.2px; min-height: 52px;">
+                style="border: none; font-size: 16px; background: var(--app-accent, var(--primary-color)); color: var(--app-accent-text); letter-spacing: -0.2px; min-height: 52px;">
                 <i class="bi bi-play-fill" style="font-size: 22px; line-height: 1;"></i>
                 <span>Играть сейчас</span>
             </button>

@@ -94,9 +94,9 @@
 
     <!-- Fixed Bottom Button -->
     <div class="fixed-bottom p-3"
-        style="background: linear-gradient(to top, var(--bg-app) 80%, transparent); z-index: 1000;">
+        style="background: linear-gradient(to top, var(--bg-app) 80%, transparent); z-index: 1000; padding-bottom: max(16px, calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)))) !important;">
         <div class="container" style="max-width: 480px;">
-            <button class="donate-btn-lg clickable w-100 shadow-sm rounded-4 btn-primary" onclick="processDonation()" style="margin: 0; border: none; height: 56px; font-weight: 600; color: #fff; background-color: var(--bs-primary);">
+            <button class="donate-btn-lg clickable w-100 shadow-sm rounded-4" onclick="processDonation()" style="margin: 0; border: none; height: 56px; font-weight: 800;">
                 <span id="donate-btn-text">Поддержать 0 <i class="bi bi-star-fill"></i></span>
             </button>
         </div>
