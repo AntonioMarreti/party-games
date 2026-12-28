@@ -208,29 +208,32 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius: 24px;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold ps-2">Присоединиться</h5>
+                <h5 class="modal-title fw-bold">Присоединиться</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body pt-2">
                 <form class="lobby-modal-form" onsubmit="joinRoom(); return false;">
                     <div class="lobby-modal-field">
-                        <label class="lobby-modal-label" for="join-room-code">Код комнаты</label>
-                        <div class="lobby-code-input-group">
-                            <input type="text" id="join-room-code"
-                                class="form-control lobby-modal-code-input"
-                                placeholder="Введите 6 символов"
-                                autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
-                            <button type="button" class="btn lobby-modal-paste-btn" onclick="pasteJoinRoomCode()">
-                                <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Вставить
+                        <div class="lobby-modal-label-row">
+                            <label class="lobby-modal-label mb-0" for="join-room-code">Код комнаты</label>
+                            <button type="button" class="btn-unstyled lobby-modal-paste-btn" onclick="pasteJoinRoomCode()">
+                                <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+                                <span>Вставить</span>
                             </button>
                         </div>
+                        <input type="text" id="join-room-code"
+                            class="form-control lobby-modal-code-input"
+                            placeholder="Введите 6 символов"
+                            autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
                     </div>
 
                     <button type="button" id="join-room-pass-toggle"
                         class="btn-unstyled lobby-modal-pass-toggle"
                         onclick="toggleJoinRoomPassword()"
                         aria-expanded="false" aria-controls="join-room-pass-wrap">
-                        У комнаты есть пароль?
+                        <i class="bi bi-lock" aria-hidden="true"></i>
+                        <span>У комнаты есть пароль?</span>
+                        <i class="bi bi-chevron-down lobby-modal-pass-chevron" aria-hidden="true"></i>
                     </button>
 
                     <div id="join-room-pass-wrap" class="lobby-modal-field" hidden>
@@ -255,7 +258,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius: 24px;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold ps-2" id="create-modal-title">Новая комната</h5>
+                <h5 class="modal-title fw-bold" id="create-modal-title">Новая комната</h5>
                 <button type="button" class="btn-close" onclick="closeCreateRoomModal(event)"
                     aria-label="Закрыть"></button>
             </div>
@@ -267,8 +270,16 @@
                         <input type="text" id="create-room-title" class="form-control"
                             placeholder="Например: Вечерний Бункер">
                     </div>
-                    <div class="lobby-modal-field">
-                        <label class="lobby-modal-label" for="create-room-pass">Пароль комнаты (необязательно)</label>
+                    <button type="button" id="create-room-pass-toggle"
+                        class="btn-unstyled lobby-modal-pass-toggle"
+                        onclick="toggleCreateRoomPassword()"
+                        aria-expanded="false" aria-controls="create-room-pass-wrap">
+                        <i class="bi bi-lock" aria-hidden="true"></i>
+                        <span>Защитить паролем (необязательно)</span>
+                        <i class="bi bi-chevron-down lobby-modal-pass-chevron" aria-hidden="true"></i>
+                    </button>
+                    <div id="create-room-pass-wrap" class="lobby-modal-field" hidden>
+                        <label class="lobby-modal-label" for="create-room-pass">Пароль комнаты</label>
                         <input type="password" id="create-room-pass" class="form-control"
                             placeholder="Введите пароль" autocomplete="off">
                     </div>
@@ -293,7 +304,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius: 24px;">
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold ps-2" id="scheduled-game-modal-title">Собери игру</h5>
+                <h5 class="modal-title fw-bold" id="scheduled-game-modal-title">Собери игру</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body pt-2">

@@ -95,6 +95,8 @@ body.modal-open {
     border-color: var(--app-border, var(--border-glass)) !important;
     color: var(--app-text, var(--text-main)) !important;
     box-shadow: var(--shadow-strong) !important;
+    border-radius: 26px !important;
+    padding: 20px 20px 22px !important;
 }
 
 .lobby-modal .modal-header,
@@ -103,20 +105,24 @@ body.modal-open {
 }
 
 .lobby-modal .modal-header {
-    padding-bottom: 10px !important;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 0 12px 0 !important;
 }
 
 .lobby-modal .modal-body {
-    padding-top: 0 !important;
-    padding-bottom: 4px !important;
+    padding: 0 !important;
 }
 
 .lobby-modal .modal-title {
     color: var(--app-text, var(--text-main)) !important;
-    font-size: 24px;
+    font-size: 21px;
     font-weight: 850;
-    line-height: 1.14;
-    letter-spacing: 0;
+    line-height: 1.18;
+    letter-spacing: -0.01em;
+    margin: 0;
 }
 
 .lobby-modal .form-label,
@@ -577,13 +583,21 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
 }
 
 .lobby-modal-field {
     width: 100%;
     display: flex;
     flex-direction: column;
+}
+
+.lobby-modal-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
 }
 
 .lobby-modal-label {
@@ -605,11 +619,11 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 
 .lobby-modal .form-control,
 .lobby-modal .form-select {
-    min-height: 48px;
-    padding: 11px 14px;
-    border-radius: 16px !important;
-    background-color: var(--bg-app) !important;
-    border: 1px solid var(--border-main) !important;
+    min-height: 46px;
+    padding: 10px 14px;
+    border-radius: 14px !important;
+    background-color: color-mix(in srgb, var(--text-main) 4.5%, var(--app-surface-raised, var(--bg-card, #ffffff))) !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 14%, transparent) !important;
     color: var(--text-main) !important;
     font-size: 16px;
     font-weight: 600;
@@ -622,12 +636,12 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 }
 
 .lobby-modal textarea.form-control {
-    min-height: 76px;
+    min-height: 72px;
 }
 
 .lobby-modal .form-control::placeholder {
     color: var(--app-text-muted, var(--text-muted)) !important;
-    opacity: 0.42 !important;
+    opacity: 0.56 !important;
     font-weight: 400 !important;
     text-transform: none !important;
     letter-spacing: normal !important;
@@ -636,22 +650,10 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 
 .lobby-modal .form-control:focus,
 .lobby-modal .form-select:focus {
-    background-color: var(--bg-app) !important;
+    background-color: color-mix(in srgb, var(--text-main) 2.5%, var(--app-surface-raised, var(--bg-card, #ffffff))) !important;
     border-color: var(--primary-color) !important;
     color: var(--text-main) !important;
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color), transparent 85%) !important;
-}
-
-.lobby-code-input-group {
-    display: flex;
-    align-items: stretch;
-    gap: 8px;
-    width: 100%;
-}
-
-.lobby-code-input-group .form-control {
-    flex: 1 1 auto;
-    min-width: 0;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color), transparent 84%) !important;
 }
 
 .lobby-modal-code-input {
@@ -671,62 +673,128 @@ body.tg-dark-theme #gameSelectorModal .game-selector-bottom-btn {
 }
 
 .lobby-modal-paste-btn {
+    position: relative;
     flex: 0 0 auto;
     width: auto !important;
-    min-width: 96px;
-    min-height: 48px;
-    padding: 0 14px;
-    border-radius: 16px !important;
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: 999px !important;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    gap: 5px;
+    font-size: 12.5px;
     font-weight: 700;
+    line-height: 1.1;
     white-space: nowrap;
-    border: 1px solid var(--border-main) !important;
-    background: var(--app-surface, var(--bg-card)) !important;
+    border: 1px solid color-mix(in srgb, var(--primary-color) 22%, transparent) !important;
+    background: color-mix(in srgb, var(--primary-color) 10%, transparent) !important;
     color: var(--primary-color) !important;
     box-shadow: none !important;
+    transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.lobby-modal-paste-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px -4px;
 }
 
 .lobby-modal-paste-btn:active {
-    transform: scale(0.97);
+    transform: scale(0.96);
+    background: color-mix(in srgb, var(--primary-color) 18%, transparent) !important;
 }
 
 .lobby-modal-pass-toggle {
-    min-height: 44px;
-    min-width: 44px;
+    position: relative;
+    min-height: 34px;
     width: fit-content;
     align-self: flex-start;
-    padding: 8px 4px;
+    padding: 6px 12px;
+    border-radius: 999px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
     color: var(--primary-color) !important;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    background: color-mix(in srgb, var(--primary-color) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--primary-color) 16%, transparent);
+    text-decoration: none !important;
     cursor: pointer;
+    transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.lobby-modal-pass-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -5px -4px;
+}
+
+.lobby-modal-pass-toggle:active {
+    transform: scale(0.97);
+    background: color-mix(in srgb, var(--primary-color) 15%, transparent);
+}
+
+.lobby-modal-pass-toggle .bi-lock {
+    font-size: 12.5px;
+    opacity: 0.85;
+}
+
+.lobby-modal-pass-chevron {
+    font-size: 11px;
+    transition: transform 0.18s ease;
+}
+
+.lobby-modal-pass-toggle[aria-expanded="true"] .lobby-modal-pass-chevron {
+    transform: rotate(180deg);
 }
 
 .lobby-modal .btn-close,
 #scheduledGameModal .btn-close {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
+    position: relative;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
     padding: 0;
-    margin: 0;
+    margin: 0 0 0 auto !important;
+    border-radius: 50%;
+    background-color: rgba(15, 23, 42, 0.07);
+    background-size: 11px;
+    background-position: center;
+    background-repeat: no-repeat;
+    opacity: 0.72;
     box-sizing: border-box;
     flex-shrink: 0;
+    transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.lobby-modal .btn-close::after,
+#scheduledGameModal .btn-close::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+}
+
+.lobby-modal .btn-close:focus,
+#scheduledGameModal .btn-close:focus {
+    box-shadow: none;
+}
+
+.lobby-modal .btn-close:active,
+#scheduledGameModal .btn-close:active {
+    opacity: 1;
+    transform: scale(0.92);
+    background-color: rgba(15, 23, 42, 0.13);
 }
 
 .lobby-modal-primary-btn,
 .lobby-modal-secondary-btn {
-    min-height: 52px;
-    border-radius: 16px !important;
-    font-size: 16px;
+    min-height: 48px;
+    border-radius: 15px !important;
+    font-size: 15.5px;
     font-weight: 800;
     line-height: 1.2;
 }
@@ -758,28 +826,35 @@ body.thermal-safe .lobby-modal .lobby-modal-primary-btn svg {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid rgba(108, 92, 231, 0.2) !important;
-    background: rgba(108, 92, 231, 0.06) !important;
+    border: 1px solid color-mix(in srgb, var(--primary-color) 22%, transparent) !important;
+    background: color-mix(in srgb, var(--primary-color) 8%, transparent) !important;
     color: var(--primary-color) !important;
     box-shadow: none !important;
 }
 
 .lobby-modal-secondary-btn:active {
-    background: rgba(108, 92, 231, 0.1) !important;
+    background: color-mix(in srgb, var(--primary-color) 14%, transparent) !important;
+}
+
+.lobby-modal .create-room-public-row {
+    min-height: 48px;
+    padding: 8px 0;
+    border-top: 1px solid color-mix(in srgb, var(--text-main) 12%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--text-main) 12%, transparent);
 }
 
 .lobby-modal .create-room-public-switch .form-check-input {
-    width: 52px;
-    height: 44px;
+    width: 48px;
+    height: 40px;
     min-width: 44px;
-    min-height: 44px;
-    padding: 9px 0;
+    min-height: 40px;
+    padding: 7px 0;
     margin: 0;
     border-width: 0;
     background-clip: content-box;
     background-origin: content-box;
-    background-color: rgba(148, 163, 184, 0.34) !important;
-    border-color: rgba(148, 163, 184, 0.16) !important;
+    background-color: color-mix(in srgb, var(--text-main) 22%, transparent) !important;
+    border-color: transparent !important;
     cursor: pointer;
 }
 
@@ -797,14 +872,21 @@ body.thermal-safe .lobby-modal .modal-content {
 }
 
 body.thermal-safe .lobby-modal .form-control,
-body.thermal-safe .lobby-modal .form-control:focus {
-    background: var(--app-surface) !important;
-    border-color: var(--app-border) !important;
+body.thermal-safe .lobby-modal .form-select {
+    background-color: color-mix(in srgb, var(--text-main) 4.5%, var(--app-surface-raised, var(--bg-card, #ffffff))) !important;
+    border-color: color-mix(in srgb, var(--text-main) 14%, transparent) !important;
+    color: var(--app-text) !important;
+}
+
+body.thermal-safe .lobby-modal .form-control:focus,
+body.thermal-safe .lobby-modal .form-select:focus {
+    background-color: color-mix(in srgb, var(--text-main) 2.5%, var(--app-surface-raised, var(--bg-card, #ffffff))) !important;
+    border-color: var(--primary-color) !important;
     color: var(--app-text) !important;
 }
 
 body.thermal-safe .lobby-modal .create-room-public-row {
-    border-color: var(--app-border) !important;
+    border-color: color-mix(in srgb, var(--text-main) 12%, transparent) !important;
 }
 
 .btn-close {

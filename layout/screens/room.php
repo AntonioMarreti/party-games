@@ -15,7 +15,7 @@
         <div class="room-code-card">
             <button type="button" class="btn-unstyled room-code-info" id="btn-copy-room-code-lobby"
                 onclick="copyRoomCodeOnly(event)" aria-label="Скопировать код комнаты" title="Скопировать код">
-                <span class="room-code-label" id="room-code-copy-hint">Шаг 1 · Код комнаты</span>
+                <span class="room-code-label" id="room-code-copy-hint">Код комнаты</span>
                 <span class="room-code-value-row">
                     <span class="room-code-value" id="room-code-display">...</span>
                     <span class="room-code-copy-badge" aria-hidden="true">
@@ -26,9 +26,6 @@
             <div class="room-code-actions">
                 <button type="button" class="btn room-action-btn" onclick="openQrModal()" aria-label="Поделиться или QR-код" title="QR-код и ссылка">
                     <i class="bi bi-qr-code-scan"></i>
-                </button>
-                <button type="button" class="btn room-action-btn room-action-btn-primary" onclick="openInviteModal()" aria-label="Пригласить друзей" title="Позвать друга">
-                    <i class="bi bi-person-plus-fill"></i>
                 </button>
             </div>
         </div>
@@ -49,7 +46,6 @@
                 </div>
                 <div class="game-setting-action" id="game-setting-action">
                     <span class="game-setting-change-chip">Изменить</span>
-                    <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
                 </div>
             </button>
         </div>

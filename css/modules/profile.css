@@ -1095,9 +1095,9 @@ body.large-font .settings-row-subtitle {
 .profile-header-modern {
     background: var(--header-gradient);
     color: white;
-    padding: calc(12px + var(--app-safe-top)) 20px 28px !important;
-    border-bottom-left-radius: 26px !important;
-    border-bottom-right-radius: 26px !important;
+    padding: calc(10px + var(--app-safe-top)) 20px 24px !important;
+    border-bottom-left-radius: 24px !important;
+    border-bottom-right-radius: 24px !important;
     box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--primary-color), transparent 50%);
     text-align: center;
     position: relative;
@@ -1221,10 +1221,10 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid var(--border-glass);
-    margin: -16px 16px 14px;
+    margin: -14px 16px 10px;
     width: calc(100% - 32px);
     border-radius: 18px;
-    padding: 10px 14px;
+    padding: 9px 14px;
     box-shadow: var(--shadow-main);
     position: relative;
     z-index: 20;
@@ -1292,9 +1292,9 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 .profile-daily-card {
     background: var(--bg-card);
     border: 1px solid var(--border-glass);
-    border-radius: 22px;
-    padding: 8px 16px;
-    margin-bottom: 16px;
+    border-radius: 20px;
+    padding: 6px 14px;
+    margin-bottom: 10px;
     box-shadow: var(--shadow-main);
 }
 
@@ -1304,9 +1304,9 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     flex-direction: row;
     align-items: center;
     justify-content: flex-start;
-    gap: 12px;
-    min-height: 68px;
-    padding: 4px 6px;
+    gap: 11px;
+    min-height: 52px;
+    padding: 4px 4px;
     text-align: left;
 }
 
@@ -1337,14 +1337,14 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 }
 
 .profile-daily-icon.profile-menu-icon {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    flex: 0 0 40px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    flex: 0 0 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 14px;
+    border-radius: 12px;
     color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color), transparent 88%);
     border: 1px solid color-mix(in srgb, var(--primary-color), transparent 78%);
@@ -1354,7 +1354,7 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
 }
 
 .profile-daily-icon .bi-calendar2-check {
-    font-size: 21px;
+    font-size: 19px;
     line-height: 1;
 }
 
@@ -1649,14 +1649,14 @@ body.tg-dark-theme.dark-mode .profile-header-premium {
     }
 
     .profile-daily-icon {
-        flex-basis: 40px;
+        flex-basis: 36px;
     }
 
     .profile-daily-icon.profile-menu-icon {
-        width: 40px;
-        height: 40px;
-        min-width: 40px;
-        flex: 0 0 40px;
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+        flex: 0 0 36px;
     }
 
     .profile-daily-reward-chip {
@@ -1718,23 +1718,23 @@ body.dark-mode .menu-btn-item i.bi-chevron-right {
 
 /* === PROFILE MENU ROWS === */
 .profile-menu-group {
-    padding: 6px 12px;
-    border-radius: 22px;
+    padding: 4px 12px;
+    border-radius: 20px;
 }
 
 .profile-menu-row {
-    min-height: 50px;
+    min-height: 46px;
     gap: 12px;
     margin: 0;
     width: 100%;
-    padding: 8px 6px;
-    border-radius: 16px;
+    padding: 7px 4px;
+    border-radius: 14px;
 }
 
 .profile-menu-row.clickable {
     margin: 0;
     width: 100%;
-    padding: 8px 6px;
+    padding: 7px 4px;
 }
 
 .profile-menu-row:not(:last-child) {
@@ -1747,17 +1747,17 @@ body.dark-mode .menu-btn-item i.bi-chevron-right {
     flex: 1 1 auto;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 11px;
 }
 
 .profile-menu-icon {
-    width: 40px;
-    height: 40px;
-    flex: 0 0 40px;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 14px;
+    border-radius: 12px;
     color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color), transparent 88%);
     border: 1px solid color-mix(in srgb, var(--primary-color), transparent 78%);

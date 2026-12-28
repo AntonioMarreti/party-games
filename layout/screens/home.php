@@ -23,7 +23,7 @@
         </p>
     </div>
 
-    <div class="content-wrapper home-flow pt-4">
+    <div class="content-wrapper home-flow">
         <button type="button" class="btn-unstyled home-primary-cta" data-bs-toggle="modal" data-bs-target="#createModal">
             <span class="home-primary-cta-icon"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
             <span>

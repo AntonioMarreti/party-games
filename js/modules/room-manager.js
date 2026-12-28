@@ -233,6 +233,22 @@ function toggleJoinRoomPassword(forceOpen = null) {
     }
 }
 
+function toggleCreateRoomPassword(forceOpen = null) {
+    const wrap = document.getElementById('create-room-pass-wrap');
+    const toggleBtn = document.getElementById('create-room-pass-toggle');
+    const passInput = document.getElementById('create-room-pass');
+    if (!wrap) return;
+
+    const shouldOpen = forceOpen === null ? wrap.hidden : Boolean(forceOpen);
+    wrap.hidden = !shouldOpen;
+    if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    }
+    if (shouldOpen && passInput) {
+        setTimeout(() => passInput.focus(), 40);
+    }
+}
+
 async function pasteJoinRoomCode() {
     const input = document.getElementById('join-room-code');
     if (!input) return;
@@ -267,14 +283,25 @@ async function pasteJoinRoomCode() {
 }
 
 function initJoinModalBehavior() {
-    const modalEl = document.getElementById('joinModal');
-    if (!modalEl || modalEl.dataset.joinUiBound === '1') return;
-    modalEl.dataset.joinUiBound = '1';
-    modalEl.addEventListener('show.bs.modal', () => {
-        const passInput = document.getElementById('join-room-pass');
-        const hasPass = Boolean(passInput && passInput.value.trim());
-        toggleJoinRoomPassword(hasPass);
-    });
+    const joinModalEl = document.getElementById('joinModal');
+    if (joinModalEl && joinModalEl.dataset.joinUiBound !== '1') {
+        joinModalEl.dataset.joinUiBound = '1';
+        joinModalEl.addEventListener('show.bs.modal', () => {
+            const passInput = document.getElementById('join-room-pass');
+            const hasPass = Boolean(passInput && passInput.value.trim());
+            toggleJoinRoomPassword(hasPass);
+        });
+    }
+
+    const createModalEl = document.getElementById('createModal');
+    if (createModalEl && createModalEl.dataset.createUiBound !== '1') {
+        createModalEl.dataset.createUiBound = '1';
+        createModalEl.addEventListener('show.bs.modal', () => {
+            const passInput = document.getElementById('create-room-pass');
+            const hasPass = Boolean(passInput && passInput.value.trim());
+            toggleCreateRoomPassword(hasPass);
+        });
+    }
 }
 
 if (document.readyState === 'loading') {
@@ -285,6 +312,7 @@ if (document.readyState === 'loading') {
 
 window.pasteJoinRoomCode = pasteJoinRoomCode;
 window.toggleJoinRoomPassword = toggleJoinRoomPassword;
+window.toggleCreateRoomPassword = toggleCreateRoomPassword;
 
 async function joinRoom(code = null, passwordOverride = null) {
     if (isJoinRoomPending) return;
@@ -1406,7 +1434,7 @@ function renderLobby(res) {
             gameCard.style.cursor = 'pointer';
         }
         if (gameAction) gameAction.style.display = 'flex';
-        if (gameCaption) gameCaption.innerText = 'Шаг 2 · Выбрать игру';
+        if (gameCaption) gameCaption.innerText = 'Выбранная игра';
 
         if (hostControls) hostControls.style.display = 'block';
         if (guestMsg) guestMsg.style.display = 'none';
@@ -1687,7 +1715,7 @@ async function copyRoomCodeOnly(event) {
     }
     _copyRoomCodeFeedbackTimer = setTimeout(() => {
         if (lobbyBtn) lobbyBtn.classList.remove('is-copied');
-        if (lobbyHint) lobbyHint.textContent = 'Шаг 1 · Код комнаты';
+        if (lobbyHint) lobbyHint.textContent = 'Код комнаты';
         if (lobbyIcon) {
             lobbyIcon.classList.remove('bi-check-lg');
             lobbyIcon.classList.add('bi-copy');

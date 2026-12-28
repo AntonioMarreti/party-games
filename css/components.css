@@ -843,20 +843,21 @@ body.dark-mode .badge-info {
 }
 
 .rooms-list-action-icon {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
     border-radius: 999px;
-    font-size: 1.05rem;
+    font-size: 1rem;
 }
 
 .rooms-list-action-pill {
-    min-height: 44px;
+    min-height: 38px;
     gap: 6px;
-    padding: 0 16px;
+    padding: 0 13px;
     border-radius: 999px;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     font-weight: 800;
     line-height: 1;
+    white-space: nowrap;
 }
 
 .public-room-main {
@@ -1052,16 +1053,17 @@ body.dark-mode .badge-info {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
-    min-width: 84px;
-    padding: 0 16px;
+    min-height: 38px;
+    min-width: 78px;
+    padding: 0 14px;
     border: 0;
     border-radius: 999px;
     background: var(--primary-color);
     color: var(--text-on-accent);
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 800;
     line-height: 1;
+    white-space: nowrap;
     box-shadow: 0 8px 18px rgba(108, 92, 231, 0.18);
 }
 
@@ -1890,11 +1892,12 @@ body.dark-mode .scheduled-game-meta-line i {
 }
 
 .scheduled-game-actions .btn {
-    min-height: 44px;
-    min-width: 92px;
-    padding: 0 18px;
-    font-size: 13.5px;
+    min-height: 38px;
+    min-width: 84px;
+    padding: 0 15px;
+    font-size: 13px;
     font-weight: 700;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1904,15 +1907,16 @@ body.dark-mode .scheduled-game-meta-line i {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
-    padding: 0 16px;
+    min-height: 38px;
+    padding: 0 14px;
     border-radius: 999px;
     border: 1px solid rgba(239, 68, 68, 0.28);
     background: rgba(239, 68, 68, 0.08);
     color: #dc2626;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 700;
     line-height: 1.2;
+    white-space: nowrap;
     text-decoration: none;
     cursor: pointer;
     transition: background 0.15s ease, transform 0.15s ease;
@@ -1933,14 +1937,15 @@ body.tg-dark-theme .scheduled-game-text-action {
 .scheduled-game-disabled-action {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
-    padding: 0 14px;
+    min-height: 38px;
+    padding: 0 12px;
     border-radius: 999px;
     background: rgba(40, 45, 55, 0.06);
     color: rgba(40, 45, 55, 0.62);
     font-size: 12.5px;
     font-weight: 700;
     line-height: 1.2;
+    white-space: nowrap;
     cursor: not-allowed;
     pointer-events: none;
 }
