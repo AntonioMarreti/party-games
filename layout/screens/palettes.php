@@ -18,7 +18,7 @@ $paletteDefinitions = [
 <div id="screen-palettes" class="screen">
     <div class="room-content-wrapper palette-picker-shell">
         <header class="palette-app-header">
-            <button type="button" class="palette-app-header-back" onclick="ThemeManager.cancelPalettePreview()" aria-label="Назад в настройки">
+            <button type="button" class="btn-back palette-app-header-back" onclick="ThemeManager.cancelPalettePreview()" aria-label="Назад в настройки">
                 <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
             <h1 class="palette-app-header-title">Палитры</h1>

@@ -2,12 +2,11 @@
 <!-- Screen: Donate -->
 <div id="screen-donate" class="screen" style="display: none;">
     <div class="header-bg">
-        <div class="d-flex align-items-center">
-            <button type="button" class="btn btn-link text-white p-0 me-2 d-inline-flex align-items-center justify-content-center"
-                style="min-width: 44px; min-height: 44px; margin-left: -8px;"
+        <div class="d-flex align-items-center gap-3">
+            <button type="button" class="btn-back"
                 aria-label="Назад"
                 onclick="showScreen('lobby'); switchTab('profile');">
-                <i class="bi bi-chevron-left fs-3"></i>
+                <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
             <h4 class="fw-bold m-0">Поддержать</h4>
         </div>

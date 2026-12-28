@@ -1423,7 +1423,7 @@ body:has(#userProfileModal.active) #screen-history {
 
 .game-catalog-toprow {
     display: grid;
-    grid-template-columns: 44px 1fr auto;
+    grid-template-columns: 40px 1fr auto;
     align-items: center;
     gap: 12px;
     width: 100%;
@@ -1461,25 +1461,7 @@ body:has(#userProfileModal.active) #screen-history {
     font-weight: 700;
 }
 
-.btn-catalog-back {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    border: 1px solid var(--border-main);
-    background: var(--bg-card, #ffffff);
-    color: var(--text-main);
-    font-size: 18px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: transform 0.15s ease, background 0.15s ease;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
-}
-
-.btn-catalog-back:active {
-    transform: scale(0.92);
-}
+/* .btn-catalog-back uses unified .btn-back tokens from css/components.css */
 
 .game-catalog-search {
     height: 46px;
@@ -1653,16 +1635,23 @@ body:has(#userProfileModal.active) #screen-history {
     font-weight: 700;
     color: var(--text-main);
     line-height: 1.25;
+    flex: 1 1 130px;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
 }
 
 .catalog-game-topline {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px 8px;
     min-width: 0;
 }
 
@@ -2630,6 +2619,14 @@ body.dark-mode .lb-rank.top-3 {
 .hero-image-wrap {
     background-size: cover;
     background-position: center;
+}
+
+.game-detail-hero-tint {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    opacity: 0;
+    pointer-events: none;
 }
 
 .btn-back-detail {

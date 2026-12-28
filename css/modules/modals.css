@@ -1280,7 +1280,8 @@ body.tg-dark-theme #inviteFriendsModal .invite-cancel-btn {
 .game-setting-icon {
     width: 48px;
     height: 48px;
-    background: var(--bg-app);
+    background: var(--game-icon-bg, var(--bg-app));
+    color: var(--game-icon-color, var(--app-text, var(--text-main)));
     border-radius: 16px;
     display: flex;
     align-items: center;

@@ -364,10 +364,9 @@ body.dark-mode .stat-label {
 
 /* Friends screen UI polish */
 #screen-friends .friends-back-btn {
-    color: var(--app-accent-ink, var(--app-accent)) !important;
-    background: var(--app-surface);
-    border: 1px solid var(--app-border);
-    box-shadow: var(--thermal-shadow-soft, var(--shadow-main));
+    color: var(--app-text, var(--text-main));
+    background: var(--app-surface, var(--bg-card));
+    border: 1px solid var(--app-border, var(--border-main));
 }
 
 #screen-friends .friends-tabs-bar {
@@ -1971,17 +1970,9 @@ body.tg-dark-theme.dark-mode .profile-menu-icon-danger {
 }
 
 :is(#screen-settings, #screen-game-tools) .settings-back-btn {
-    width: 42px;
-    height: 42px;
-    flex: 0 0 42px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--app-accent-ink, var(--app-accent)) !important;
-    background: var(--app-surface);
-    border: 1px solid var(--app-border);
-    border-radius: 14px;
-    box-shadow: var(--thermal-shadow-soft, 0 6px 18px color-mix(in srgb, var(--app-text), transparent 92%));
+    color: var(--app-text, var(--text-main));
+    background: var(--app-surface, var(--bg-card));
+    border: 1px solid var(--app-border, var(--border-main));
 }
 
 :is(#screen-settings, #screen-game-tools) h4 {
@@ -2341,7 +2332,7 @@ body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-back-btn,
 body.tg-dark-theme.dark-mode :is(#screen-settings, #screen-game-tools) .settings-back-btn {
     background: var(--app-surface);
     border-color: var(--app-border);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+    color: var(--app-text);
 }
 
 body.dark-mode :is(#screen-settings, #screen-game-tools) .settings-row-subtitle,
@@ -2483,17 +2474,9 @@ body.thermal-safe :is(#screen-settings, #screen-game-tools) .settings-screen-gro
 }
 
 #screen-wordclash-dictionary .settings-back-btn {
-    width: 42px;
-    height: 42px;
-    flex: 0 0 42px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--primary-color) !important;
-    background: color-mix(in srgb, var(--bg-card), var(--bg-app) 22%);
-    border: 1px solid color-mix(in srgb, var(--primary-color), transparent 62%);
-    border-radius: 14px;
-    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+    color: var(--app-text, var(--text-main));
+    background: var(--app-surface, var(--bg-card));
+    border: 1px solid var(--app-border, var(--border-main));
 }
 
 #screen-wordclash-dictionary .wordclash-dictionary-search-row {
@@ -2710,9 +2693,9 @@ body.thermal-safe :is(#screen-settings, #screen-game-tools) .settings-screen-gro
 
 body.dark-mode #screen-wordclash-dictionary .settings-back-btn,
 body.tg-dark-theme.dark-mode #screen-wordclash-dictionary .settings-back-btn {
-    background: color-mix(in srgb, var(--bg-card), #ffffff 4%);
-    border-color: color-mix(in srgb, var(--primary-color), transparent 54%);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+    background: var(--app-surface);
+    border-color: var(--app-border);
+    color: var(--app-text);
 }
 
 @media (max-width: 380px) {
@@ -2775,24 +2758,7 @@ body.palette-picker-open {
     align-items: center;
 }
 
-.palette-app-header-back {
-    width: 40px;
-    height: 44px;
-    flex: 0 0 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-start;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text-main);
-    cursor: pointer;
-}
-
-.palette-app-header-back i {
-    font-size: 23px;
-    line-height: 1;
-}
+/* .palette-app-header-back uses unified .btn-back tokens from css/components.css */
 
 .palette-app-header-title {
     position: absolute;

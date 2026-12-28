@@ -1,8 +1,15 @@
 <!-- Screen: Leaderboard -->
 <div id="screen-leaderboard" class="screen">
     <div class="header-bg">
-        <div class="header-title">Топ игроков</div>
-        <div class="header-subtitle">Лучшие из лучших</div>
+        <div class="d-flex align-items-center gap-3">
+            <button type="button" class="btn-back" onclick="showScreen('lobby'); switchTab('profile');" aria-label="Назад">
+                <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <div class="min-w-0">
+                <div class="header-title">Топ игроков</div>
+                <div class="header-subtitle">Лучшие из лучших</div>
+            </div>
+        </div>
     </div>
 
     <div class="content-wrapper pt-4">

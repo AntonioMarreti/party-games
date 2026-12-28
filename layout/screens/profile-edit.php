@@ -1,9 +1,8 @@
 <div id="screen-profile-edit" class="screen">
     <div class="room-content-wrapper">
         <div class="d-flex align-items-center justify-content-between mb-3 pt-2">
-            <button type="button" class="btn-back" onclick="closeProfileEditor()" aria-label="Назад"
-                style="width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--text-main); background: var(--bg-secondary); border: none;">
-                <i class="bi bi-chevron-left fs-5"></i>
+            <button type="button" class="btn-back" onclick="closeProfileEditor()" aria-label="Назад">
+                <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
             <h5 class="fw-bold m-0 flex-grow-1 text-center pe-5">Профиль</h5>
         </div>

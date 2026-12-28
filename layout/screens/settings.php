@@ -2,8 +2,8 @@
 <div id="screen-settings" class="screen">
     <div class="room-content-wrapper">
         <div class="settings-screen-header">
-            <button class="btn-back settings-back-btn" onclick="closeSettingsScreen()" aria-label="Назад">
-                <i class="bi bi-chevron-left"></i>
+            <button type="button" class="btn-back settings-back-btn" onclick="closeSettingsScreen()" aria-label="Назад">
+                <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
             <h4 class="fw-bold m-0">Настройки</h4>
         </div>

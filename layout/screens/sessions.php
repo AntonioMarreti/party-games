@@ -2,9 +2,8 @@
 <div id="screen-sessions" class="screen">
     <div class="room-content-wrapper">
         <div class="d-flex align-items-center mb-4">
-            <button type="button" class="btn-back me-3" onclick="window.showScreen('settings')" aria-label="Назад"
-                style="width: 44px; height: 44px; min-width: 44px; min-height: 44px; color: var(--primary-color) !important; background: var(--bg-card); border: 1px solid var(--primary-color);">
-                <i class="bi bi-chevron-left"></i>
+            <button type="button" class="btn-back me-3" onclick="window.showScreen('settings')" aria-label="Назад">
+                <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
             <div class="flex-grow-1">
                 <h4 class="fw-bold m-0">Активные сеансы</h4>

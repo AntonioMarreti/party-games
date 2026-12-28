@@ -725,17 +725,49 @@ body.dark-mode .badge-info {
     background-color: var(--btn-info-bg);
 }
 
-.btn-back {
+.btn-back,
+.btn-catalog-back,
+.palette-app-header-back {
     width: 40px;
     height: 40px;
-    border-radius: 50%;
-    background: var(--btn-back-bg);
-    border: 1px solid var(--border-glass);
-    display: flex;
+    min-width: 40px;
+    min-height: 40px;
+    flex: 0 0 40px;
+    padding: 0;
+    border-radius: 13px;
+    background: var(--app-surface, var(--bg-card));
+    border: 1px solid var(--app-border, var(--border-main));
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    box-shadow: var(--shadow-main);
-    color: var(--btn-back-text);
+    box-shadow: var(--thermal-shadow-soft, 0 2px 8px rgba(0, 0, 0, 0.06));
+    color: var(--app-text, var(--text-main));
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-back i,
+.btn-catalog-back i,
+.palette-app-header-back i {
+    font-size: 18px;
+    line-height: 1;
+}
+
+.btn-back:active,
+.btn-catalog-back:active,
+.palette-app-header-back:active {
+    transform: scale(0.94);
+}
+
+.public-room-game-icon,
+.scheduled-game-icon,
+.game-setting-icon,
+.game-grid-icon,
+.game-fav-chip-icon {
+    background: var(--game-icon-bg, var(--app-surface-raised, var(--bg-secondary)));
+    color: var(--game-icon-color, var(--app-text, var(--text-main)));
 }
 
 .action-card {

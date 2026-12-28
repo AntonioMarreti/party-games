@@ -2,8 +2,8 @@
 <div id="screen-friends" class="screen">
     <div class="friends-view-wrapper">
         <div class="d-flex align-items-center mb-3">
-            <button class="btn-back friends-back-btn me-3" onclick="closeFriendsScreen()">
-                <i class="bi bi-chevron-left"></i>
+            <button type="button" class="btn-back friends-back-btn me-3" onclick="closeFriendsScreen()" aria-label="Назад">
+                <i class="bi bi-chevron-left" aria-hidden="true"></i>
             </button>
             <h4 class="fw-bold m-0">Друзья</h4>
         </div>

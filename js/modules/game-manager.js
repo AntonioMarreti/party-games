@@ -714,61 +714,56 @@ const HOME_GAME_RECOMMENDATIONS = {
 
 const HOME_GAME_COPY = {
     bunker: {
-        description: 'Роли, споры и выживание',
-        players: '4-8 игроков',
-        time: '25-40 мин'
+        description: 'Роли, споры и выживание'
     },
     partybattle: {
-        description: 'Голосования и смешные вопросы',
-        players: '3-8 игроков',
-        time: '10-15 мин'
+        description: 'Голосования и смешные вопросы'
     },
     brainbattle: {
-        description: 'Быстрые вопросы на эрудицию',
-        players: '1-6 игроков',
-        time: '5-10 мин'
+        description: 'Быстрые вопросы на эрудицию'
     },
     tictactoe_ultimate: {
-        description: 'Стратегическая дуэль на поле 9x9',
-        players: '2 игрока',
-        time: '5-15 мин'
+        description: 'Стратегическая дуэль на поле 9x9'
     },
     tictactoe: {
-        description: 'Классическая быстрая дуэль',
-        players: '2 игрока',
-        time: '1-3 мин'
+        description: 'Классическая быстрая дуэль'
     },
     blokus: {
-        description: 'Настольная стратегия на двоих',
-        players: '2-4 игрока',
-        time: '10-20 мин'
+        description: 'Настольная стратегия на двоих'
     },
     wordclash: {
-        description: 'Словесная дуэль на скорость',
-        players: '2 игрока',
-        time: '5-10 мин'
+        description: 'Словесная дуэль на скорость'
     },
     wordclash_party: {
-        description: 'Один загадывает, остальные угадывают',
-        players: '2-8 игроков',
-        time: '5-15 мин'
+        description: 'Один загадывает, остальные угадывают'
     },
     backgammon_game: {
-        description: 'Классическая партия на двоих',
-        players: '2 игрока',
-        time: '10-20 мин'
+        description: 'Классическая партия на двоих'
     },
     minesweeper_br: {
-        description: 'Быстрый режим на внимательность',
-        players: '1-8 игроков',
-        time: '5-15 мин'
+        description: 'Быстрый режим на внимательность'
     },
     spyfall: {
-        description: 'Найди шпиона среди своих',
-        players: '3-10 игроков',
-        time: '8-15 мин'
+        description: 'Найди шпиона среди своих'
     }
 };
+
+function formatPlayersCountLabel(playersRaw) {
+    const raw = String(playersRaw || '').trim();
+    if (!raw) return '2+ игроков';
+    if (/игрок/i.test(raw)) return raw;
+    const matches = raw.match(/\d+/g);
+    if (!matches || matches.length === 0) return raw;
+    const lastNum = Number(matches[matches.length - 1]);
+    const mod100 = lastNum % 100;
+    const mod10 = lastNum % 10;
+    let noun = 'игроков';
+    if (mod100 < 11 || mod100 > 14) {
+        if (mod10 === 1) noun = 'игрок';
+        else if (mod10 >= 2 && mod10 <= 4) noun = 'игрока';
+    }
+    return `${raw} ${noun}`;
+}
 
 let homeGameFilter = 'company';
 
@@ -824,8 +819,8 @@ function renderPopularGames() {
         const safeDescription = window.safeHTML
             ? window.safeHTML(display.description || game.description || '')
             : (display.description || game.description || '');
-        const players = display.players || (game.stats && game.stats.players ? game.stats.players : '2+');
-        const time = display.time || (game.stats && game.stats.time ? game.stats.time : '10-20 мин');
+        const players = formatPlayersCountLabel(game.stats && game.stats.players ? game.stats.players : '2+');
+        const time = (game.stats && game.stats.time) ? game.stats.time : '10-20 мин';
 
         card.innerHTML = `
             <div class="recommended-game-icon" style="background-color: ${iconColor};">
@@ -1201,18 +1196,23 @@ function openGameShowcase(gameId) {
     if (statDifficulty) statDifficulty.innerText = game.stats ? game.stats.difficulty : '-';
 
     // Hero Image
+    const heroFixed = document.getElementById('game-detail-hero-fixed');
+    if (heroFixed) {
+        heroFixed.style.setProperty('--game-hero-accent', game.color || 'var(--app-accent)');
+    }
     if (heroImg) {
         if (game.promoImage) {
             heroImg.innerHTML = `
-                <img src="${game.promoImage}?v=3559" class="h-100 w-100" style="object-fit: cover; object-position: center; display: block; border: none;">
+                <img src="${game.promoImage}?v=3559" class="h-100 w-100 game-detail-hero-img" style="object-fit: cover; object-position: center; display: block; border: none;">
+                <div class="game-detail-hero-tint" aria-hidden="true"></div>
                 <!-- Gradient Overlay for Header Readability -->
-                <div style="position:absolute; top:0; left:0; width:100%; height:120px; background: linear-gradient(to bottom, rgba(0,0,0,0.65) 0%, transparent 100%); z-index: 1;"></div>
+                <div class="game-detail-hero-scrim-top" style="position:absolute; top:0; left:0; width:100%; height:120px; background: linear-gradient(to bottom, rgba(0,0,0,0.65) 0%, transparent 100%); z-index: 2;"></div>
                 <!-- Bottom Gradient into card -->
-                <div style="position:absolute; bottom:0; left:0; width:100%; height:90px; background: linear-gradient(to top, rgba(0,0,0,0.45) 0%, transparent 100%); z-index: 2;"></div>
+                <div class="game-detail-hero-scrim-bottom" style="position:absolute; bottom:0; left:0; width:100%; height:90px; background: linear-gradient(to top, rgba(0,0,0,0.45) 0%, transparent 100%); z-index: 2;"></div>
             `;
         } else {
             heroImg.innerHTML = `
-                <div style="width:100%; height:100%; background: linear-gradient(135deg, ${game.color || '#2563eb'} 0%, var(--primary-color) 100%); display: flex; align-items: center; justify-content: center; font-size: 100px; color: rgba(255,255,255,0.25);">
+                <div class="game-detail-hero-fallback" style="width:100%; height:100%; background: linear-gradient(135deg, ${game.color || '#2563eb'} 0%, var(--primary-color) 100%); display: flex; align-items: center; justify-content: center; font-size: 100px; color: rgba(255,255,255,0.25);">
                     <i class="bi ${game.icon || 'bi-controller'}"></i>
                 </div>
             `;

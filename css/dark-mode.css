@@ -279,3 +279,59 @@ body.tg-dark-theme .user-profile-joint-card {
     background: var(--app-bg) !important;
     border-color: var(--app-border) !important;
 }
+
+/* Muted dark-mode game icon tiles in rooms & lobby (preserve vibrant icon color) */
+body.dark-mode .public-room-game-icon,
+body.tg-dark-theme .public-room-game-icon,
+body[data-theme="dark"] .public-room-game-icon,
+body.dark-mode .scheduled-game-icon,
+body.tg-dark-theme .scheduled-game-icon,
+body[data-theme="dark"] .scheduled-game-icon,
+body.dark-mode .game-setting-icon,
+body.tg-dark-theme .game-setting-icon,
+body[data-theme="dark"] .game-setting-icon,
+body.dark-mode .game-grid-icon,
+body.tg-dark-theme .game-grid-icon,
+body[data-theme="dark"] .game-grid-icon,
+body.dark-mode .game-fav-chip-icon,
+body.tg-dark-theme .game-fav-chip-icon,
+body[data-theme="dark"] .game-fav-chip-icon {
+    background: color-mix(in srgb, var(--game-icon-color, var(--app-accent)) 18%, var(--app-surface-raised, var(--bg-card))) !important;
+    border: 1px solid color-mix(in srgb, var(--game-icon-color, var(--app-accent)) 32%, var(--app-border)) !important;
+    color: color-mix(in srgb, var(--game-icon-color, var(--app-accent)) 88%, #ffffff) !important;
+}
+
+/* Muted dark-mode hero art backdrop on Game Detail */
+body.dark-mode #game-detail-hero-fixed,
+body.tg-dark-theme #game-detail-hero-fixed,
+body[data-theme="dark"] #game-detail-hero-fixed {
+    background: color-mix(in srgb, var(--game-hero-accent, var(--app-accent)) 16%, var(--app-bg));
+}
+
+body.dark-mode #game-detail-hero-fixed .game-detail-hero-img,
+body.tg-dark-theme #game-detail-hero-fixed .game-detail-hero-img,
+body[data-theme="dark"] #game-detail-hero-fixed .game-detail-hero-img {
+    filter: brightness(0.72) contrast(1.08) saturate(1.16);
+}
+
+body.dark-mode #game-detail-hero-fixed .game-detail-hero-tint,
+body.tg-dark-theme #game-detail-hero-fixed .game-detail-hero-tint,
+body[data-theme="dark"] #game-detail-hero-fixed .game-detail-hero-tint {
+    opacity: 1;
+    background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--app-bg) 52%, transparent) 0%,
+        color-mix(in srgb, var(--game-hero-accent, var(--app-accent)) 16%, color-mix(in srgb, var(--app-bg) 34%, transparent)) 48%,
+        color-mix(in srgb, var(--app-bg) 92%, transparent) 100%
+    );
+}
+
+body.dark-mode #game-detail-hero-fixed .game-detail-hero-fallback,
+body.tg-dark-theme #game-detail-hero-fixed .game-detail-hero-fallback,
+body[data-theme="dark"] #game-detail-hero-fixed .game-detail-hero-fallback {
+    background: linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--game-hero-accent, var(--app-accent)) 36%, var(--app-surface)) 0%,
+        color-mix(in srgb, var(--app-accent) 24%, var(--app-bg)) 100%
+    ) !important;
+}

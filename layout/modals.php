@@ -389,8 +389,7 @@
                 </button>
                 <div class="d-grid gap-2">
                     <button type="button"
-                        class="btn btn-primary py-3 rounded-4 fw-bold shadow-sm d-flex align-items-center justify-content-center"
-                        style="background: linear-gradient(135deg, #24A1DE 0%, #1B87BE 100%); color: #ffffff; border: none; font-size: 16px; min-height: 52px;"
+                        class="btn qr-modal-telegram-btn py-3 rounded-4 fw-bold shadow-sm d-flex align-items-center justify-content-center"
                         onclick="sendToTelegram()">
                         <i class="bi bi-telegram me-2" style="font-size: 19px;"></i>
                         <span>Отправить в чат</span>

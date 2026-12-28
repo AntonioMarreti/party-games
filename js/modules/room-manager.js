@@ -557,7 +557,7 @@ async function loadPublicRooms() {
                 <div class="public-room-main">
                     <div class="public-room-top">
                         <div class="public-room-identity">
-                            <div class="public-room-game-icon" style="background:${gameMeta.bgColor}; color:${gameMeta.color};">
+                            <div class="public-room-game-icon" style="--game-icon-bg:${gameMeta.bgColor}; --game-icon-color:${gameMeta.color};">
                                 <i class="bi ${gameMeta.icon}"></i>
                             </div>
                             <div class="public-room-copy">
@@ -644,7 +644,7 @@ async function loadLocalRooms() {
             <div class="public-room-card clickable" onclick="handleRoomJoinByData('${r.room_code}', ${Number(r.has_password) === 1 ? 1 : 0}, '${window.safeHTML(r.host_name || '').replace(/'/g, "\\'")}')">
                 <div class="d-flex justify-content-between align-items-center w-100 gap-3">
                     <div class="d-flex align-items-center gap-3 min-w-0">
-                        <div class="public-room-game-icon" style="background:${gameMeta.bgColor}; color:${gameMeta.color};">
+                        <div class="public-room-game-icon" style="--game-icon-bg:${gameMeta.bgColor}; --game-icon-color:${gameMeta.color};">
                             <i class="bi ${gameMeta.icon}"></i>
                         </div>
                         <div class="min-w-0">
@@ -1208,7 +1208,7 @@ async function loadScheduledGames() {
         div.dataset.scheduledGameId = String(game.id);
         div.innerHTML = `
             <div class="scheduled-game-main">
-                <div class="scheduled-game-icon" style="background:${meta.bgColor}; color:${meta.color};">
+                <div class="scheduled-game-icon" style="--game-icon-bg:${meta.bgColor}; --game-icon-color:${meta.color};">
                     <i class="bi ${meta.icon}"></i>
                 </div>
                 <div class="min-w-0 flex-grow-1">
@@ -1416,14 +1416,18 @@ function renderLobby(res) {
 
     if (currentGame) {
         if (gameIconBg) {
-            gameIconBg.style.background = currentGame.bgColor || '#eee';
-            gameIconBg.style.color = currentGame.color || '#333';
+            gameIconBg.style.removeProperty('background');
+            gameIconBg.style.removeProperty('color');
+            gameIconBg.style.setProperty('--game-icon-bg', currentGame.bgColor || 'var(--bg-secondary)');
+            gameIconBg.style.setProperty('--game-icon-color', currentGame.color || 'var(--text-main)');
         }
         if (gameIcon) gameIcon.className = `bi ${currentGame.icon || 'bi-controller'}`;
     } else {
         if (gameIconBg) {
-            gameIconBg.style.background = '';
-            gameIconBg.style.color = '';
+            gameIconBg.style.removeProperty('background');
+            gameIconBg.style.removeProperty('color');
+            gameIconBg.style.removeProperty('--game-icon-bg');
+            gameIconBg.style.removeProperty('--game-icon-color');
         }
         if (gameIcon) gameIcon.className = 'bi bi-lightning-fill';
     }
@@ -2384,7 +2388,7 @@ function _refreshGameList(lobbyState) {
                 chip.type = 'button';
                 chip.className = `game-fav-chip ${isSelected ? 'selected' : ''}`;
                 chip.innerHTML = `
-                    <span class="game-fav-chip-icon" style="background: ${g.bgColor || '#f1f5f9'}; color: ${g.color || 'inherit'};">
+                    <span class="game-fav-chip-icon" style="--game-icon-bg: ${g.bgColor || '#f1f5f9'}; --game-icon-color: ${g.color || 'inherit'};">
                         <i class="bi ${g.icon || 'bi-controller'}"></i>
                     </span>
                     <span>${g.name}</span>
@@ -2431,7 +2435,7 @@ function _refreshGameList(lobbyState) {
         card.setAttribute('tabindex', '0');
 
         card.innerHTML = `
-            <div class="game-grid-icon" style="background: ${iconBg}; color: ${iconColor};">
+            <div class="game-grid-icon" style="--game-icon-bg: ${iconBg}; --game-icon-color: ${iconColor};">
                 <i class="bi ${game.icon || 'bi-controller'}"></i>
             </div>
             <div class="game-grid-info">
