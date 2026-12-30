@@ -680,9 +680,29 @@ function action_get_state($pdo, $user, $data)
         return;
     }
 
-    // Optimisation: Update last_active at most once every 60 seconds
-    // Note: We might want to do this less frequently or async, but SQL is fast enough for now
-    $pdo->prepare("UPDATE room_players SET last_active = NOW() WHERE room_id = ? AND user_id = ? AND last_active < (NOW() - INTERVAL 60 SECOND)")->execute([$room['id'], $user['id']]);
+    // Optimisation: Update last_active at most once every 60 seconds.
+    // Best-effort with a short InnoDB lock wait timeout so concurrent game_action
+    // transactions never stall or fail get_state with 1205 Lock wait timeout.
+    $prevLockWaitTimeout = null;
+    $isMysql = false;
+    try {
+        $isMysql = ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql');
+        if ($isMysql) {
+            $prevLockWaitTimeout = $pdo->query("SELECT @@SESSION.innodb_lock_wait_timeout")->fetchColumn();
+            $pdo->exec("SET SESSION innodb_lock_wait_timeout = 1");
+        }
+        $pdo->prepare("UPDATE room_players SET last_active = NOW() WHERE room_id = ? AND user_id = ? AND last_active < (NOW() - INTERVAL 60 SECOND)")
+            ->execute([$room['id'], $user['id']]);
+    } catch (Throwable $e) {
+        // Non-critical heartbeat update; skip when row is briefly locked by game_action
+    } finally {
+        if ($isMysql && $prevLockWaitTimeout !== null && is_numeric($prevLockWaitTimeout)) {
+            try {
+                $pdo->exec("SET SESSION innodb_lock_wait_timeout = " . max(1, (int) $prevLockWaitTimeout));
+            } catch (Throwable $e) {
+            }
+        }
+    }
 
     $hasReadyCol = roomPlayersHasIsReadyColumn($pdo);
     $readySelect = $hasReadyCol ? ', rp.is_ready' : '';

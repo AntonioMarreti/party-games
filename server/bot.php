@@ -321,6 +321,7 @@ if (strpos($text, '/start') === 0) {
     ];
 
     sendTelegram('sendMessage', $response);
+    exit;
 }
 
 // === BOT COMMANDS ===
@@ -649,6 +650,23 @@ if ($commandName === '/qa_status') {
     exit;
 }
 
+// /dm <target> <text> - Send direct message to player by user_id or telegram_id
+if ($commandName === '/dm') {
+    if (!$isAdmin) {
+        reply($chatId, getSfEmoji('error') . " Недостаточно прав");
+        exit;
+    }
+
+    $dmResult = handleBotDmCommand($pdo, $cmd, static function ($targetChatId, $dmText) {
+        return sendTelegram('sendMessage', [
+            'chat_id' => $targetChatId,
+            'text' => $dmText,
+        ]);
+    });
+    reply($chatId, $dmResult['reply']);
+    exit;
+}
+
 // /stats - Общая статистика
 if (strpos($cmd, '/stats') === 0) {
     if (!$isAdmin) {
@@ -672,6 +690,7 @@ if (strpos($cmd, '/stats') === 0) {
     } catch (Throwable $e) {
         reply($chatId, getSfEmoji('error') . " Ошибка: " . htmlspecialchars($e->getMessage()));
     }
+    exit;
 }
 
 // /users - Топ активных
@@ -719,6 +738,7 @@ if (strpos($cmd, '/users') === 0) {
     } catch (Throwable $e) {
         reply($chatId, getSfEmoji('error') . " Ошибка: " . htmlspecialchars($e->getMessage()));
     }
+    exit;
 }
 
 // /public - Публичные комнаты
@@ -737,6 +757,7 @@ if (strpos($cmd, '/public') === 0) {
     } catch (Throwable $e) {
         reply($chatId, getSfEmoji('error') . " Ошибка: " . htmlspecialchars($e->getMessage()));
     }
+    exit;
 }
 
 // /repair - DB Repair Tool
@@ -769,6 +790,7 @@ if (strpos($cmd, '/repair') === 0 || strpos($cmd, '/db_repair') === 0) {
     } catch (Throwable $e) {
         reply($chatId, getSfEmoji('error') . " Критическая Ошибка: " . htmlspecialchars($e->getMessage()));
     }
+    exit;
 }
 
 
@@ -779,6 +801,24 @@ if (strpos($cmd, '/clear') === 0) {
         'text' => getSfEmoji('success') . " Клавиатура удалена!",
         'reply_markup' => json_encode(['remove_keyboard' => true])
     ]);
+    exit;
+}
+
+// Private text feedback forwarding (non-empty text, not a known /command)
+if (is_array($message) && (($message['chat']['type'] ?? '') === 'private')) {
+    handlePrivateFeedbackMessage(
+        $pdo,
+        $message,
+        static function (string $eventType, string $msg, array $data): bool {
+            if (class_exists('TelegramLogger')) {
+                return (bool) TelegramLogger::logEvent($eventType, $msg, $data);
+            }
+            return false;
+        },
+        static function ($targetChatId, string $replyText): void {
+            reply($targetChatId, $replyText);
+        }
+    );
 }
 } // end !MOODON_BOT_LIBRARY_ONLY
 
@@ -905,6 +945,308 @@ function formatLogTestReply(array $diag): string
     }
 
     return $msg;
+}
+
+function getKnownBotCommands(): array
+{
+    return [
+        '/start',
+        '/bug',
+        '/report',
+        '/help',
+        '/tester_me',
+        '/help_admin',
+        '/tester',
+        '/tester_on',
+        '/tester_off',
+        '/user',
+        '/tester_list',
+        '/build',
+        '/qa_help',
+        '/qa_last',
+        '/log_test',
+        '/qa',
+        '/qa_status',
+        '/dm',
+        '/stats',
+        '/users',
+        '/public',
+        '/repair',
+        '/db_repair',
+        '/clear',
+    ];
+}
+
+function resolveBotDmTarget($pdo, string $target): array
+{
+    $target = trim($target);
+    if ($target === '' || !preg_match('/^\d+$/', $target)) {
+        return ['status' => 'invalid'];
+    }
+
+    if ($pdo instanceof PDO) {
+        try {
+            $stmt = $pdo->prepare("SELECT id, telegram_id, username, first_name FROM users WHERE telegram_id = ? LIMIT 1");
+            $stmt->execute([$target]);
+            $byTg = $stmt->fetch();
+            if ($byTg) {
+                return [
+                    'status' => 'ok',
+                    'user' => $byTg,
+                    'telegram_id' => (string) $byTg['telegram_id'],
+                    'matched_by' => 'telegram_id',
+                ];
+            }
+
+            $stmt = $pdo->prepare("SELECT id, telegram_id, username, first_name FROM users WHERE id = ? LIMIT 1");
+            $stmt->execute([(int) $target]);
+            $byId = $stmt->fetch();
+            if ($byId) {
+                $tgId = trim((string) ($byId['telegram_id'] ?? ''));
+                if ($tgId === '' || $tgId === '0') {
+                    return [
+                        'status' => 'no_telegram_id',
+                        'user' => $byId,
+                    ];
+                }
+                return [
+                    'status' => 'ok',
+                    'user' => $byId,
+                    'telegram_id' => $tgId,
+                    'matched_by' => 'user_id',
+                ];
+            }
+        } catch (Throwable $e) {
+            return ['status' => 'db_error', 'error' => $e->getMessage()];
+        }
+    }
+
+    if ((int) $target >= 100000) {
+        return [
+            'status' => 'ok',
+            'user' => null,
+            'telegram_id' => $target,
+            'matched_by' => 'direct_telegram_id',
+        ];
+    }
+
+    return ['status' => 'not_found'];
+}
+
+function handleBotDmCommand($pdo, string $cmd, callable $sender): array
+{
+    if (!preg_match('/^\/dm(?:@\w+)?\s+(\S+)\s+([\s\S]+)$/u', trim($cmd), $matches)) {
+        return [
+            'ok' => false,
+            'reply' => "Использование:\n/dm &lt;user_id|telegram_id&gt; &lt;текст&gt;",
+        ];
+    }
+
+    $target = trim($matches[1]);
+    $dmText = trim($matches[2]);
+    if ($dmText === '') {
+        return [
+            'ok' => false,
+            'reply' => "Использование:\n/dm &lt;user_id|telegram_id&gt; &lt;текст&gt;",
+        ];
+    }
+
+    $resolved = resolveBotDmTarget($pdo, $target);
+    if ($resolved['status'] === 'invalid') {
+        return [
+            'ok' => false,
+            'reply' => getSfEmoji('error') . " Неверный target: укажи числовой <code>user_id</code> или <code>telegram_id</code>.",
+        ];
+    }
+    if ($resolved['status'] === 'not_found') {
+        return [
+            'ok' => false,
+            'reply' => getSfEmoji('error') . " Пользователь <b>" . htmlspecialchars($target, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b> не найден.",
+        ];
+    }
+    if ($resolved['status'] === 'no_telegram_id') {
+        return [
+            'ok' => false,
+            'reply' => getSfEmoji('error') . " У пользователя <b>" . htmlspecialchars($target, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b> нет привязанного <code>telegram_id</code>.",
+        ];
+    }
+    if ($resolved['status'] !== 'ok') {
+        return [
+            'ok' => false,
+            'reply' => getSfEmoji('error') . " Ошибка поиска пользователя.",
+        ];
+    }
+
+    $targetTelegramId = (string) $resolved['telegram_id'];
+    $user = $resolved['user'] ?? null;
+
+    $rawRes = $sender($targetTelegramId, $dmText);
+    $decoded = is_string($rawRes) ? json_decode($rawRes, true) : (is_array($rawRes) ? $rawRes : null);
+    $ok = is_array($decoded) && !empty($decoded['ok']);
+
+    if ($ok) {
+        $msgId = $decoded['result']['message_id'] ?? null;
+        $reply = getSfEmoji('success') . " <b>Сообщение доставлено</b>\n\n"
+            . "telegram_id: <b>" . htmlspecialchars($targetTelegramId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>";
+        if (is_array($user) && !empty($user['id'])) {
+            $reply .= "\nuser_id: <b>" . htmlspecialchars((string) $user['id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>";
+        }
+        if (is_array($user) && !empty($user['username'])) {
+            $reply .= "\nusername: <b>" . htmlspecialchars(formatBotUsername($user['username']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>";
+        }
+        if ($msgId !== null) {
+            $reply .= "\nmessage_id: <b>" . htmlspecialchars((string) $msgId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>";
+        }
+
+        return [
+            'ok' => true,
+            'target_telegram_id' => $targetTelegramId,
+            'user_id' => is_array($user) ? ($user['id'] ?? null) : null,
+            'reply' => $reply,
+        ];
+    }
+
+    $errCode = is_array($decoded) && isset($decoded['error_code']) ? (string) $decoded['error_code'] : '—';
+    $errDesc = is_array($decoded) && isset($decoded['description']) ? (string) $decoded['description'] : 'Неизвестная ошибка Telegram API';
+    $reply = getSfEmoji('error') . " <b>Не удалось доставить сообщение</b>\n\n"
+        . "telegram_id: <b>" . htmlspecialchars($targetTelegramId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
+        . "error_code: <b>" . htmlspecialchars($errCode, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
+        . "error: <b>" . htmlspecialchars($errDesc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>";
+
+    return [
+        'ok' => false,
+        'target_telegram_id' => $targetTelegramId,
+        'user_id' => is_array($user) ? ($user['id'] ?? null) : null,
+        'reply' => $reply,
+    ];
+}
+
+function checkBotFeedbackRateLimit(
+    $chatId,
+    ?string $stateFile = null,
+    int $maxPerWindow = 3,
+    int $windowSec = 60,
+    ?int $now = null
+): bool {
+    $nowTs = $now ?? time();
+    $chatKey = substr(hash('sha256', (string) $chatId), 0, 24);
+    $file = $stateFile ?? (rtrim(sys_get_temp_dir(), '/\\') . '/pgb_bot_feedback_rl_' . $chatKey . '.json');
+
+    $fp = @fopen($file, 'c+');
+    if ($fp === false) {
+        return true;
+    }
+
+    $allowed = false;
+    if (@flock($fp, LOCK_EX)) {
+        $raw = stream_get_contents($fp);
+        $decoded = $raw ? json_decode($raw, true) : null;
+        $timestamps = is_array($decoded['timestamps'] ?? null) ? $decoded['timestamps'] : [];
+
+        $recent = [];
+        foreach ($timestamps as $ts) {
+            $tsInt = (int) $ts;
+            if ($tsInt > 0 && ($nowTs - $tsInt) < $windowSec) {
+                $recent[] = $tsInt;
+            }
+        }
+
+        if (count($recent) < $maxPerWindow) {
+            $recent[] = $nowTs;
+            $allowed = true;
+        }
+
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, json_encode(['timestamps' => $recent]));
+        fflush($fp);
+        @flock($fp, LOCK_UN);
+    }
+    fclose($fp);
+
+    return $allowed;
+}
+
+function handlePrivateFeedbackMessage(
+    $pdo,
+    array $message,
+    callable $logger,
+    callable $replier,
+    ?string $rateLimitFile = null,
+    ?int $now = null
+): array {
+    $chatType = (string) ($message['chat']['type'] ?? '');
+    if ($chatType !== 'private') {
+        return ['handled' => false, 'reason' => 'not_private'];
+    }
+
+    $trimmedText = trim((string) ($message['text'] ?? ''));
+    if ($trimmedText === '') {
+        return ['handled' => false, 'reason' => 'empty_text'];
+    }
+
+    $parts = preg_split('/\s+/', $trimmedText);
+    $commandName = strtolower(explode('@', (string) ($parts[0] ?? ''))[0]);
+    if (in_array($commandName, getKnownBotCommands(), true)) {
+        return ['handled' => false, 'reason' => 'known_command'];
+    }
+
+    $chatId = $message['chat']['id'] ?? 0;
+    if (!checkBotFeedbackRateLimit($chatId, $rateLimitFile, 3, 60, $now)) {
+        return ['handled' => true, 'rate_limited' => true, 'forwarded' => false];
+    }
+
+    $from = is_array($message['from'] ?? null) ? $message['from'] : [];
+    $telegramId = isset($from['id']) ? (string) $from['id'] : (string) $chatId;
+    $firstName = trim((string) ($from['first_name'] ?? ''));
+    $lastName = trim((string) ($from['last_name'] ?? ''));
+    $displayName = trim($firstName . ($lastName !== '' ? ' ' . $lastName : ''));
+    $usernameRaw = trim((string) ($from['username'] ?? ''));
+    $username = $usernameRaw !== '' ? '@' . ltrim($usernameRaw, '@') : '';
+
+    $dbUserId = null;
+    if ($pdo instanceof PDO && $telegramId !== '') {
+        try {
+            $stmt = $pdo->prepare("SELECT id FROM users WHERE telegram_id = ? LIMIT 1");
+            $stmt->execute([$telegramId]);
+            $foundId = $stmt->fetchColumn();
+            if ($foundId !== false && $foundId !== null) {
+                $dbUserId = (int) $foundId;
+            }
+        } catch (Throwable $e) {
+            $dbUserId = null;
+        }
+    }
+
+    $summary = 'Сообщение от игрока';
+    if ($displayName !== '') {
+        $summary .= ' ' . $displayName;
+    }
+    if ($username !== '') {
+        $summary .= ' (' . $username . ')';
+    }
+
+    $payload = [
+        'user_id' => $dbUserId,
+        'telegram_id' => $telegramId !== '' ? $telegramId : null,
+        'chat_id' => $chatId,
+        'name' => $displayName !== '' ? $displayName : '—',
+        'username' => $username !== '' ? $username : '—',
+        'text' => botLimitText($trimmedText, 1500),
+    ];
+
+    $logger('feedback', $summary, $payload);
+
+    $replyText = 'Спасибо! Передал сообщение разработчикам 🙌';
+    $replier($chatId, $replyText);
+
+    return [
+        'handled' => true,
+        'rate_limited' => false,
+        'forwarded' => true,
+        'reply' => $replyText,
+        'payload' => $payload,
+    ];
 }
 
 function reply($chatId, $text)
@@ -1368,6 +1710,7 @@ function getAdminHelpMessage()
         . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa_status &lt;id&gt; &lt;status&gt; [note] — обновить статус\n"
         . "<tg-emoji emoji-id=\"6021401276904905698\">🛠</tg-emoji> /qa_help — краткая справка по QA-командам\n\n"
         . "<b>Сервис</b>\n"
+        . "💬 /dm &lt;user_id|telegram_id&gt; &lt;текст&gt; — написать игроку в ЛС от имени бота\n"
         . "<tg-emoji emoji-id=\"5945270344473386298\">🪛</tg-emoji> /repair или /db_repair — диагностика/ремонт БД\n"
         . "<tg-emoji emoji-id=\"5807623222526484584\">⌨️</tg-emoji> /clear — убрать reply keyboard\n"
         . "<tg-emoji emoji-id=\"6021435576513730578\">📋</tg-emoji> /help_admin — эта справка";

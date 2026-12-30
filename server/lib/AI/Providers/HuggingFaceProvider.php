@@ -49,10 +49,17 @@ class HuggingFaceProvider implements AIProvider
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
 
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_errno($ch) ? (string) curl_error($ch) : '';
         curl_close($ch);
+
+        if ($curlError !== '') {
+            throw new Exception("HF API Request Error [{$this->imageModel}]: $curlError");
+        }
 
         if ($httpCode !== 200) {
             $error = json_decode($response, true);

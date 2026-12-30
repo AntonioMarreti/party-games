@@ -200,6 +200,9 @@ function moodonShouldForwardClientErrorToTelegram(
     $normalized = function_exists('mb_strtolower')
         ? mb_strtolower(trim($errorMsg), 'UTF-8')
         : strtolower(trim($errorMsg));
+    if (strpos($normalized, 'auth_bot_auth_poll_') === 0) {
+        return false;
+    }
     $fingerprint = substr(hash('sha256', $normalized), 0, 16);
 
     $fp = @fopen($file, 'c+');
@@ -302,7 +305,11 @@ if ($action === 'log_client_error') {
             'context' => $context,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-        if (class_exists('TelegramLogger') && moodonShouldForwardClientErrorToTelegram($errorMsg, null, 3, 60, $now)) {
+        $isAuthPollInfoEvent = is_array($contextDecoded)
+            && isset($contextDecoded['event'])
+            && stripos(trim((string) $contextDecoded['event']), 'auth_bot_auth_poll_') === 0;
+
+        if (!$isAuthPollInfoEvent && class_exists('TelegramLogger') && moodonShouldForwardClientErrorToTelegram($errorMsg, null, 3, 60, $now)) {
             TelegramLogger::logError('validation', [
                 'message' => 'Client JS: ' . $errorMsg,
                 'stack' => $stack . "\nContext: " . $context,

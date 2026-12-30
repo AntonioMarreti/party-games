@@ -19,6 +19,7 @@ class TelegramLogger
         'achievement' => '🏆',
         'user' => '👤',
         'social' => '🤝',
+        'feedback' => '💬',
         'unknown' => '❌'
     ];
 
