@@ -1,12 +1,13 @@
 /**
- * VoiceDock Module (Voice Wave 1)
- * Compact 42px vector glass capsule unifying quick reactions + Walkie-Talkie (PTT) / Telegram Call.
+ * VoiceDock Module (Voice Wave 1 & 2)
+ * Compact 42px vector glass capsule unifying quick reactions + Walkie-Talkie (PTT) / LiveKit Audio / Telegram Call.
  * Features:
  * - Independent 2x2 visibility matrix (showReactions x voice_mode), always hidden in solo (<= 1 human)
- * - Pointer Events 2D drag (touch + mouse), 160ms PTT drag-disambiguation, edge magnet snap
+ * - Pointer Events 2D drag (touch + mouse), 160ms PTT drag-disambiguation, 500ms Live popover long-press, edge magnet snap
  * - Swipe-off-edge or double-tap grip -> 24x46px parked edge tab (draggable vertically, tap/pull >26px to restore)
  * - PTT MediaRecorder (auto webm/ogg/mp4/aac @ 24kbps, max 8s with SVG ring, <300ms short-tap hint + mute toggle)
- * - Sequential incoming PTT playback queue with unobtrusive top safe-area speaker toast
+ * - LiveKit WebRTC live audio (lazy-loaded SDK, listener-first join, mic toggle, seamless lobby <-> game continuity)
+ * - Sequential incoming PTT playback queue + live active-speaker indication in top safe-area speaker toast
  */
 (function () {
     'use strict';
@@ -19,12 +20,14 @@
     const PTT_HOLD_DELAY_MS = 160;
     const PTT_MIN_SEND_MS = 300;
     const PTT_MAX_DURATION_MS = 8000;
+    const LIVE_LONG_PRESS_MS = 500;
     const UNPARK_PULL_PX = 26;
     const PARK_PUSH_PX = 26;
     const DOUBLE_TAP_MS = 320;
     const SVG_RING_RADIUS = 15.5;
     const SVG_RING_CIRCUMFERENCE = 2 * Math.PI * SVG_RING_RADIUS;
     const PALETTE_EMOJIS = ['👍', '😂', '🔥', '😱', '🤔', '⏳'];
+    const LIVE_SDK_RELATIVE_PATH = 'js/vendor/livekit-client.umd.min.js';
 
     const MIME_CANDIDATES = [
         'audio/webm;codecs=opus',
@@ -72,13 +75,34 @@
     let _speakerToastEl = null;
     let _currentSpeakerClipId = null;
 
+    // LiveKit (Voice Wave 2) unified session state (survives #screen-room <-> #screen-game transitions)
+    let _liveSdkPromise = null;
+    let _liveLongPressTimer = null;
+    let _liveMicTogglePending = false;
+    const _liveStateListeners = new Set();
+    const _live = {
+        status: 'disconnected', // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+        room: null,
+        roomId: null,
+        roomName: '',
+        identity: '',
+        micEnabled: false,
+        audioMuted: false,
+        participantCount: 0,
+        activeSpeakerIds: [],
+        activeSpeakerNames: [],
+        localSpeaking: false,
+        audioElements: new Map(),
+        connectToken: 0
+    };
+
     function isValidTgCallUrl(raw) {
         return TG_CALL_URL_RE.test(String(raw || '').trim());
     }
 
     function normalizeVoiceMode(raw) {
         const mode = String(raw || '').trim().toLowerCase();
-        if (mode === 'ptt' || mode === 'tg' || mode === 'off') return mode;
+        if (mode === 'ptt' || mode === 'live' || mode === 'tg' || mode === 'off') return mode;
         return 'ptt';
     }
 
@@ -90,7 +114,7 @@
         const mode = normalizeVoiceMode(room.voice_mode);
         const rawUrl = String(room.voice_call_url || '').trim();
         const callUrl = isValidTgCallUrl(rawUrl) ? rawUrl : null;
-        const isVoiceActive = (mode === 'ptt') || (mode === 'tg' && Boolean(callUrl));
+        const isVoiceActive = (mode === 'ptt') || (mode === 'live') || (mode === 'tg' && Boolean(callUrl));
         return { mode, callUrl, isVoiceActive };
     }
 
@@ -112,7 +136,7 @@
         const showReactions = Boolean(opts.showReactions);
         const mode = String(opts.voiceMode || 'off').trim().toLowerCase();
         const callUrl = String(opts.voiceCallUrl || '').trim();
-        const voiceActive = (mode === 'ptt') || (mode === 'tg' && isValidTgCallUrl(callUrl));
+        const voiceActive = (mode === 'ptt') || (mode === 'live') || (mode === 'tg' && isValidTgCallUrl(callUrl));
 
         if (!showReactions && !voiceActive) {
             return {
@@ -261,6 +285,7 @@
         if (parked) {
             container.classList.remove('expanded');
             hidePttHintPopover();
+            hideLivePopover();
         }
 
         updatePopoverPlacement(container);
@@ -302,6 +327,7 @@
     function showPttHintPopover() {
         if (!_container) return;
         _container.classList.remove('expanded');
+        hideLivePopover();
         updateMuteIndicators();
         updatePopoverPlacement(_container);
         _container.classList.add('ptt-hint-open');
@@ -310,6 +336,643 @@
         _hintDismissTimer = setTimeout(() => {
             hidePttHintPopover();
         }, 4200);
+    }
+
+    // === LIVEKIT (VOICE WAVE 2) UNIFIED SESSION MANAGER ===
+
+    function getLiveSdkUrl() {
+        const base = window.APP_BASE_PATH ? String(window.APP_BASE_PATH).replace(/\/?$/, '/') : '';
+        const ver = window.APP_ASSET_VERSION ? `?v=${encodeURIComponent(String(window.APP_ASSET_VERSION))}` : '';
+        return `${base}${LIVE_SDK_RELATIVE_PATH}${ver}`;
+    }
+
+    function loadLiveKitSdk() {
+        if (window.LivekitClient && typeof window.LivekitClient.Room === 'function') {
+            return Promise.resolve(window.LivekitClient);
+        }
+        if (_liveSdkPromise) {
+            return _liveSdkPromise;
+        }
+        if (typeof document === 'undefined') {
+            return Promise.reject(new Error('DOM unavailable'));
+        }
+
+        _liveSdkPromise = new Promise((resolve, reject) => {
+            const url = getLiveSdkUrl();
+            const existing = document.querySelector(`script[data-livekit-sdk="1"]`);
+            if (existing && window.LivekitClient && typeof window.LivekitClient.Room === 'function') {
+                resolve(window.LivekitClient);
+                return;
+            }
+
+            const script = document.createElement('script');
+            script.src = url;
+            script.async = true;
+            script.dataset.livekitSdk = '1';
+
+            script.onload = () => {
+                if (window.LivekitClient && typeof window.LivekitClient.Room === 'function') {
+                    resolve(window.LivekitClient);
+                } else {
+                    _liveSdkPromise = null;
+                    reject(new Error('LiveKit SDK loaded without global export'));
+                }
+            };
+            script.onerror = () => {
+                _liveSdkPromise = null;
+                script.remove();
+                reject(new Error('Failed to load LiveKit SDK'));
+            };
+
+            (document.head || document.documentElement || document.body).appendChild(script);
+        });
+
+        return _liveSdkPromise;
+    }
+
+    function getRoomHumanCount() {
+        const list = (Array.isArray(window.currentGamePlayers) && window.currentGamePlayers.length > 0)
+            ? window.currentGamePlayers
+            : (Array.isArray(window.currentRoomPlayers) ? window.currentRoomPlayers : []);
+        if (list.length > 0) {
+            return list.filter(p => Number(p?.is_bot || 0) !== 1).length;
+        }
+        if (typeof window.isSoloGame === 'function') {
+            return window.isSoloGame() ? 1 : 2;
+        }
+        return 0;
+    }
+
+    function parseUserIdFromIdentity(identity) {
+        const m = /^u_(\d+)$/.exec(String(identity || '').trim());
+        return m ? m[1] : '';
+    }
+
+    function ensureLiveAudioSink() {
+        if (typeof document === 'undefined' || !document.body) return null;
+        let sink = document.getElementById('voice-live-audio-sink');
+        if (!sink) {
+            sink = document.createElement('div');
+            sink.id = 'voice-live-audio-sink';
+            sink.style.display = 'none';
+            sink.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(sink);
+        }
+        return sink;
+    }
+
+    function detachAllLiveAudioElements() {
+        _live.audioElements.forEach((el) => {
+            try {
+                if (typeof el.pause === 'function') el.pause();
+                if (typeof el.remove === 'function') el.remove();
+            } catch (e) {}
+        });
+        _live.audioElements.clear();
+    }
+
+    function applyLiveAudioMutedToTracks() {
+        const muted = Boolean(_live.audioMuted);
+        _live.audioElements.forEach((el) => {
+            try {
+                el.muted = muted;
+            } catch (e) {}
+        });
+    }
+
+    function getLiveState() {
+        return {
+            status: _live.status,
+            connected: _live.status === 'connected',
+            connecting: _live.status === 'connecting' || _live.status === 'reconnecting',
+            roomId: _live.roomId,
+            roomName: _live.roomName,
+            identity: _live.identity,
+            micEnabled: Boolean(_live.micEnabled),
+            audioMuted: Boolean(_live.audioMuted),
+            participantCount: Number(_live.participantCount || 0),
+            activeSpeakerIds: _live.activeSpeakerIds.slice(),
+            activeSpeakerNames: _live.activeSpeakerNames.slice(),
+            localSpeaking: Boolean(_live.localSpeaking)
+        };
+    }
+
+    function syncLiveCapsuleVisuals() {
+        if (!_container) return;
+        const cfg = getRoomVoiceConfig();
+        const isLive = cfg.mode === 'live';
+        const isConnected = isLive && _live.status === 'connected';
+        const isConnecting = isLive && (_live.status === 'connecting' || _live.status === 'reconnecting');
+        const isMicOn = isConnected && _live.micEnabled;
+        const isLocalSpeaking = isMicOn && _live.localSpeaking;
+        const isAudioMuted = isConnected && _live.audioMuted;
+
+        _container.dataset.liveStatus = isLive ? _live.status : 'disconnected';
+        _container.classList.toggle('is-live-connected', isConnected);
+        _container.classList.toggle('is-live-connecting', isConnecting);
+        _container.classList.toggle('is-live-mic-on', isMicOn);
+        _container.classList.toggle('is-live-local-speaking', isLocalSpeaking);
+        _container.classList.toggle('is-live-audio-muted', isAudioMuted);
+
+        if (isLive) {
+            const voiceBtn = _container.querySelector('.voice-dock-btn--voice');
+            const voiceIcon = _container.querySelector('.voice-dock-voice-icon');
+            if (voiceIcon) {
+                if (isConnected) {
+                    voiceIcon.className = isMicOn
+                        ? 'bi bi-mic-fill voice-dock-voice-icon'
+                        : 'bi bi-mic-mute voice-dock-voice-icon';
+                } else {
+                    voiceIcon.className = 'bi bi-headphones voice-dock-voice-icon';
+                }
+            }
+            if (voiceBtn) {
+                if (isConnecting) {
+                    voiceBtn.setAttribute('aria-label', 'Подключение к эфиру');
+                } else if (isConnected) {
+                    voiceBtn.setAttribute('aria-label', isMicOn
+                        ? 'Выключить микрофон (удерживайте для меню эфира)'
+                        : 'Включить микрофон (удерживайте для меню эфира)');
+                } else {
+                    voiceBtn.setAttribute('aria-label', 'Подключиться к эфиру (слушатель)');
+                }
+            }
+        }
+
+        updateLivePopoverContent();
+    }
+
+    function updateLivePopoverContent() {
+        if (!_container) return;
+        const statusEl = _container.querySelector('.voice-live-popover-status');
+        const muteBtn = _container.querySelector('.voice-live-mute-btn');
+        if (statusEl) {
+            if (_live.status === 'connecting') {
+                statusEl.textContent = 'Подключение к эфиру…';
+            } else if (_live.status === 'reconnecting') {
+                statusEl.textContent = 'Переподключение…';
+            } else {
+                const cnt = Math.max(1, Number(_live.participantCount || 1));
+                statusEl.textContent = _live.audioMuted
+                    ? `Эфир · ${cnt} чел. · звук выкл`
+                    : `В эфире · ${cnt} чел.`;
+            }
+        }
+        if (muteBtn) {
+            const muted = Boolean(_live.audioMuted);
+            muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+            muteBtn.innerHTML = muted
+                ? '<i class="bi bi-volume-up" aria-hidden="true"></i><span>Включить звук эфира</span>'
+                : '<i class="bi bi-volume-mute" aria-hidden="true"></i><span>Выключить звук эфира</span>';
+        }
+    }
+
+    function hideLivePopover() {
+        if (_container) {
+            _container.classList.remove('live-popover-open');
+        }
+    }
+
+    function showLivePopover() {
+        if (!_container) return;
+        _container.classList.remove('expanded');
+        hidePttHintPopover();
+        updateLivePopoverContent();
+        updatePopoverPlacement(_container);
+        _container.classList.add('live-popover-open');
+    }
+
+    function notifyLiveStateChange() {
+        syncLiveCapsuleVisuals();
+        const snapshot = getLiveState();
+        if (window.LobbyStage && typeof window.LobbyStage.setActiveSpeakers === 'function') {
+            window.LobbyStage.setActiveSpeakers(snapshot.activeSpeakerIds);
+        }
+        _liveStateListeners.forEach((fn) => {
+            try { fn(snapshot); } catch (e) {}
+        });
+        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+            try {
+                window.dispatchEvent(new CustomEvent('voiceLiveStateChanged', { detail: snapshot }));
+            } catch (e) {}
+        }
+    }
+
+    function onLiveStateChange(listener) {
+        if (typeof listener !== 'function') return () => {};
+        _liveStateListeners.add(listener);
+        return () => _liveStateListeners.delete(listener);
+    }
+
+    function updateLiveSpeakers(speakers) {
+        const list = Array.isArray(speakers) ? speakers : [];
+        const myUserId = window.globalUser?.id ? String(window.globalUser.id) : parseUserIdFromIdentity(_live.identity);
+        const allIds = [];
+        const remotePlayers = [];
+        let localSpeaking = false;
+
+        list.forEach((sp) => {
+            if (!sp) return;
+            const identity = String(sp.identity || '');
+            const uid = parseUserIdFromIdentity(identity);
+            const isLocal = Boolean(sp.isLocal) || (Boolean(_live.identity) && identity === _live.identity) || (Boolean(myUserId) && uid === myUserId);
+
+            if (uid && !allIds.includes(uid)) {
+                allIds.push(uid);
+            }
+            if (isLocal) {
+                localSpeaking = true;
+            } else {
+                const resolved = uid ? resolvePlayerForVoice(uid) : null;
+                const fallbackName = String(sp.name || resolved?.custom_name || resolved?.first_name || 'Игрок').trim() || 'Игрок';
+                remotePlayers.push(resolved ? { ...resolved, _liveName: resolved.custom_name || resolved.first_name || fallbackName } : { id: uid || identity, first_name: fallbackName, _liveName: fallbackName });
+            }
+        });
+
+        _live.activeSpeakerIds = allIds;
+        _live.activeSpeakerNames = remotePlayers.map(p => String(p._liveName || p.custom_name || p.first_name || 'Игрок'));
+        _live.localSpeaking = localSpeaking;
+
+        if (_live.status === 'connected' && !_live.audioMuted && remotePlayers.length > 0 && isGameScreenActive()) {
+            showSpeakerToast(remotePlayers, { live: true });
+        } else if (!_isPlayingQueue) {
+            hideSpeakerToast();
+        }
+
+        notifyLiveStateChange();
+    }
+
+    function setLiveAudioMuted(muted, { silent = false } = {}) {
+        _live.audioMuted = Boolean(muted);
+        applyLiveAudioMutedToTracks();
+        if (_live.audioMuted && !_isPlayingQueue) {
+            hideSpeakerToast();
+        }
+        notifyLiveStateChange();
+        if (!silent && typeof window.showToast === 'function') {
+            window.showToast(_live.audioMuted ? 'Звук эфира выключен' : 'Звук эфира включён', 'info');
+        }
+    }
+
+    function syncLiveParticipantCount() {
+        if (!_live.room) {
+            _live.participantCount = 0;
+            return;
+        }
+        const remotes = _live.room.remoteParticipants;
+        const remoteCount = remotes && typeof remotes.size === 'number' ? remotes.size : 0;
+        _live.participantCount = 1 + remoteCount;
+    }
+
+    function disconnectLive(reason = '') {
+        _live.connectToken++;
+        if (_liveLongPressTimer) {
+            clearTimeout(_liveLongPressTimer);
+            _liveLongPressTimer = null;
+        }
+        _liveMicTogglePending = false;
+
+        const room = _live.room;
+        _live.room = null;
+
+        if (room) {
+            try {
+                const lp = room.localParticipant;
+                if (lp && typeof lp.setMicrophoneEnabled === 'function') {
+                    const p = lp.setMicrophoneEnabled(false);
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
+                if (lp && lp.audioTrackPublications && typeof lp.audioTrackPublications.forEach === 'function') {
+                    lp.audioTrackPublications.forEach((pub) => {
+                        try { pub?.track?.mediaStreamTrack?.stop(); } catch (e) {}
+                        try { pub?.track?.stop(); } catch (e) {}
+                    });
+                }
+            } catch (e) {}
+
+            try {
+                if (typeof room.disconnect === 'function') {
+                    const dp = room.disconnect(true);
+                    if (dp && typeof dp.catch === 'function') dp.catch(() => {});
+                }
+            } catch (e) {}
+        }
+
+        detachAllLiveAudioElements();
+        const wasActive = _live.status !== 'disconnected' || _live.activeSpeakerIds.length > 0;
+        _live.status = 'disconnected';
+        _live.roomId = null;
+        _live.roomName = '';
+        _live.identity = '';
+        _live.micEnabled = false;
+        _live.audioMuted = false;
+        _live.participantCount = 0;
+        _live.activeSpeakerIds = [];
+        _live.activeSpeakerNames = [];
+        _live.localSpeaking = false;
+
+        hideLivePopover();
+        if (!_isPlayingQueue) {
+            hideSpeakerToast();
+        }
+        if (wasActive || reason) {
+            notifyLiveStateChange();
+        }
+    }
+
+    async function connectLive() {
+        const roomState = window.currentRoomState;
+        const cfg = getRoomVoiceConfig(roomState);
+        if (!roomState || cfg.mode !== 'live') {
+            if (typeof window.showToast === 'function') {
+                window.showToast('В этой комнате эфир не включён', 'warning');
+            }
+            return false;
+        }
+
+        const humansCount = getRoomHumanCount();
+        if (humansCount < 2) {
+            if (typeof window.showToast === 'function') {
+                window.showToast('Эфир доступен, когда за столом минимум 2 игрока', 'warning');
+            }
+            return false;
+        }
+
+        const targetRoomId = Number(roomState.id || window.currentRoomId || 0);
+        if (_live.status === 'connected' && _live.room && _live.roomId === targetRoomId) {
+            return true;
+        }
+        if (_live.status === 'connecting') {
+            return false;
+        }
+
+        unlockAudio();
+        const myToken = ++_live.connectToken;
+        _live.status = 'connecting';
+        _live.roomId = targetRoomId || null;
+        _live.micEnabled = false;
+        _live.audioMuted = false;
+        _live.localSpeaking = false;
+        _live.activeSpeakerIds = [];
+        _live.activeSpeakerNames = [];
+        notifyLiveStateChange();
+
+        try {
+            const LK = await loadLiveKitSdk();
+            if (myToken !== _live.connectToken) return false;
+
+            if (typeof window.apiRequest !== 'function') {
+                throw new Error('API недоступен');
+            }
+            const tokenRes = await window.apiRequest({ action: 'get_live_voice_token' }, { timeoutMs: 12000 });
+            if (myToken !== _live.connectToken) return false;
+
+            if (!tokenRes || tokenRes.status !== 'ok' || !tokenRes.ws_url || !tokenRes.token) {
+                throw new Error(tokenRes?.message || 'Не удалось получить доступ к эфиру');
+            }
+
+            // Re-verify room didn't switch mode or drop to solo during token request
+            const latestCfg = getRoomVoiceConfig();
+            if (latestCfg.mode !== 'live' || getRoomHumanCount() < 2) {
+                disconnectLive('precondition_lost');
+                return false;
+            }
+
+            const RoomCtor = LK.Room;
+            const RoomEvent = LK.RoomEvent || {};
+            const Track = LK.Track || {};
+
+            const lkRoom = new RoomCtor({
+                adaptiveStream: false,
+                dynacast: false,
+                stopLocalTrackOnUnpublish: true,
+                audioCaptureDefaults: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                },
+                publishDefaults: {
+                    stopMicTrackOnMute: true,
+                    dtx: true,
+                    red: true
+                }
+            });
+
+            const attachAudioTrack = (track, publication) => {
+                if (!track) return;
+                const audioKind = Track.Kind?.Audio || 'audio';
+                if (track.kind !== audioKind) return;
+                const key = String(track.sid || publication?.trackSid || `trk_${Date.now()}_${Math.random()}`);
+                const existing = _live.audioElements.get(key);
+                if (existing) {
+                    try { existing.remove(); } catch (e) {}
+                }
+                const el = typeof track.attach === 'function' ? track.attach() : null;
+                if (el) {
+                    el.autoplay = true;
+                    el.playsInline = true;
+                    if (typeof el.setAttribute === 'function') {
+                        el.setAttribute('playsinline', '');
+                    }
+                    el.muted = Boolean(_live.audioMuted);
+                    const sink = ensureLiveAudioSink();
+                    if (sink) sink.appendChild(el);
+                    _live.audioElements.set(key, el);
+                    if (typeof el.play === 'function') {
+                        const p = el.play();
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    }
+                }
+            };
+
+            const detachAudioTrack = (track, publication) => {
+                const key = String(track?.sid || publication?.trackSid || '');
+                if (track && typeof track.detach === 'function') {
+                    try {
+                        const detached = track.detach();
+                        if (Array.isArray(detached)) detached.forEach(el => { try { el.remove(); } catch (e) {} });
+                    } catch (e) {}
+                }
+                if (key && _live.audioElements.has(key)) {
+                    const el = _live.audioElements.get(key);
+                    try { el?.remove?.(); } catch (e) {}
+                    _live.audioElements.delete(key);
+                }
+            };
+
+            if (typeof lkRoom.on === 'function') {
+                if (RoomEvent.TrackSubscribed) {
+                    lkRoom.on(RoomEvent.TrackSubscribed, (track, pub) => attachAudioTrack(track, pub));
+                }
+                if (RoomEvent.TrackUnsubscribed) {
+                    lkRoom.on(RoomEvent.TrackUnsubscribed, (track, pub) => detachAudioTrack(track, pub));
+                }
+                if (RoomEvent.ParticipantConnected) {
+                    lkRoom.on(RoomEvent.ParticipantConnected, () => {
+                        if (_live.room !== lkRoom) return;
+                        syncLiveParticipantCount();
+                        notifyLiveStateChange();
+                    });
+                }
+                if (RoomEvent.ParticipantDisconnected) {
+                    lkRoom.on(RoomEvent.ParticipantDisconnected, () => {
+                        if (_live.room !== lkRoom) return;
+                        syncLiveParticipantCount();
+                        notifyLiveStateChange();
+                    });
+                }
+                if (RoomEvent.ActiveSpeakersChanged) {
+                    lkRoom.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+                        if (_live.room !== lkRoom) return;
+                        updateLiveSpeakers(speakers);
+                    });
+                }
+                const syncLocalMic = () => {
+                    if (_live.room !== lkRoom) return;
+                    _live.micEnabled = Boolean(lkRoom.localParticipant?.isMicrophoneEnabled);
+                    if (!_live.micEnabled) _live.localSpeaking = false;
+                    notifyLiveStateChange();
+                };
+                if (RoomEvent.LocalTrackPublished) lkRoom.on(RoomEvent.LocalTrackPublished, syncLocalMic);
+                if (RoomEvent.LocalTrackUnpublished) lkRoom.on(RoomEvent.LocalTrackUnpublished, syncLocalMic);
+                if (RoomEvent.TrackMuted) lkRoom.on(RoomEvent.TrackMuted, syncLocalMic);
+                if (RoomEvent.TrackUnmuted) lkRoom.on(RoomEvent.TrackUnmuted, syncLocalMic);
+                if (RoomEvent.Reconnecting) {
+                    lkRoom.on(RoomEvent.Reconnecting, () => {
+                        if (_live.room !== lkRoom) return;
+                        _live.status = 'reconnecting';
+                        notifyLiveStateChange();
+                    });
+                }
+                if (RoomEvent.Reconnected) {
+                    lkRoom.on(RoomEvent.Reconnected, () => {
+                        if (_live.room !== lkRoom) return;
+                        _live.status = 'connected';
+                        syncLiveParticipantCount();
+                        notifyLiveStateChange();
+                    });
+                }
+                if (RoomEvent.Disconnected) {
+                    lkRoom.on(RoomEvent.Disconnected, () => {
+                        if (_live.room !== lkRoom) return;
+                        _live.room = null;
+                        disconnectLive('remote_disconnect');
+                    });
+                }
+            }
+
+            // Privacy-first: connect strictly as listener (microphone: false, no getUserMedia!)
+            await lkRoom.connect(tokenRes.ws_url, tokenRes.token, { autoSubscribe: true });
+            if (myToken !== _live.connectToken) {
+                try { lkRoom.disconnect(true); } catch (e) {}
+                return false;
+            }
+
+            _live.room = lkRoom;
+            _live.status = 'connected';
+            _live.roomId = targetRoomId || null;
+            _live.roomName = String(tokenRes.room_name || '');
+            _live.identity = String(tokenRes.participant_identity || '');
+            _live.micEnabled = false;
+            syncLiveParticipantCount();
+
+            if (typeof lkRoom.startAudio === 'function') {
+                const startP = lkRoom.startAudio();
+                if (startP && typeof startP.catch === 'function') startP.catch(() => {});
+            }
+
+            if (window.ThemeManager?.triggerHaptic) {
+                window.ThemeManager.triggerHaptic('notification', 'success');
+            }
+            notifyLiveStateChange();
+            return true;
+        } catch (err) {
+            if (myToken !== _live.connectToken) return false;
+            disconnectLive('connect_error');
+            if (typeof window.showToast === 'function') {
+                window.showToast(err?.message || 'Не удалось подключиться к эфиру', 'warning');
+            }
+            return false;
+        }
+    }
+
+    async function toggleLiveMic() {
+        if (_liveMicTogglePending) return false;
+        if (_live.status !== 'connected' || !_live.room || !_live.room.localParticipant) {
+            return false;
+        }
+
+        unlockAudio();
+        if (typeof _live.room.startAudio === 'function') {
+            const p = _live.room.startAudio();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+
+        const nextEnabled = !_live.micEnabled;
+        _liveMicTogglePending = true;
+        try {
+            if (nextEnabled) {
+                await _live.room.localParticipant.setMicrophoneEnabled(true, {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                });
+            } else {
+                await _live.room.localParticipant.setMicrophoneEnabled(false);
+            }
+            _live.micEnabled = Boolean(
+                _live.room?.localParticipant?.isMicrophoneEnabled !== undefined
+                    ? _live.room.localParticipant.isMicrophoneEnabled
+                    : nextEnabled
+            );
+            if (!_live.micEnabled) {
+                _live.localSpeaking = false;
+            }
+            if (window.ThemeManager?.triggerHaptic) {
+                window.ThemeManager.triggerHaptic('impact', 'light');
+            }
+            notifyLiveStateChange();
+            return true;
+        } catch (err) {
+            _live.micEnabled = false;
+            _live.localSpeaking = false;
+            notifyLiveStateChange();
+            if (typeof window.showToast === 'function') {
+                const denied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+                window.showToast(
+                    denied ? 'Разрешите доступ к микрофону для эфира' : 'Не удалось переключить микрофон',
+                    'warning'
+                );
+            }
+            return false;
+        } finally {
+            _liveMicTogglePending = false;
+        }
+    }
+
+    function syncRoomLifecycle() {
+        const room = window.currentRoomState;
+        if (_live.status === 'disconnected') {
+            return;
+        }
+        if (!room || typeof room !== 'object') {
+            disconnectLive('no_room');
+            return;
+        }
+        const roomId = Number(room.id || window.currentRoomId || 0);
+        if (_live.roomId && roomId && _live.roomId !== roomId) {
+            disconnectLive('room_changed');
+            return;
+        }
+        const cfg = getRoomVoiceConfig(room);
+        if (cfg.mode !== 'live') {
+            disconnectLive('mode_changed');
+            return;
+        }
+        const isSolo = typeof window.isSoloGame === 'function' ? window.isSoloGame() : (getRoomHumanCount() <= 1);
+        if (isSolo || getRoomHumanCount() < 2) {
+            disconnectLive('solo');
+        }
     }
 
     // === AUDIO UNLOCK ===
@@ -661,7 +1324,11 @@
             muteBtn.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setVoiceMuted(true);
+                if (getRoomVoiceConfig().mode === 'live' && _live.status === 'connected') {
+                    setLiveAudioMuted(true);
+                } else {
+                    setVoiceMuted(true);
+                }
             });
         }
 
@@ -680,22 +1347,40 @@
             .replace(/'/g, '&#39;');
     }
 
-    function showSpeakerToast(player) {
+    function showSpeakerToast(playerOrList, options = {}) {
         const toast = ensureSpeakerToast();
         if (!toast) return;
 
-        const name = String(player?.custom_name || player?.first_name || 'Игрок').trim() || 'Игрок';
+        const players = Array.isArray(playerOrList)
+            ? playerOrList.filter(Boolean)
+            : (playerOrList ? [playerOrList] : []);
+        if (players.length === 0) {
+            hideSpeakerToast();
+            return;
+        }
+
+        toast.classList.toggle('is-live-mode', Boolean(options.live));
+
+        const primary = players[0];
+        const names = players.map(p => String(p?._liveName || p?.custom_name || p?.first_name || 'Игрок').trim() || 'Игрок');
+        let label = names[0];
+        if (names.length === 2) {
+            label = `${names[0]}, ${names[1]}`;
+        } else if (names.length > 2) {
+            label = `${names[0]} +${names.length - 1}`;
+        }
+
         const avatarSlot = toast.querySelector('.voice-speaker-avatar');
         const nameSlot = toast.querySelector('.voice-speaker-name');
 
-        if (nameSlot) nameSlot.textContent = name;
+        if (nameSlot) nameSlot.textContent = label;
         if (avatarSlot) {
             if (typeof window.renderAvatar === 'function') {
-                avatarSlot.innerHTML = window.renderAvatar(player, 'sm', false, true);
-            } else if (player?.photo_url && /^https?:\/\//i.test(String(player.photo_url))) {
-                avatarSlot.innerHTML = `<img src="${escapeText(player.photo_url)}" alt="" onerror="this.remove();">`;
+                avatarSlot.innerHTML = window.renderAvatar(primary, 'sm', false, true);
+            } else if (primary?.photo_url && /^https?:\/\//i.test(String(primary.photo_url))) {
+                avatarSlot.innerHTML = `<img src="${escapeText(primary.photo_url)}" alt="" onerror="this.remove();">`;
             } else {
-                avatarSlot.innerHTML = `<span class="voice-speaker-initial">${escapeText(name.charAt(0).toUpperCase())}</span>`;
+                avatarSlot.innerHTML = `<span class="voice-speaker-initial">${escapeText(names[0].charAt(0).toUpperCase())}</span>`;
             }
         }
 
@@ -707,7 +1392,7 @@
 
     function hideSpeakerToast() {
         if (_speakerToastEl) {
-            _speakerToastEl.classList.remove('is-visible');
+            _speakerToastEl.classList.remove('is-visible', 'is-live-mode');
         }
         if (_container) {
             _container.classList.remove('is-speaking');
@@ -913,6 +1598,7 @@
                 moved: false,
                 dragging: false,
                 willPark: false,
+                longPressFired: false,
                 targetEl: e.currentTarget
             };
 
@@ -922,7 +1608,8 @@
                 }
             } catch (err) {}
 
-            if (source === 'voice' && getRoomVoiceConfig().mode === 'ptt') {
+            const modeNow = getRoomVoiceConfig().mode;
+            if (source === 'voice' && modeNow === 'ptt') {
                 _pttCancelled = false;
                 _pttPendingStart = true;
                 _pttPressStartAt = Date.now();
@@ -931,6 +1618,21 @@
                     if (!dragState || dragState.dragging || _pttCancelled) return;
                     beginMediaRecording();
                 }, PTT_HOLD_DELAY_MS);
+            } else if (source === 'voice' && modeNow === 'live' && _live.status !== 'disconnected') {
+                if (_liveLongPressTimer) {
+                    clearTimeout(_liveLongPressTimer);
+                    _liveLongPressTimer = null;
+                }
+                const currentDrag = dragState;
+                _liveLongPressTimer = setTimeout(() => {
+                    _liveLongPressTimer = null;
+                    if (!dragState || dragState !== currentDrag || dragState.dragging) return;
+                    dragState.longPressFired = true;
+                    showLivePopover();
+                    if (window.ThemeManager?.triggerHaptic) {
+                        window.ThemeManager.triggerHaptic('impact', 'medium');
+                    }
+                }, LIVE_LONG_PRESS_MS);
             }
         }
 
@@ -948,11 +1650,16 @@
                 if (_pttPendingStart) {
                     cancelPttRecording();
                 }
+                if (_liveLongPressTimer) {
+                    clearTimeout(_liveLongPressTimer);
+                    _liveLongPressTimer = null;
+                }
                 dragState.dragging = true;
                 dragState.moved = true;
                 container.classList.add('dragging');
                 container.classList.remove('expanded');
                 hidePttHintPopover();
+                hideLivePopover();
             }
 
             if (!dragState.dragging) return;
@@ -983,10 +1690,15 @@
             container.classList.toggle('is-park-preview', dragState.willPark);
         }
 
-        function endCapsulePointer(e) {
+        function endCapsulePointer(e, { cancelled = false } = {}) {
             if (!dragState || dragState.pointerId !== e.pointerId) return;
             const st = dragState;
             dragState = null;
+
+            if (_liveLongPressTimer) {
+                clearTimeout(_liveLongPressTimer);
+                _liveLongPressTimer = null;
+            }
 
             try {
                 if (st.targetEl && typeof st.targetEl.releasePointerCapture === 'function') {
@@ -995,6 +1707,10 @@
             } catch (err) {}
 
             container.classList.remove('dragging', 'is-park-preview');
+
+            if (cancelled && !st.dragging) {
+                return;
+            }
 
             if (st.dragging) {
                 const { vw } = getViewportMetrics();
@@ -1019,6 +1735,21 @@
                 const cfg = getRoomVoiceConfig();
                 if (cfg.mode === 'ptt') {
                     finishPttPress();
+                } else if (cfg.mode === 'live') {
+                    if (st.longPressFired) {
+                        return;
+                    }
+                    if (container.classList.contains('live-popover-open')) {
+                        hideLivePopover();
+                        return;
+                    }
+                    if (_live.status === 'disconnected') {
+                        connectLive();
+                    } else if (_live.status === 'connected') {
+                        toggleLiveMic();
+                    } else {
+                        showLivePopover();
+                    }
                 } else if (cfg.mode === 'tg' && cfg.callUrl) {
                     if (typeof window.openTelegramVoiceCall === 'function') {
                         window.openTelegramVoiceCall(cfg.callUrl);
@@ -1036,6 +1767,7 @@
 
             if (st.source === 'emoji') {
                 hidePttHintPopover();
+                hideLivePopover();
                 updatePopoverPlacement(container);
                 container.classList.toggle('expanded');
                 return;
@@ -1073,7 +1805,7 @@
             el.addEventListener('pointerup', endCapsulePointer);
             el.addEventListener('pointercancel', (e) => {
                 if (_pttIsRecording || _pttPendingStart) cancelPttRecording();
-                endCapsulePointer(e);
+                endCapsulePointer(e, { cancelled: true });
             });
             el.addEventListener('contextmenu', (e) => e.preventDefault());
         });
@@ -1328,6 +2060,47 @@
             });
         }
 
+        // 2b. Live Audio (Voice Wave 2) compact control popover (mute output / leave room)
+        const livePopover = document.createElement('div');
+        livePopover.className = 'voice-live-popover';
+        livePopover.setAttribute('role', 'dialog');
+        livePopover.setAttribute('aria-label', 'Управление эфиром');
+        livePopover.innerHTML = `
+            <div class="voice-live-popover-head">
+                <span class="voice-live-popover-dot" aria-hidden="true"></span>
+                <span class="voice-live-popover-status">В эфире</span>
+            </div>
+            <button type="button" class="btn-unstyled voice-live-action-btn voice-live-mute-btn" aria-pressed="false">
+                <i class="bi bi-volume-mute" aria-hidden="true"></i>
+                <span>Выключить звук эфира</span>
+            </button>
+            <button type="button" class="btn-unstyled voice-live-action-btn voice-live-leave-btn">
+                <i class="bi bi-telephone-x" aria-hidden="true"></i>
+                <span>Выйти из эфира</span>
+            </button>
+        `;
+        livePopover.addEventListener('click', (e) => e.stopPropagation());
+        const liveMuteBtn = livePopover.querySelector('.voice-live-mute-btn');
+        if (liveMuteBtn) {
+            liveMuteBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setLiveAudioMuted(!_live.audioMuted);
+            });
+        }
+        const liveLeaveBtn = livePopover.querySelector('.voice-live-leave-btn');
+        if (liveLeaveBtn) {
+            liveLeaveBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                hideLivePopover();
+                disconnectLive('user_leave');
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Вы вышли из эфира', 'info');
+                }
+            });
+        }
+
         // 3. Compact 42px Glass Vector Capsule
         const capsule = document.createElement('div');
         capsule.className = 'voice-dock-capsule';
@@ -1375,6 +2148,7 @@
 
         container.appendChild(palette);
         container.appendChild(pttPopover);
+        container.appendChild(livePopover);
         container.appendChild(capsule);
         container.appendChild(tabBtn);
 
@@ -1384,12 +2158,15 @@
         document.addEventListener('click', () => {
             container.classList.remove('expanded');
             hidePttHintPopover();
+            hideLivePopover();
         });
 
         return container;
     }
 
     function applyVisibilityMatrix(container) {
+        syncRoomLifecycle();
+
         const isSolo = typeof window.isSoloGame === 'function' ? window.isSoloGame() : true;
         const showReactions = typeof window.isReactionsEnabled === 'function' ? window.isReactionsEnabled() : true;
         const cfg = getRoomVoiceConfig();
@@ -1421,12 +2198,18 @@
             if (vis.voiceKind === 'tg') {
                 voiceBtn.setAttribute('aria-label', 'Войти в звонок Telegram');
                 if (voiceIcon) voiceIcon.className = 'bi bi-telephone voice-dock-voice-icon';
+            } else if (vis.voiceKind === 'live') {
+                syncLiveCapsuleVisuals();
             } else {
                 voiceBtn.setAttribute('aria-label', 'Удерживайте для реплики по рации');
                 if (voiceIcon && !_pttIsRecording) voiceIcon.className = 'bi bi-mic voice-dock-voice-icon';
             }
         }
 
+        if (vis.voiceKind !== 'live') {
+            syncLiveCapsuleVisuals();
+            hideLivePopover();
+        }
         updateMuteIndicators();
 
         if (!vis.showEmoji) {
@@ -1443,6 +2226,7 @@
             container.style.display = 'none';
             container.classList.remove('expanded');
             hidePttHintPopover();
+            hideLivePopover();
             if (!isGameActive && (_pttIsRecording || _pttPendingStart)) {
                 cancelPttRecording();
             }
@@ -1466,6 +2250,7 @@
     }
 
     function syncVisibility() {
+        syncRoomLifecycle();
         const container = document.getElementById('reaction-container');
         const isGameActive = isGameScreenActive();
         const isSolo = typeof window.isSoloGame === 'function' ? window.isSoloGame() : true;
@@ -1495,10 +2280,12 @@
     }
 
     function hide() {
+        // NOTE: Do NOT disconnect LiveKit here so WebRTC stays seamless across #screen-room <-> #screen-game!
         if (_pttIsRecording || _pttPendingStart) {
             cancelPttRecording();
         }
         hidePttHintPopover();
+        hideLivePopover();
         stopCurrentPlaybackAndClearQueue();
         const container = document.getElementById('reaction-container');
         if (container) {
@@ -1530,9 +2317,10 @@
             parked: _pos.parked,
             muted: isVoiceMuted(),
             recording: _pttIsRecording,
-            speaking: _isPlayingQueue,
+            speaking: _isPlayingQueue || (_live.status === 'connected' && _live.activeSpeakerIds.length > 0),
             voiceMode: cfg.mode,
-            voiceCallUrl: cfg.callUrl
+            voiceCallUrl: cfg.callUrl,
+            live: getLiveState()
         };
     }
 
@@ -1544,11 +2332,22 @@
         });
     }
 
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('pagehide', () => {
+            disconnectLive('pagehide');
+        });
+        window.addEventListener('beforeunload', () => {
+            disconnectLive('beforeunload');
+        });
+    }
+
     window.VoiceDock = {
         computeDockVisibility,
         getRoomVoiceConfig,
+        normalizeVoiceMode,
         render,
         syncVisibility,
+        syncRoomLifecycle,
         hide,
         handleVoiceEvent,
         unlockAudio,
@@ -1560,7 +2359,18 @@
         hideSpeakerToast,
         showPttHintPopover,
         hidePttHintPopover,
+        showLivePopover,
+        hideLivePopover,
         stopPlayback: stopCurrentPlaybackAndClearQueue,
+        // LiveKit (Voice Wave 2) unified API
+        loadLiveKitSdk,
+        connectLive,
+        toggleLiveMic,
+        disconnectLive,
+        setLiveAudioMuted,
+        getLiveState,
+        onLiveStateChange,
+        updateLiveSpeakers,
         getState,
         isValidTgCallUrl
     };

@@ -122,6 +122,7 @@ function createEnv(initialStorage = {}) {
     body.appendChild(deviceWrapper);
 
     const doc = {
+        head: createElement('head'),
         documentElement: createElement('html'),
         body,
         hidden: false,
@@ -131,7 +132,7 @@ function createEnv(initialStorage = {}) {
             return body.querySelector('#' + id);
         },
         querySelector(sel) {
-            return body.querySelector(sel);
+            return body.querySelector(sel) || this.head.querySelector(sel);
         },
         querySelectorAll(sel) {
             return body.querySelectorAll(sel);
@@ -140,6 +141,7 @@ function createEnv(initialStorage = {}) {
         removeEventListener() {}
     };
 
+    const windowListeners = {};
     const sandbox = {
         window: null,
         document: doc,
@@ -160,6 +162,15 @@ function createEnv(initialStorage = {}) {
         showToast: (msg, type) => toasts.push({ msg, type }),
         apiRequest: async (payload) => {
             apiCalls.push(payload);
+            if (payload && payload.action === 'get_live_voice_token') {
+                return {
+                    status: 'ok',
+                    ws_url: 'wss://moodon.top/livekit',
+                    token: 'mock.jwt.token',
+                    room_name: 'prod_room_10',
+                    participant_identity: 'u_1'
+                };
+            }
             return { status: 'ok' };
         },
         Telegram: {
@@ -174,8 +185,19 @@ function createEnv(initialStorage = {}) {
         clearInterval,
         requestAnimationFrame: (fn) => setTimeout(fn, 0),
         cancelAnimationFrame: clearTimeout,
-        addEventListener() {},
-        removeEventListener() {},
+        addEventListener(type, fn) {
+            if (!windowListeners[type]) windowListeners[type] = [];
+            windowListeners[type].push(fn);
+        },
+        removeEventListener(type, fn) {
+            if (!windowListeners[type]) return;
+            windowListeners[type] = windowListeners[type].filter(f => f !== fn);
+        },
+        dispatchEvent(ev) {
+            const type = ev && ev.type ? ev.type : String(ev || '');
+            (windowListeners[type] || []).forEach(fn => fn(ev));
+        },
+        windowListeners,
         console: { ...console, log: () => {}, warn: () => {} },
         toasts,
         openedLinks,
@@ -218,10 +240,22 @@ function run() {
             { visible: true, showEmoji: true, showVoice: true, voiceKind: 'tg', layout: 'full' }
         );
 
+        // Cell (1,1c): showReactions=true, voice=live -> full (emoji + grip + live headphones/mic)
+        assert.deepStrictEqual(
+            compute({ isSolo: false, showReactions: true, voiceMode: 'live', voiceCallUrl: '' }),
+            { visible: true, showEmoji: true, showVoice: true, voiceKind: 'live', layout: 'full' }
+        );
+
         // Cell (0,1): showReactions=false, voice=ptt -> voice-only (grip + mic)
         assert.deepStrictEqual(
             compute({ isSolo: false, showReactions: false, voiceMode: 'ptt', voiceCallUrl: '' }),
             { visible: true, showEmoji: false, showVoice: true, voiceKind: 'ptt', layout: 'voice-only' }
+        );
+
+        // Cell (0,1c): showReactions=false, voice=live -> voice-only (grip + live)
+        assert.deepStrictEqual(
+            compute({ isSolo: false, showReactions: false, voiceMode: 'live', voiceCallUrl: '' }),
+            { visible: true, showEmoji: false, showVoice: true, voiceKind: 'live', layout: 'voice-only' }
         );
 
         // Cell (0,1b): showReactions=false, voice=tg (valid URL) -> voice-only (grip + phone)
@@ -254,12 +288,16 @@ function run() {
             { visible: false, showEmoji: false, showVoice: false, voiceKind: null, layout: 'hidden' }
         );
 
-        // Solo immunity: always hidden regardless of showReactions and voiceMode
+        // Solo immunity: always hidden regardless of showReactions and voiceMode (including live)
         assert.deepStrictEqual(
             compute({ isSolo: true, showReactions: true, voiceMode: 'ptt', voiceCallUrl: '' }),
             { visible: false, showEmoji: false, showVoice: false, voiceKind: null, layout: 'hidden' }
         );
-        console.log('✓ 1. Pure 2x2 visibility matrix + solo & TG URL guards');
+        assert.deepStrictEqual(
+            compute({ isSolo: true, showReactions: true, voiceMode: 'live', voiceCallUrl: '' }),
+            { visible: false, showEmoji: false, showVoice: false, voiceKind: null, layout: 'hidden' }
+        );
+        console.log('✓ 1. Pure 2x2 visibility matrix + live + solo & TG URL guards');
     }
 
     // 2. DOM integration across all 4 matrix states + hiding reactions preserves voice
@@ -387,10 +425,145 @@ function run() {
             room: { voice_mode: 'tg', voice_call_url: 'https://t.me/call/Table_77' }
         });
         assert.notStrictEqual(sig1, sig2, 'LobbyStage.buildSignature must change when voice_mode/voice_call_url changes');
-        console.log('✓ 4. LobbyStage.buildSignature includes voice_mode & voice_call_url');
+    console.log('✓ 4. LobbyStage.buildSignature includes voice_mode & voice_call_url');
     }
 
-    console.log('ALL VOICE WAVE 1 JS TESTS PASSED!');
+    // 5. Voice Wave 2 LiveKit: lazy-load guard, listener-first join, mic toggle, seamless screen switch, guaranteed cleanup
+    return (async () => {
+        const env = createEnv();
+        env.window.globalUser = { id: 1, first_name: 'Host' };
+        env.window.currentGamePlayers = [
+            { id: 1, first_name: 'Host', is_bot: 0 },
+            { id: 2, first_name: 'Maria', is_bot: 0 }
+        ];
+        env.window.currentRoomState = { id: 10, voice_mode: 'ptt', voice_call_url: null };
+        env.window.updateReactionToolbarVisibility();
+
+        // Lazy-load invariant: zero livekit script appended in PTT mode
+        assert.strictEqual(env.document.head.children.length, 0, 'LiveKit SDK must NOT load in non-live modes');
+
+        // Switch room to live
+        env.window.currentRoomState.voice_mode = 'live';
+        env.window.updateReactionToolbarVisibility();
+        const container = env.document.getElementById('reaction-container');
+        assert.strictEqual(container.dataset.voiceKind, 'live');
+        assert.strictEqual(env.document.head.children.length, 0, 'LiveKit SDK must NOT load until user taps join');
+
+        // Inject mock LivekitClient
+        const mockEvents = {
+            connectCalls: [],
+            micCalls: [],
+            disconnectCalls: 0,
+            handlers: {}
+        };
+        class MockLiveKitRoom {
+            constructor(opts) {
+                this.opts = opts;
+                this.remoteParticipants = new Map([['u_2', { identity: 'u_2', name: 'Maria' }]]);
+                this.localParticipant = {
+                    isMicrophoneEnabled: false,
+                    audioTrackPublications: new Map(),
+                    async setMicrophoneEnabled(enabled, captureOpts) {
+                        mockEvents.micCalls.push({ enabled, captureOpts });
+                        this.isMicrophoneEnabled = Boolean(enabled);
+                    }
+                };
+            }
+            on(ev, fn) { mockEvents.handlers[ev] = fn; }
+            async connect(wsUrl, token, opts) { mockEvents.connectCalls.push({ wsUrl, token, opts }); }
+            async startAudio() {}
+            async disconnect() { mockEvents.disconnectCalls++; }
+        }
+        env.window.LivekitClient = {
+            Room: MockLiveKitRoom,
+            RoomEvent: {
+                TrackSubscribed: 'trackSubscribed',
+                TrackUnsubscribed: 'trackUnsubscribed',
+                ParticipantConnected: 'participantConnected',
+                ParticipantDisconnected: 'participantDisconnected',
+                ActiveSpeakersChanged: 'activeSpeakersChanged',
+                LocalTrackPublished: 'localTrackPublished',
+                LocalTrackUnpublished: 'localTrackUnpublished',
+                TrackMuted: 'trackMuted',
+                TrackUnmuted: 'trackUnmuted',
+                Reconnecting: 'reconnecting',
+                Reconnected: 'reconnected',
+                Disconnected: 'disconnected'
+            },
+            Track: { Kind: { Audio: 'audio' } }
+        };
+
+        // Step A: Connect strictly as listener (microphone: false, zero mic calls on connect)
+        const connected = await env.window.VoiceDock.connectLive();
+        assert.strictEqual(connected, true, 'connectLive succeeds');
+        assert.strictEqual(mockEvents.connectCalls.length, 1);
+        assert.strictEqual(mockEvents.connectCalls[0].wsUrl, 'wss://moodon.top/livekit');
+        assert.strictEqual(mockEvents.micCalls.length, 0, 'join must NOT request microphone automatically');
+        assert.strictEqual(env.window.VoiceDock.getLiveState().connected, true);
+        assert.strictEqual(env.window.VoiceDock.getLiveState().micEnabled, false);
+        assert.strictEqual(env.window.VoiceDock.getLiveState().participantCount, 2);
+        assert.strictEqual(container.classList.contains('is-live-connected'), true);
+        assert.strictEqual(container.classList.contains('is-live-mic-on'), false);
+
+        // Step B: Single tap enables mic with echoCancellation/noiseSuppression/autoGainControl
+        await env.window.VoiceDock.toggleLiveMic();
+        assert.strictEqual(mockEvents.micCalls.length, 1);
+        assert.strictEqual(mockEvents.micCalls[0].enabled, true);
+        assert.deepStrictEqual({ ...mockEvents.micCalls[0].captureOpts }, {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+        });
+        assert.strictEqual(env.window.VoiceDock.getLiveState().micEnabled, true);
+        assert.strictEqual(container.classList.contains('is-live-mic-on'), true);
+
+        // Step C: Seamless screen switch (#screen-game -> #screen-room calls VoiceDock.hide()) MUST NOT disconnect
+        env.window.VoiceDock.hide();
+        assert.strictEqual(mockEvents.disconnectCalls, 0, 'VoiceDock.hide() must NOT drop LiveKit session on screen transition');
+        assert.strictEqual(env.window.VoiceDock.getLiveState().connected, true);
+
+        // Step D: ActiveSpeakersChanged triggers speaker toast + LobbyStage.setActiveSpeakers
+        let lobbySpeakers = null;
+        env.window.LobbyStage.setActiveSpeakers = (ids) => { lobbySpeakers = ids; };
+        mockEvents.handlers.activeSpeakersChanged([{ identity: 'u_2', name: 'Maria', isLocal: false }]);
+        assert.deepStrictEqual([...lobbySpeakers], ['2'], 'LobbyStage receives speaking user ID');
+        const toast = env.document.getElementById('voice-speaker-toast');
+        assert.ok(toast && toast.classList.contains('is-visible'), 'speaker toast visible for active remote speaker');
+
+        // Step E: Guaranteed cleanup on voice_mode change
+        env.window.currentRoomState.voice_mode = 'off';
+        env.window.VoiceDock.syncRoomLifecycle();
+        assert.strictEqual(mockEvents.disconnectCalls, 1, 'mode switch disconnects LiveKit');
+        assert.strictEqual(env.window.VoiceDock.getLiveState().connected, false);
+
+        // Step F: Guaranteed cleanup on solo drop
+        env.window.currentRoomState.voice_mode = 'live';
+        await env.window.VoiceDock.connectLive();
+        assert.strictEqual(env.window.VoiceDock.getLiveState().connected, true);
+        env.window.currentGamePlayers = [
+            { id: 1, first_name: 'Host', is_bot: 0 },
+            { id: 99, first_name: 'Bot', is_bot: 1 }
+        ];
+        env.window.VoiceDock.syncRoomLifecycle();
+        assert.strictEqual(mockEvents.disconnectCalls, 2, 'solo drop disconnects LiveKit');
+
+        // Step G: Guaranteed cleanup on pagehide
+        env.window.currentGamePlayers = [
+            { id: 1, first_name: 'Host', is_bot: 0 },
+            { id: 2, first_name: 'Maria', is_bot: 0 }
+        ];
+        await env.window.VoiceDock.connectLive();
+        assert.strictEqual(env.window.VoiceDock.getLiveState().connected, true);
+        env.window.dispatchEvent({ type: 'pagehide' });
+        assert.strictEqual(mockEvents.disconnectCalls, 3, 'pagehide disconnects LiveKit');
+        assert.strictEqual(env.window.VoiceDock.getLiveState().connected, false);
+
+        console.log('✓ 5. LiveKit lazy-load, listener-first join, mic options, seamless hide(), speakers & cleanup');
+        console.log('ALL VOICE WAVE 1 & 2 JS TESTS PASSED!');
+    })();
 }
 
-run();
+Promise.resolve(run()).catch((err) => {
+    console.error(err);
+    process.exit(1);
+});

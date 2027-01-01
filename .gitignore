@@ -10,6 +10,8 @@ fedbackbot/
 .vscode/
 composer.lock
 vendor/
+!js/vendor/
+!js/vendor/**
 node_modules/
 server/config.php
 *.db

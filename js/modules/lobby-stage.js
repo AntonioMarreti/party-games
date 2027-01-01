@@ -62,6 +62,8 @@
     let _voiceDraftUrl = '';
     let _voiceTgError = '';
     let _voiceSaving = false;
+    let _activeSpeakerIds = new Set();
+    let _liveUnsubscribe = null;
     const _reactionTimers = new Map();
     const _activeReactions = new Map();
     const _customRenderers = new Map();
@@ -70,14 +72,41 @@
 
     function normalizeVoiceMode(raw) {
         const mode = String(raw || '').trim().toLowerCase();
-        return (mode === 'ptt' || mode === 'tg' || mode === 'off') ? mode : 'ptt';
+        return (mode === 'ptt' || mode === 'live' || mode === 'tg' || mode === 'off') ? mode : 'ptt';
     }
 
     function isValidTgCallUrl(raw) {
         return TG_CALL_URL_RE.test(String(raw || '').trim());
     }
 
-    function getVoiceHintText(mode, hasSavedUrl) {
+    function countHumanPlayers(state) {
+        const players = Array.isArray(state?.players)
+            ? state.players
+            : (Array.isArray(window.currentGamePlayers) ? window.currentGamePlayers : []);
+        return players.filter(p => Number(p?.is_bot || 0) !== 1).length;
+    }
+
+    function getLiveSnapshot() {
+        if (window.VoiceDock && typeof window.VoiceDock.getLiveState === 'function') {
+            return window.VoiceDock.getLiveState();
+        }
+        return {
+            status: 'disconnected',
+            connected: false,
+            connecting: false,
+            micEnabled: false,
+            audioMuted: false,
+            participantCount: 0,
+            activeSpeakerIds: []
+        };
+    }
+
+    function getVoiceHintText(mode, hasSavedUrl, humanCount = 0) {
+        if (mode === 'live') {
+            return humanCount >= 2
+                ? 'Живой голосовой канал — не прервётся при старте игры'
+                : 'Живой эфир заработает, когда за столом будет минимум 2 игрока';
+        }
         if (mode === 'tg') {
             return hasSavedUrl
                 ? 'В игре появится кнопка быстрого входа в звонок Telegram'
@@ -203,10 +232,13 @@
 
     function buildVoiceSignature(state) {
         const room = state?.room || window.currentRoomState || {};
+        const live = getLiveSnapshot();
         return JSON.stringify({
             isHost: Boolean(state?.isHost),
             voiceMode: normalizeVoiceMode(room?.voice_mode),
-            voiceCallUrl: String(room?.voice_call_url || '').trim()
+            voiceCallUrl: String(room?.voice_call_url || '').trim(),
+            humans: countHumanPlayers(state),
+            live: [live.status, live.micEnabled ? 1 : 0, live.audioMuted ? 1 : 0, Number(live.participantCount || 0)]
         });
     }
 
@@ -326,6 +358,9 @@
                     _lastState.room.voice_mode = nextMode;
                     _lastState.room.voice_call_url = nextUrl || null;
                 }
+                if (window.VoiceDock && typeof window.VoiceDock.syncRoomLifecycle === 'function') {
+                    window.VoiceDock.syncRoomLifecycle();
+                }
                 if (typeof window.updateReactionToolbarVisibility === 'function') {
                     window.updateReactionToolbarVisibility();
                 }
@@ -354,11 +389,85 @@
         }
     }
 
+    function renderHostLiveControlBar(live) {
+        if (live.connected) {
+            const count = Math.max(1, Number(live.participantCount || 1));
+            const sub = live.audioMuted
+                ? 'Звук эфира выкл'
+                : (live.micEnabled ? 'Микрофон включён' : 'Слушатель · мик выкл');
+            return `
+                <div class="lobby-voice-live-bar is-connected" data-live-status="connected">
+                    <div class="lobby-voice-live-copy">
+                        <span class="lobby-voice-live-dot is-live" aria-hidden="true"></span>
+                        <div class="lobby-voice-live-text">
+                            <div class="lobby-voice-live-title">В эфире · ${count} чел.</div>
+                            <div class="lobby-voice-live-sub">${sub}</div>
+                        </div>
+                    </div>
+                    <div class="lobby-voice-live-actions">
+                        <button type="button"
+                            class="btn-unstyled lobby-voice-live-icon-btn lobby-voice-live-mic-btn ${live.micEnabled ? 'is-mic-on' : ''}"
+                            data-live-action="toggle-mic"
+                            aria-pressed="${live.micEnabled ? 'true' : 'false'}"
+                            aria-label="${live.micEnabled ? 'Выключить микрофон' : 'Включить микрофон'}">
+                            <i class="bi ${live.micEnabled ? 'bi-mic-fill' : 'bi-mic-mute'}" aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                            class="btn-unstyled lobby-voice-live-icon-btn lobby-voice-live-leave-btn"
+                            data-live-action="disconnect"
+                            aria-label="Выйти из эфира">
+                            <i class="bi bi-telephone-x" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        if (live.connecting) {
+            const title = live.status === 'reconnecting' ? 'Переподключение…' : 'Подключаем эфир…';
+            return `
+                <div class="lobby-voice-live-bar is-connecting" data-live-status="${escapeHtml(live.status)}">
+                    <div class="lobby-voice-live-copy">
+                        <span class="lobby-voice-live-dot is-connecting" aria-hidden="true"></span>
+                        <div class="lobby-voice-live-text">
+                            <div class="lobby-voice-live-title">${title}</div>
+                            <div class="lobby-voice-live-sub">Вход слушателем без микрофона</div>
+                        </div>
+                    </div>
+                    <button type="button"
+                        class="btn-unstyled lobby-voice-live-icon-btn lobby-voice-live-leave-btn"
+                        data-live-action="disconnect"
+                        aria-label="Отменить подключение">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                </div>
+            `;
+        }
+
+        return `
+            <div class="lobby-voice-live-bar" data-live-status="disconnected">
+                <div class="lobby-voice-live-copy">
+                    <span class="lobby-voice-live-dot" aria-hidden="true"></span>
+                    <div class="lobby-voice-live-text">
+                        <div class="lobby-voice-live-title">Живой эфир готов</div>
+                        <div class="lobby-voice-live-sub">Слушатель · не прервётся в игре</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-unstyled lobby-voice-live-join-btn" data-live-action="connect">
+                    <i class="bi bi-headphones" aria-hidden="true"></i>
+                    <span>В эфир</span>
+                </button>
+            </div>
+        `;
+    }
+
     function renderVoiceSectionMarkup(state) {
         const isHost = Boolean(state?.isHost);
         const room = state?.room || window.currentRoomState || {};
         const serverMode = normalizeVoiceMode(room?.voice_mode);
         const serverUrl = String(room?.voice_call_url || '').trim();
+        const humanCount = countHumanPlayers(state);
+        const live = getLiveSnapshot();
         const activeMode = isHost && _voiceDraftMode ? _voiceDraftMode : serverMode;
         const inputVal = isHost
             ? (_voiceDraftUrl !== '' || activeMode === 'tg' ? _voiceDraftUrl : serverUrl)
@@ -373,7 +482,58 @@
             let toneClass = 'is-active';
             let ctaHtml = '';
 
-            if (serverMode === 'tg') {
+            if (serverMode === 'live') {
+                icon = 'bi-headphones';
+                if (humanCount < 2) {
+                    title = 'Живой эфир';
+                    subtitle = 'Доступен от 2 живых игроков';
+                } else if (live.connected) {
+                    const count = Math.max(1, Number(live.participantCount || 1));
+                    toneClass = 'is-live-connected';
+                    title = `В эфире · ${count} чел.`;
+                    subtitle = live.audioMuted
+                        ? 'Звук эфира выкл'
+                        : (live.micEnabled ? 'Микрофон включён' : 'Слушатель · мик выкл');
+                    ctaHtml = `
+                        <div class="lobby-voice-live-actions">
+                            <button type="button"
+                                class="btn-unstyled lobby-voice-live-icon-btn lobby-voice-live-mic-btn ${live.micEnabled ? 'is-mic-on' : ''}"
+                                data-live-action="toggle-mic"
+                                aria-pressed="${live.micEnabled ? 'true' : 'false'}"
+                                aria-label="${live.micEnabled ? 'Выключить микрофон' : 'Включить микрофон'}">
+                                <i class="bi ${live.micEnabled ? 'bi-mic-fill' : 'bi-mic-mute'}" aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                class="btn-unstyled lobby-voice-live-icon-btn lobby-voice-live-leave-btn"
+                                data-live-action="disconnect"
+                                aria-label="Выйти из эфира">
+                                <i class="bi bi-telephone-x" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    `;
+                } else if (live.connecting) {
+                    toneClass = 'is-live-connecting';
+                    title = 'Живой эфир';
+                    subtitle = live.status === 'reconnecting' ? 'Переподключение…' : 'Подключаем эфир…';
+                    ctaHtml = `
+                        <button type="button"
+                            class="btn-unstyled lobby-voice-live-icon-btn lobby-voice-live-leave-btn"
+                            data-live-action="disconnect"
+                            aria-label="Отменить подключение">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
+                    `;
+                } else {
+                    title = 'Живой эфир';
+                    subtitle = 'Вход слушателем без микрофона';
+                    ctaHtml = `
+                        <button type="button" class="btn-unstyled lobby-voice-join-btn lobby-voice-live-join-btn" data-live-action="connect">
+                            <i class="bi bi-headphones" aria-hidden="true"></i>
+                            <span>В эфир</span>
+                        </button>
+                    `;
+                }
+            } else if (serverMode === 'tg') {
                 icon = 'bi-telephone';
                 title = 'Звонок Telegram';
                 if (hasValidServerUrl) {
@@ -414,30 +574,26 @@
         }
 
         const segments = [
-            { id: 'ptt', label: 'Рация', icon: 'bi-mic', soon: false },
-            { id: 'live', label: 'Эфир', icon: 'bi-headphones', soon: true },
-            { id: 'tg', label: 'Звонок', icon: 'bi-telephone', soon: false },
-            { id: 'off', label: 'Выкл', icon: 'bi-mic-mute', soon: false }
+            { id: 'ptt', label: 'Рация', icon: 'bi-mic' },
+            { id: 'live', label: 'Эфир', icon: 'bi-headphones' },
+            { id: 'tg', label: 'Звонок', icon: 'bi-telephone' },
+            { id: 'off', label: 'Выкл', icon: 'bi-mic-mute' }
         ];
 
         const segHtml = segments.map(seg => {
-            const isSelected = !seg.soon && activeMode === seg.id;
+            const isSelected = activeMode === seg.id;
             const classes = [
                 'btn-unstyled',
                 'lobby-voice-seg',
-                isSelected ? 'is-active' : '',
-                seg.soon ? 'is-soon' : ''
+                isSelected ? 'is-active' : ''
             ].filter(Boolean).join(' ');
-            const badge = seg.soon ? '<span class="lobby-voice-soon-badge">Скоро</span>' : '';
             return `
                 <button type="button"
                     class="${classes}"
                     data-voice-select="${seg.id}"
                     role="radio"
                     aria-checked="${isSelected ? 'true' : 'false'}"
-                    ${seg.soon ? 'aria-disabled="true"' : ''}
-                    ${_voiceSaving && !seg.soon ? 'disabled' : ''}>
-                    ${badge}
+                    ${_voiceSaving ? 'disabled' : ''}>
                     <i class="bi ${seg.icon}" aria-hidden="true"></i>
                     <span class="lobby-voice-seg-label">${seg.label}</span>
                 </button>
@@ -445,7 +601,8 @@
         }).join('');
 
         const showTgPanel = activeMode === 'tg';
-        const hintText = getVoiceHintText(activeMode, hasValidServerUrl);
+        const showLiveBar = activeMode === 'live' && serverMode === 'live' && humanCount >= 2;
+        const hintText = getVoiceHintText(activeMode, hasValidServerUrl, humanCount);
 
         return `
             <div class="lobby-voice-card lobby-voice-card--host" data-voice-mode="${escapeHtml(activeMode)}">
@@ -455,7 +612,7 @@
                 <div class="lobby-voice-segments" role="radiogroup" aria-label="Режим общения в игре">
                     ${segHtml}
                 </div>
-                <div class="lobby-voice-hint" id="lobby-voice-mode-hint">${escapeHtml(hintText)}</div>
+                ${showLiveBar ? renderHostLiveControlBar(live) : `<div class="lobby-voice-hint" id="lobby-voice-mode-hint">${escapeHtml(hintText)}</div>`}
                 <div class="lobby-voice-tg-collapse ${showTgPanel ? 'is-open' : ''}" aria-hidden="${showTgPanel ? 'false' : 'true'}">
                     <div class="lobby-voice-tg-inner">
                         <div class="lobby-voice-tg-row">
@@ -485,7 +642,7 @@
     function bindVoiceSectionEvents(voiceRoot) {
         if (!voiceRoot) return;
 
-        const joinBtn = voiceRoot.querySelector('.lobby-voice-join-btn');
+        const joinBtn = voiceRoot.querySelector('.lobby-voice-join-btn[data-voice-join-url]');
         if (joinBtn) {
             joinBtn.addEventListener('click', () => {
                 const url = joinBtn.getAttribute('data-voice-join-url') || '';
@@ -493,16 +650,26 @@
             });
         }
 
+        voiceRoot.querySelectorAll('[data-live-action]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const action = btn.getAttribute('data-live-action');
+                if (!window.VoiceDock) return;
+                if (action === 'connect' && typeof window.VoiceDock.connectLive === 'function') {
+                    window.VoiceDock.connectLive();
+                } else if (action === 'toggle-mic' && typeof window.VoiceDock.toggleLiveMic === 'function') {
+                    window.VoiceDock.toggleLiveMic();
+                } else if (action === 'disconnect' && typeof window.VoiceDock.disconnectLive === 'function') {
+                    window.VoiceDock.disconnectLive('lobby_leave');
+                }
+            });
+        });
+
         voiceRoot.querySelectorAll('[data-voice-select]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const chosen = btn.getAttribute('data-voice-select');
                 if (!chosen) return;
-                if (chosen === 'live') {
-                    if (typeof window.showToast === 'function') {
-                        window.showToast('Живой эфир скоро появится', 'info');
-                    }
-                    return;
-                }
 
                 const room = _lastState?.room || window.currentRoomState || {};
                 const serverUrl = String(room?.voice_call_url || '').trim();
@@ -778,9 +945,37 @@
             _activeReactions.forEach((emoji, uid) => {
                 applyBubbleToSeat(uid, emoji);
             });
+            applyActiveSpeakersToSeats();
         }
 
         updateVoiceSection(container, state, options);
+    }
+
+    function applyActiveSpeakersToSeats() {
+        if (!_container) return;
+        _container.querySelectorAll('.lobby-seat-card[data-seat-user-id]').forEach(seat => {
+            const uid = String(seat.getAttribute('data-seat-user-id') || '');
+            seat.classList.toggle('is-live-speaking', Boolean(uid) && _activeSpeakerIds.has(uid));
+        });
+    }
+
+    function setActiveSpeakers(ids) {
+        _activeSpeakerIds = new Set(Array.isArray(ids) ? ids.map(v => String(v)) : []);
+        applyActiveSpeakersToSeats();
+    }
+
+    function ensureLiveSubscription() {
+        if (_liveUnsubscribe || !window.VoiceDock || typeof window.VoiceDock.onLiveStateChange !== 'function') {
+            return;
+        }
+        _liveUnsubscribe = window.VoiceDock.onLiveStateChange((liveSnapshot) => {
+            if (liveSnapshot && Array.isArray(liveSnapshot.activeSpeakerIds)) {
+                setActiveSpeakers(liveSnapshot.activeSpeakerIds);
+            }
+            if (_container && _lastState) {
+                updateVoiceSection(_container, _lastState, { force: true });
+            }
+        });
     }
 
     const LobbyStage = {
@@ -801,6 +996,9 @@
             _voiceDraftMode = null;
             _voiceDraftUrl = '';
             _voiceTgError = '';
+            ensureLiveSubscription();
+            const live = getLiveSnapshot();
+            _activeSpeakerIds = new Set(Array.isArray(live.activeSpeakerIds) ? live.activeSpeakerIds.map(String) : []);
             this.update(state);
         },
 
@@ -810,9 +1008,13 @@
             }
             if (!_container) return;
 
+            ensureLiveSubscription();
             _lastState = state || {};
             const sig = buildSignature(_lastState);
-            if (sig === _lastSignature) return;
+            if (sig === _lastSignature) {
+                updateVoiceSection(_container, _lastState);
+                return;
+            }
             _lastSignature = sig;
 
             const requestedRenderer = _lastState.isTester && _container.dataset.lobbyStageRenderer
@@ -827,9 +1029,14 @@
         },
 
         unmount() {
+            if (_liveUnsubscribe) {
+                try { _liveUnsubscribe(); } catch (e) {}
+                _liveUnsubscribe = null;
+            }
             _reactionTimers.forEach(t => clearTimeout(t));
             _reactionTimers.clear();
             _activeReactions.clear();
+            _activeSpeakerIds.clear();
             _lastSignature = '';
             _lastTableSignature = '';
             _lastVoiceSignature = '';
@@ -846,6 +1053,7 @@
         showPlayerReaction,
         sendLobbyReaction,
         openTelegramVoiceCall,
+        setActiveSpeakers,
         buildSignature
     };
 

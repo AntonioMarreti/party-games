@@ -384,8 +384,7 @@
                                 <i class="bi bi-mic" aria-hidden="true"></i>
                                 <span class="lobby-voice-seg-label">Рация</span>
                             </button>
-                            <button type="button" class="btn-unstyled lobby-voice-seg is-soon" data-modal-voice-mode="live" role="radio" aria-checked="false" aria-disabled="true" onclick="selectRoomSettingsVoiceMode('live')">
-                                <span class="lobby-voice-soon-badge">Скоро</span>
+                            <button type="button" class="btn-unstyled lobby-voice-seg" data-modal-voice-mode="live" role="radio" aria-checked="false" onclick="selectRoomSettingsVoiceMode('live')">
                                 <i class="bi bi-headphones" aria-hidden="true"></i>
                                 <span class="lobby-voice-seg-label">Эфир</span>
                             </button>

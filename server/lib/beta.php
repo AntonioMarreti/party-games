@@ -341,7 +341,7 @@ function betaHandleLegacyUnknownAction(string $action, array $params, array $ses
         ];
     }
 
-    if (in_array($action, ['set_room_voice_mode', 'send_voice_clip', 'get_voice_clip'], true)) {
+    if (in_array($action, ['set_room_voice_mode', 'send_voice_clip', 'get_voice_clip', 'get_live_voice_token'], true)) {
         return [
             'status' => 'error',
             'message' => 'Голосовой режим заработает после обновления основного сервера (moodon.top).',
@@ -402,7 +402,10 @@ function betaForward(?array $session, string $key): never
             $result = $compat;
         }
     }
-    unset($result['token'], $result['user']['auth_token']);
+    if ($action !== 'get_live_voice_token') {
+        unset($result['token']);
+    }
+    unset($result['user']['auth_token']);
     $ws = moodRealtimeKey();
     $user = $session['uid'];
     if ($ws && $action === 'get_state' && ($result['status'] ?? '') === 'in_room') {

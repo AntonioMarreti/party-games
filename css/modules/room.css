@@ -827,7 +827,7 @@ body[data-theme="dark"] .lobby-table-status.is-ready::before {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 11px;
     min-height: 58px;
     padding: 8px 10px;
     border-radius: 16px;
@@ -884,6 +884,28 @@ body[data-theme="dark"] .lobby-seat-you {
     height: 36px;
     border-radius: 50%;
     object-fit: cover;
+}
+
+.lobby-seat-card.is-live-speaking {
+    border-color: rgba(16, 185, 129, 0.56);
+}
+
+body.dark-mode .lobby-seat-card.is-live-speaking,
+body[data-theme="dark"] .lobby-seat-card.is-live-speaking,
+:root[data-theme="dark"] .lobby-seat-card.is-live-speaking {
+    border-color: rgba(52, 211, 153, 0.62);
+}
+
+.lobby-seat-card.is-live-speaking .lobby-seat-avatar-wrap {
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px #059669, 0 0 0 3.5px rgba(16, 185, 129, 0.22);
+    transition: box-shadow 150ms ease;
+}
+
+body.dark-mode .lobby-seat-card.is-live-speaking .lobby-seat-avatar-wrap,
+body[data-theme="dark"] .lobby-seat-card.is-live-speaking .lobby-seat-avatar-wrap,
+:root[data-theme="dark"] .lobby-seat-card.is-live-speaking .lobby-seat-avatar-wrap {
+    box-shadow: 0 0 0 2px #34d399, 0 0 0 3.5px rgba(52, 211, 153, 0.24);
 }
 
 .lobby-seat-reaction-anchor {
@@ -1190,8 +1212,8 @@ body.thermal-safe .lobby-voice-card {
 
 .lobby-voice-seg {
     position: relative;
-    min-height: 62px;
-    padding: 21px 4px 7px;
+    min-height: 54px;
+    padding: 8px 4px;
     border-radius: 10px;
     display: flex;
     flex-direction: column;
@@ -1243,9 +1265,9 @@ body.thermal-safe .lobby-voice-card {
 body.dark-mode .lobby-voice-seg.is-active,
 body[data-theme="dark"] .lobby-voice-seg.is-active,
 :root[data-theme="dark"] .lobby-voice-seg.is-active {
-    background: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface-raised, var(--app-surface)));
-    color: var(--app-accent);
-    border-color: color-mix(in srgb, var(--app-accent) 46%, transparent);
+    background: color-mix(in srgb, var(--app-accent) 13%, var(--app-surface-raised, var(--app-surface)));
+    color: color-mix(in srgb, var(--app-accent) 78%, #ffffff);
+    border-color: color-mix(in srgb, var(--app-accent) 48%, transparent);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
@@ -1297,7 +1319,11 @@ body[data-theme="dark"] .lobby-voice-soon-badge,
     display: grid;
     grid-template-rows: 0fr;
     opacity: 0;
-    transition: grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+    transition: grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease, margin-top 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lobby-voice-tg-collapse:not(.is-open) {
+    margin-top: -7px;
 }
 
 .lobby-voice-tg-collapse.is-open {
@@ -1477,15 +1503,206 @@ body[data-theme="dark"] .lobby-voice-guest-icon,
     transition: transform 150ms ease-out;
 }
 
-.lobby-voice-join-btn:active {
+.lobby-voice-join-btn:not(:disabled):active {
     transform: scale(0.96);
+}
+
+/* === VOICE WAVE 2: LOBBY LIVE AUDIO BAR === */
+.lobby-voice-live-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 13px;
+    background: var(--app-bg, var(--bg-app));
+    border: 1px solid var(--app-border);
+    transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.lobby-voice-live-bar.is-connected {
+    background: rgba(16, 185, 129, 0.08);
+    border-color: rgba(16, 185, 129, 0.34);
+}
+
+body.dark-mode .lobby-voice-live-bar.is-connected,
+body[data-theme="dark"] .lobby-voice-live-bar.is-connected,
+:root[data-theme="dark"] .lobby-voice-live-bar.is-connected {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(52, 211, 153, 0.38);
+}
+
+.lobby-voice-live-copy {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.lobby-voice-live-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--app-text-muted, var(--text-muted));
+    opacity: 0.45;
+    flex-shrink: 0;
+}
+
+.lobby-voice-live-dot.is-connecting {
+    background: #f59e0b;
+    opacity: 1;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.lobby-voice-live-dot.is-live {
+    background: #10b981;
+    opacity: 1;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.24);
+}
+
+.lobby-voice-live-text {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.lobby-voice-live-title {
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--app-text, var(--text-main));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lobby-voice-live-sub {
+    font-size: 11.5px;
+    font-weight: 550;
+    line-height: 1.25;
+    color: var(--app-text-muted, var(--text-muted));
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lobby-voice-live-join-btn {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 0 13px 0 11px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 750;
+    background: #047857;
+    color: #ffffff;
+    border: 1px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 150ms ease, transform 150ms ease-out;
+}
+
+body.dark-mode .lobby-voice-live-join-btn,
+body[data-theme="dark"] .lobby-voice-live-join-btn,
+:root[data-theme="dark"] .lobby-voice-live-join-btn {
+    background: #10b981;
+    color: #052e16;
+}
+
+.lobby-voice-live-join-btn:not(:disabled):active {
+    transform: scale(0.96);
+}
+
+.lobby-voice-live-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.lobby-voice-live-icon-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+    background: var(--app-surface);
+    color: var(--app-text, var(--text-main));
+    border: 1px solid var(--app-border);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease-out;
+}
+
+.lobby-voice-live-icon-btn:not(:disabled):active {
+    transform: scale(0.96);
+}
+
+.lobby-voice-live-mic-btn.is-mic-on {
+    background: #047857;
+    color: #ffffff;
+    border-color: #047857;
+}
+
+body.dark-mode .lobby-voice-live-mic-btn.is-mic-on,
+body[data-theme="dark"] .lobby-voice-live-mic-btn.is-mic-on,
+:root[data-theme="dark"] .lobby-voice-live-mic-btn.is-mic-on {
+    background: #10b981;
+    color: #052e16;
+    border-color: #34d399;
+}
+
+.lobby-voice-live-leave-btn {
+    color: #b91c1c;
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.28);
+}
+
+body.dark-mode .lobby-voice-live-leave-btn,
+body[data-theme="dark"] .lobby-voice-live-leave-btn,
+:root[data-theme="dark"] .lobby-voice-live-leave-btn {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(248, 113, 113, 0.34);
+}
+
+.lobby-voice-card--guest.is-live-connected {
+    border-color: rgba(16, 185, 129, 0.42);
+}
+
+.lobby-voice-card--guest.is-live-connected .lobby-voice-guest-icon {
+    background: rgba(16, 185, 129, 0.14);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.38);
+}
+
+body.dark-mode .lobby-voice-card--guest.is-live-connected .lobby-voice-guest-icon,
+body[data-theme="dark"] .lobby-voice-card--guest.is-live-connected .lobby-voice-guest-icon,
+:root[data-theme="dark"] .lobby-voice-card--guest.is-live-connected .lobby-voice-guest-icon {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.44);
 }
 
 @media (prefers-reduced-motion: reduce) {
     .lobby-voice-seg,
     .lobby-voice-tg-collapse,
     .lobby-voice-tg-save-btn,
-    .lobby-voice-join-btn {
+    .lobby-voice-join-btn,
+    .lobby-voice-live-bar,
+    .lobby-voice-live-join-btn,
+    .lobby-voice-live-icon-btn,
+    .lobby-seat-card.is-live-speaking .lobby-seat-avatar-wrap {
         transition: opacity 120ms ease !important;
     }
 }

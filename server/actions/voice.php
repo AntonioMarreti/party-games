@@ -6,6 +6,7 @@ const MOODON_VOICE_MAX_BYTES = 98304; // 96 KB
 const MOODON_VOICE_MAX_DURATION_MS = 8500; // 8.5 seconds
 const MOODON_VOICE_RATE_LIMIT_SEC = 2.5;
 const MOODON_VOICE_TTL_SEC = 60;
+const MOODON_VOICE_LIVE_TOKEN_TTL_SEC = 7200; // 2 hours
 const MOODON_VOICE_ALLOWED_MIMES = [
     'audio/webm',
     'audio/ogg',
@@ -492,4 +493,183 @@ function action_get_voice_clip($pdo, $user, $data, array $options = [])
     }
 
     echo $bytes;
+}
+
+function moodonVoiceBase64UrlEncode(string $data): string
+{
+    return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+}
+
+function moodonVoiceGetLiveKitConfig(array $options = []): ?array
+{
+    if (isset($options['livekit_config']) && is_array($options['livekit_config'])) {
+        $apiKey = trim((string) ($options['livekit_config']['api_key'] ?? ''));
+        $apiSecret = trim((string) ($options['livekit_config']['api_secret'] ?? ''));
+        $wsUrl = trim((string) ($options['livekit_config']['ws_url'] ?? ''));
+        $roomPrefix = trim((string) ($options['livekit_config']['room_prefix'] ?? ''));
+    } else {
+        $apiKey = defined('LIVEKIT_API_KEY') ? trim((string) LIVEKIT_API_KEY) : '';
+        $apiSecret = defined('LIVEKIT_API_SECRET') ? trim((string) LIVEKIT_API_SECRET) : '';
+        $wsUrl = defined('LIVEKIT_WS_URL') ? trim((string) LIVEKIT_WS_URL) : '';
+        $roomPrefix = defined('LIVEKIT_ROOM_PREFIX') ? trim((string) LIVEKIT_ROOM_PREFIX) : '';
+    }
+
+    $roomPrefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $roomPrefix);
+    if ($apiKey === '' || $apiSecret === '' || $wsUrl === '' || $roomPrefix === '') {
+        return null;
+    }
+    if (!preg_match('/^wss?:\/\/[^\s]+$/i', $wsUrl)) {
+        return null;
+    }
+
+    return [
+        'api_key' => $apiKey,
+        'api_secret' => $apiSecret,
+        'ws_url' => rtrim($wsUrl, '/'),
+        'room_prefix' => $roomPrefix,
+    ];
+}
+
+function moodonGenerateLiveKitJwt(
+    string $apiKey,
+    string $apiSecret,
+    string $identity,
+    string $displayName,
+    string $roomName,
+    ?int $now = null,
+    int $ttlSec = MOODON_VOICE_LIVE_TOKEN_TTL_SEC
+): string {
+    $nowTs = $now ?? time();
+    $ttl = max(60, $ttlSec);
+
+    $header = [
+        'alg' => 'HS256',
+        'typ' => 'JWT',
+    ];
+
+    $payload = [
+        'iss' => $apiKey,
+        'sub' => $identity,
+        'jti' => $identity,
+        'nbf' => $nowTs,
+        'iat' => $nowTs,
+        'exp' => $nowTs + $ttl,
+        'name' => $displayName,
+        'video' => [
+            'roomJoin' => true,
+            'room' => $roomName,
+            'canPublish' => true,
+            'canSubscribe' => true,
+            'canPublishData' => false,
+            'canPublishSources' => ['microphone'],
+        ],
+    ];
+
+    $headerJson = json_encode($header, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $payloadJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $signingInput = moodonVoiceBase64UrlEncode((string) $headerJson) . '.' . moodonVoiceBase64UrlEncode((string) $payloadJson);
+    $signature = hash_hmac('sha256', $signingInput, $apiSecret, true);
+
+    return $signingInput . '.' . moodonVoiceBase64UrlEncode($signature);
+}
+
+function action_get_live_voice_token($pdo, $user, $data, array $options = [])
+{
+    ensureVoiceWave1Schema($pdo);
+
+    $userId = (int) ($user['id'] ?? 0);
+    if ($userId <= 0) {
+        sendError('Необходима авторизация');
+        return;
+    }
+
+    $cfg = moodonVoiceGetLiveKitConfig($options);
+    if ($cfg === null) {
+        sendError('Живой эфир временно недоступен на сервере');
+        return;
+    }
+
+    $requestedRoomId = isset($data['room_id']) && is_numeric($data['room_id']) ? (int) $data['room_id'] : 0;
+    if ($requestedRoomId > 0) {
+        $stmt = $pdo->prepare("
+            SELECT r.*, rp.is_host
+            FROM room_players rp
+            JOIN rooms r ON r.id = rp.room_id
+            WHERE rp.room_id = ? AND rp.user_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$requestedRoomId, $userId]);
+        $room = $stmt->fetch();
+    } else {
+        $room = function_exists('getRoom') ? getRoom($userId) : null;
+        if (!$room) {
+            $stmt = $pdo->prepare("
+                SELECT r.*, rp.is_host
+                FROM room_players rp
+                JOIN rooms r ON r.id = rp.room_id
+                WHERE rp.user_id = ?
+                ORDER BY rp.id DESC
+                LIMIT 1
+            ");
+            $stmt->execute([$userId]);
+            $room = $stmt->fetch();
+        }
+    }
+
+    if (!$room) {
+        sendError('Вы не находитесь в комнате');
+        return;
+    }
+
+    $roomId = (int) ($room['id'] ?? 0);
+    if ($roomId <= 0 || !moodonVoiceUserInRoom($pdo, $roomId, $userId)) {
+        sendError('Вы не состоите в этой комнате');
+        return;
+    }
+
+    $voiceMode = strtolower(trim((string) ($room['voice_mode'] ?? 'ptt')));
+    if ($voiceMode === '') {
+        $voiceMode = 'ptt';
+    }
+    if ($voiceMode !== 'live') {
+        sendError('Живой эфир не включён в этой комнате');
+        return;
+    }
+
+    $humansCount = moodonVoiceCountRoomHumans($pdo, $roomId);
+    if ($humansCount < 2) {
+        sendError('Эфир доступен, когда за столом минимум 2 игрока');
+        return;
+    }
+
+    $displayName = function_exists('sanitize_display_name')
+        ? sanitize_display_name(
+            $user['custom_name'] ?? '',
+            $user['username'] ?? '',
+            $user['first_name'] ?? '',
+            'Игрок'
+        )
+        : (trim((string) ($user['custom_name'] ?? '')) ?: (trim((string) ($user['first_name'] ?? '')) ?: 'Игрок'));
+
+    $participantIdentity = 'u_' . $userId;
+    $roomName = $cfg['room_prefix'] . '_room_' . $roomId;
+    $nowTs = isset($options['now']) ? (int) $options['now'] : time();
+
+    $token = moodonGenerateLiveKitJwt(
+        $cfg['api_key'],
+        $cfg['api_secret'],
+        $participantIdentity,
+        $displayName,
+        $roomName,
+        $nowTs,
+        MOODON_VOICE_LIVE_TOKEN_TTL_SEC
+    );
+
+    echo json_encode([
+        'status' => 'ok',
+        'ws_url' => $cfg['ws_url'],
+        'token' => $token,
+        'room_name' => $roomName,
+        'participant_identity' => $participantIdentity,
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }

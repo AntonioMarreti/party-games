@@ -48,7 +48,7 @@ function moodonIsValidTelegramCallUrl(string $url): bool
 function moodonNormalizeStoredVoiceMode($raw): string
 {
     $mode = strtolower(trim((string) $raw));
-    return in_array($mode, ['ptt', 'tg', 'off'], true) ? $mode : 'ptt';
+    return in_array($mode, ['ptt', 'live', 'tg', 'off'], true) ? $mode : 'ptt';
 }
 
 function moodonNormalizeStoredVoiceCallUrl($raw): ?string
@@ -68,10 +68,7 @@ function moodonNormalizeStoredVoiceCallUrl($raw): ?string
 function moodonValidateRoomVoiceSettings($rawMode, bool $hasCallUrlParam, $rawCallUrl, ?string $existingCallUrl = null): array
 {
     $mode = strtolower(trim((string) $rawMode));
-    if ($mode === 'live') {
-        return ['ok' => false, 'message' => 'Живой эфир скоро появится'];
-    }
-    if (!in_array($mode, ['ptt', 'tg', 'off'], true)) {
+    if (!in_array($mode, ['ptt', 'live', 'tg', 'off'], true)) {
         return ['ok' => false, 'message' => 'Некорректный режим общения'];
     }
 

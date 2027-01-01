@@ -1083,6 +1083,9 @@ window.checkState = async function (options = {}) {
 
         if (res.status === 'auth_error') {
             window.RoomRealtime?.stop();
+            if (window.VoiceDock && typeof window.VoiceDock.disconnectLive === 'function') {
+                window.VoiceDock.disconnectLive('auth_error');
+            }
             if (options.isRecovery) {
                 if (window.AuthManager && typeof window.AuthManager.clearAuthSession === 'function') {
                     window.AuthManager.clearAuthSession();
@@ -1118,6 +1121,9 @@ window.checkState = async function (options = {}) {
             window.currentRoomStatus = res.room.status || 'waiting';
         } else if (res.status !== 'in_room') {
             window.currentRoomState = null;
+        }
+        if (window.VoiceDock && typeof window.VoiceDock.syncRoomLifecycle === 'function') {
+            window.VoiceDock.syncRoomLifecycle();
         }
         if (typeof updateReactionToolbarVisibility === 'function') {
             updateReactionToolbarVisibility();
@@ -1263,6 +1269,9 @@ window.checkState = async function (options = {}) {
             window.homeActiveInvite = (incomingInvite && (!dismissedSet || !dismissedSet.has(Number(incomingInvite.notification_id))))
                 ? incomingInvite
                 : null;
+            if (window.VoiceDock && typeof window.VoiceDock.disconnectLive === 'function') {
+                window.VoiceDock.disconnectLive('no_room');
+            }
             if (typeof hideReactionToolbar === 'function') hideReactionToolbar();
             if (typeof window.renderHomePrimaryCta === 'function') window.renderHomePrimaryCta();
 

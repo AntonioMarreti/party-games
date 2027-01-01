@@ -10,16 +10,16 @@ if (!window.avatarDataMap) {
 }
 
 const AVATAR_PALETTES = [
-    'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', // Violet/Indigo
-    'linear-gradient(135deg, #89f7fe 0%, #66a6ff 100%)', // Blue/Cyan
-    'linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%)', // Rose/Pink (soft)
-    'linear-gradient(135deg, #f6d365 0%, #fda085 100%)', // Amber/Orange
-    'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)', // Emerald/Teal
-    'linear-gradient(135deg, #29323c 0%, #485563 100%)', // Slate/Night
-    'linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)', // Lavender
-    'linear-gradient(135deg, #a1c4fd 0%, #c2e9fb 100%)', // Ocean (soft blue)
-    'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)', // Peach
-    'linear-gradient(135deg, #cfd9df 0%, #e2ebf0 100%)', // Silver/Grey
+    'linear-gradient(135deg, #5b5bd6 0%, #6d28d9 100%)', // Indigo/Violet
+    'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)', // Ocean Blue
+    'linear-gradient(135deg, #e11d48 0%, #be185d 100%)', // Rose/Crimson
+    'linear-gradient(135deg, #d97706 0%, #c2410c 100%)', // Amber/Terracotta
+    'linear-gradient(135deg, #059669 0%, #0f766e 100%)', // Emerald/Teal
+    'linear-gradient(135deg, #334155 0%, #1e293b 100%)', // Slate/Night
+    'linear-gradient(135deg, #7c3aed 0%, #9333ea 100%)', // Purple/Plum
+    'linear-gradient(135deg, #0369a1 0%, #1d4ed8 100%)', // Sapphire
+    'linear-gradient(135deg, #c2410c 0%, #9a3412 100%)', // Copper/Sienna
+    'linear-gradient(135deg, #475569 0%, #334155 100%)', // Steel Slate
 ];
 
 function getAvatarSeed(user) {

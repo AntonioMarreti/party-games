@@ -13,6 +13,7 @@ if (!defined('TG_CLIENT_ID')) {
 <!-- Core Data & Config -->
 <script>
     window.PUBLIC_BOT_USERNAME = <?php echo json_encode(defined('PUBLIC_BOT_USERNAME') && PUBLIC_BOT_USERNAME !== '' ? PUBLIC_BOT_USERNAME : 'moodonapp'); ?>;
+    window.APP_ASSET_VERSION = <?php echo json_encode((string) ($v ?? '')); ?>;
 </script>
 <script src="js/audio.js?v=<?php echo $v; ?>"></script>
 <script src="js/config/games-config.js?v=<?php echo $v; ?>"></script>

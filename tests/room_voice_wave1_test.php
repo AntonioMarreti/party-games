@@ -223,10 +223,12 @@ try {
 
     // 2. Host can switch voice modes & strict URL validation works
     expectV1Error(
-        fn() => action_set_room_voice_mode($pdo, $hostUser, ['voice_mode' => 'live']),
-        'Живой эфир скоро появится',
-        'live mode rejected with friendly message'
+        fn() => action_set_room_voice_mode($pdo, $hostUser, ['voice_mode' => 'invalid_mode']),
+        'Некорректный режим общения',
+        'invalid voice mode rejected'
     );
+    $liveRes = runJsonAction(fn() => action_set_room_voice_mode($pdo, $hostUser, ['voice_mode' => 'live']));
+    assertV1($liveRes['status'] === 'ok' && $liveRes['voice_mode'] === 'live', 'host sets live mode (Voice Wave 2)');
     expectV1Error(
         fn() => action_set_room_voice_mode($pdo, $hostUser, ['voice_mode' => 'tg', 'voice_call_url' => '']),
         'https://t.me/call/',

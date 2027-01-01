@@ -266,13 +266,7 @@ function showRoomSettingsVoiceError(message) {
 
 function selectRoomSettingsVoiceMode(mode) {
     const raw = String(mode || 'ptt').trim().toLowerCase();
-    if (raw === 'live') {
-        if (typeof window.showToast === 'function') {
-            window.showToast('Живой эфир скоро появится', 'info');
-        }
-        return;
-    }
-    const normalized = (raw === 'ptt' || raw === 'tg' || raw === 'off') ? raw : 'ptt';
+    const normalized = (raw === 'ptt' || raw === 'live' || raw === 'tg' || raw === 'off') ? raw : 'ptt';
     const hiddenInput = document.getElementById('room-settings-voice-mode');
     if (hiddenInput) hiddenInput.value = normalized;
 
@@ -400,6 +394,12 @@ async function saveRoomSettings() {
                     isTester: Boolean(window.globalUser?.is_tester),
                     room: window.currentRoomState
                 });
+            }
+            if (window.VoiceDock && typeof window.VoiceDock.syncRoomLifecycle === 'function') {
+                window.VoiceDock.syncRoomLifecycle();
+            }
+            if (typeof window.updateReactionToolbarVisibility === 'function') {
+                window.updateReactionToolbarVisibility();
             }
 
             const modalEl = document.getElementById('roomSettingsModal');
@@ -1091,6 +1091,9 @@ async function leaveRoom() {
         }
         if (typeof window.cleanupBlokusLifecycle === 'function') {
             window.cleanupBlokusLifecycle();
+        }
+        if (window.VoiceDock && typeof window.VoiceDock.disconnectLive === 'function') {
+            window.VoiceDock.disconnectLive('leave_room');
         }
 
         try {
