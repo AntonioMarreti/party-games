@@ -467,7 +467,7 @@
         const world = new CANNON.World();
         world.gravity.set(0, -36, 0);
         world.broadphase = new CANNON.SAPBroadphase(world);
-        world.solver.iterations = 14;
+        world.solver.iterations = 8;
         world.allowSleep = true;
 
         const boardMat = new CANNON.Material('board');
@@ -713,6 +713,11 @@
             this.tiltRad = 26 * Math.PI / 180;
             this._lastRollLayout = null;
             this.lastRollTelemetry = null;
+            this._hasRenderedSettled = false;
+            this._settledKey = '';
+            this._prewarmQueue = { me: [], opponent: [] };
+            this._prewarmTimer = null;
+            this._prewarmIdleId = null;
             this._onContextLost = this._handleContextLost.bind(this);
             this._onContextRestored = this._handleContextRestored.bind(this);
             this._init();
@@ -754,6 +759,7 @@
             this.stageEl.innerHTML = '';
             this.stageEl.appendChild(canvas);
             this.resize();
+            this.schedulePrewarm(40);
         }
 
         setContextLostCallback(cb) {
@@ -833,6 +839,9 @@
             e.preventDefault();
             this.contextLost = true;
             this.stopLoop();
+            this._cancelPrewarm();
+            this._hasRenderedSettled = false;
+            this._settledKey = '';
             if (this._onContextLostCb) {
                 this._onContextLostCb();
             }
@@ -840,9 +849,12 @@
 
         _handleContextRestored() {
             this.contextLost = false;
+            this._hasRenderedSettled = false;
+            this._settledKey = '';
             this._initGLResources();
             this.resize();
             this._redrawSettled();
+            this.schedulePrewarm(40);
         }
 
         isReady() {
@@ -851,12 +863,17 @@
 
         attachTo(stageEl) {
             if (!stageEl || !this.canvas) return;
+            const moved = this.canvas.parentNode !== stageEl;
             this.stageEl = stageEl;
-            if (this.canvas.parentNode !== stageEl) {
+            if (moved) {
                 stageEl.innerHTML = '';
                 stageEl.appendChild(this.canvas);
+                this._hasRenderedSettled = false;
+                this._settledKey = '';
+                this.resize();
+            } else if (!this.width || !this.height) {
+                this.resize();
             }
-            this.resize();
         }
 
         resize() {
@@ -873,10 +890,22 @@
             if (changed) {
                 this.canvas.width = pw;
                 this.canvas.height = ph;
+                this._hasRenderedSettled = false;
+                this._settledKey = '';
             }
             this.width = w;
             this.height = h;
             this.gl.viewport(0, 0, pw, ph);
+            if (changed && this._prewarmQueue) {
+                const { wallX, wallZ } = this._getWallBounds('playing');
+                const isStale = (list) => list.some(entry =>
+                    Math.abs(entry.wallX - wallX) > 0.15 || Math.abs(entry.wallZ - wallZ) > 0.15
+                );
+                if (isStale(this._prewarmQueue.me) || isStale(this._prewarmQueue.opponent)) {
+                    this._clearPrewarmQueue();
+                    if (!this.rafId) this.schedulePrewarm(40);
+                }
+            }
             if (changed && !this.rafId && this._settledState) {
                 this._redrawSettled();
             }
@@ -894,9 +923,129 @@
             this.activeToken++;
             this._settledState = null;
             this._lastRollLayout = null;
+            this._hasRenderedSettled = false;
+            this._settledKey = '';
             if (this.gl && !this.contextLost) {
                 this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
             }
+        }
+
+        _getWallBounds(mode = 'playing') {
+            const dieSizePx = mode === 'starting' ? 44 : 40;
+            const cam = this._getCameraMatrices(dieSizePx);
+            const halfWorldH = cam.visibleWorldH * 0.5;
+            const halfWorldW = halfWorldH * cam.aspect;
+            return {
+                wallX: Math.max(1.8, Math.min(2.75, halfWorldW * 0.76)),
+                wallZ: Math.max(1.6, Math.min(2.35, halfWorldH * 0.68))
+            };
+        }
+
+        _nextPrewarmSide() {
+            if (!this._prewarmQueue) return null;
+            const meLen = this._prewarmQueue.me.length;
+            const oppLen = this._prewarmQueue.opponent.length;
+            if (meLen >= 2 && oppLen >= 2) return null;
+            return meLen <= oppLen ? 'me' : 'opponent';
+        }
+
+        _cancelPrewarm() {
+            if (this._prewarmTimer != null) {
+                clearTimeout(this._prewarmTimer);
+                this._prewarmTimer = null;
+            }
+            if (this._prewarmIdleId != null) {
+                if (typeof global.cancelIdleCallback === 'function') {
+                    global.cancelIdleCallback(this._prewarmIdleId);
+                }
+                this._prewarmIdleId = null;
+            }
+        }
+
+        _clearPrewarmQueue() {
+            if (this._prewarmQueue) {
+                this._prewarmQueue.me.length = 0;
+                this._prewarmQueue.opponent.length = 0;
+            }
+        }
+
+        _prewarmOne(forcedSide = null) {
+            if (this.disposed || this.contextLost || !this.isReady()) return false;
+            const CANNON = global.CANNON;
+            if (typeof CANNON !== 'object' || typeof CANNON.World !== 'function') return false;
+            const side = (forcedSide === 'me' || forcedSide === 'opponent') ? forcedSide : this._nextPrewarmSide();
+            if (!side) return false;
+            if (this._prewarmQueue[side].length >= 2) return false;
+            const { wallX, wallZ } = this._getWallBounds('playing');
+            const sim = simulateCannonRoll(CANNON, {
+                count: 2,
+                fromSide: side,
+                wallX,
+                wallZ,
+                maxDurationSec: 2.0
+            });
+            if (!sim || !Array.isArray(sim.frames) || sim.frames.length === 0) return false;
+            this._prewarmQueue[side].push({
+                sim,
+                wallX,
+                wallZ,
+                count: 2,
+                mode: 'playing',
+                fromSide: side
+            });
+            return true;
+        }
+
+        schedulePrewarm(delayMs = 40) {
+            if (this.disposed || this.contextLost || !this.isReady()) return;
+            const CANNON = global.CANNON;
+            if (typeof CANNON !== 'object' || typeof CANNON.World !== 'function') return;
+            if (this._prewarmTimer != null || this._prewarmIdleId != null) return;
+            if (!this._nextPrewarmSide()) return;
+
+            const runOne = () => {
+                this._prewarmTimer = null;
+                this._prewarmIdleId = null;
+                if (this.disposed || this.contextLost || !this.isReady()) return;
+                if (this.rafId) {
+                    this.schedulePrewarm(120);
+                    return;
+                }
+                this._prewarmOne();
+                if (this._nextPrewarmSide()) {
+                    this.schedulePrewarm(40);
+                }
+            };
+
+            const waitMs = Math.max(0, Number.isFinite(Number(delayMs)) ? Number(delayMs) : 40);
+            if (typeof global.requestIdleCallback === 'function') {
+                this._prewarmTimer = setTimeout(() => {
+                    this._prewarmTimer = null;
+                    if (this.disposed || this.contextLost || !this.isReady()) return;
+                    this._prewarmIdleId = global.requestIdleCallback(runOne, { timeout: 200 });
+                }, waitMs);
+            } else {
+                this._prewarmTimer = setTimeout(runOne, waitMs);
+            }
+        }
+
+        _takePrewarmedSim(count, mode, fromSide, wallX, wallZ) {
+            if (count !== 2 || mode !== 'playing') return null;
+            if (fromSide !== 'me' && fromSide !== 'opponent') return null;
+            const bucket = this._prewarmQueue && this._prewarmQueue[fromSide];
+            if (!Array.isArray(bucket) || bucket.length === 0) return null;
+            while (bucket.length > 0) {
+                const entry = bucket.shift();
+                if (
+                    entry &&
+                    entry.sim &&
+                    Math.abs(entry.wallX - wallX) <= 0.15 &&
+                    Math.abs(entry.wallZ - wallZ) <= 0.15
+                ) {
+                    return entry.sim;
+                }
+            }
+            return null;
         }
 
         _getCameraMatrices(dieSizePx) {
@@ -993,13 +1142,32 @@
             if (!this.isReady() || !Array.isArray(diceStates) || diceStates.length === 0) {
                 return false;
             }
+            const nextKey = diceStates
+                .map(d => `${Number(d.value)}:${d.used ? 1 : 0}:${d.color || 'white'}`)
+                .join('|');
+            if (
+                this._hasRenderedSettled &&
+                !this.rafId &&
+                this._settledKey === nextKey &&
+                this.canvas &&
+                this.canvas.parentNode === this.stageEl
+            ) {
+                this.schedulePrewarm(40);
+                return true;
+            }
             this.stopLoop();
             this.resize();
             this._settledState = {
                 diceStates: diceStates.map(d => ({ value: Number(d.value), used: Boolean(d.used), color: d.color || 'white' })),
                 options
             };
-            return this._redrawSettled();
+            const ok = this._redrawSettled();
+            if (ok) {
+                this._hasRenderedSettled = true;
+                this._settledKey = nextKey;
+                this.schedulePrewarm(40);
+            }
+            return ok;
         }
 
         _redrawSettled() {
@@ -1112,6 +1280,9 @@
             }
             this._settledState = null;
             this._lastRollLayout = null;
+            this._hasRenderedSettled = false;
+            this._settledKey = '';
+            this._cancelPrewarm();
 
             this.stopLoop();
             this.resize();
@@ -1126,18 +1297,23 @@
             const dieColors = options.dieColors || Array.from({ length: count }, () => 'white');
             const dieSizePx = mode === 'starting' ? 44 : 40;
 
-            const cam = this._getCameraMatrices(dieSizePx);
-            const halfWorldH = cam.visibleWorldH * 0.5;
-            const halfWorldW = halfWorldH * cam.aspect;
-
-            const sim = simulateCannonRoll(CANNON, {
-                count,
-                fromSide,
-                seed: options.seed,
-                wallX: Math.max(1.8, Math.min(2.75, halfWorldW * 0.76)),
-                wallZ: Math.max(1.6, Math.min(2.35, halfWorldH * 0.68)),
-                maxDurationSec: mode === 'starting' ? 1.85 : 2.0
-            });
+            const { wallX, wallZ } = this._getWallBounds(mode);
+            let usedPrewarm = false;
+            let sim = null;
+            if (options.seed == null) {
+                sim = this._takePrewarmedSim(count, mode, fromSide, wallX, wallZ);
+                if (sim) usedPrewarm = true;
+            }
+            if (!sim) {
+                sim = simulateCannonRoll(CANNON, {
+                    count,
+                    fromSide,
+                    seed: options.seed,
+                    wallX,
+                    wallZ,
+                    maxDurationSec: mode === 'starting' ? 1.85 : 2.0
+                });
+            }
 
             const actors = Array.from({ length: count }, (_, idx) => {
                 const f0 = sim.frames[0][idx];
@@ -1172,6 +1348,7 @@
                 });
                 this.lastRollTelemetry = {
                     seed: sim.seed,
+                    fromPrewarm: usedPrewarm,
                     durationMs: +sim.durationMs.toFixed(1),
                     dice: sim.diceTelemetry.map((dt, idx) => ({
                         ...dt,
@@ -1190,6 +1367,7 @@
             } else {
                 this.lastRollTelemetry = {
                     seed: sim.seed,
+                    fromPrewarm: usedPrewarm,
                     durationMs: +sim.durationMs.toFixed(1),
                     dice: sim.diceTelemetry.map(dt => ({ ...dt, finalVal: null }))
                 };
@@ -1292,6 +1470,7 @@
                 }));
 
                 this.stopLoop();
+                this.schedulePrewarm(40);
                 resolveFinished();
             };
 
@@ -1308,6 +1487,7 @@
                     cancelled = true;
                     if (token === this.activeToken) {
                         this.clear();
+                        this.schedulePrewarm(40);
                     }
                     resolveFinished();
                 },
@@ -1318,6 +1498,10 @@
         dispose() {
             this.disposed = true;
             this.stopLoop();
+            this._cancelPrewarm();
+            this._clearPrewarmQueue();
+            this._hasRenderedSettled = false;
+            this._settledKey = '';
             if (this.gl) {
                 try {
                     if (this.buffers) {

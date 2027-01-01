@@ -12,10 +12,11 @@ const DEFAULT_SETTINGS = {
     showReactions: true
 };
 
-const LOW_END_GPU_RENDERER_RE = /Mali-G(?:31|51|52|57)\b|Mali-T|Adreno\s*(?:\(TM\)\s*)?5\d{0,2}|Adreno\s*(?:\(TM\)\s*)?(?:610|612|618|619)\b|PowerVR\s*GE8|SwiftShader/i;
-const FPS_WATCHDOG_THRESHOLD = 23;
+const LOW_END_GPU_RENDERER_RE = /Mali-(?:400|450)\b|Mali-T[678]\d*\b|Mali-G31\b|Adreno\s*(?:\(TM\)\s*)?(?:[34]\d{0,2}|505|506)\b|PowerVR\s*(?:SGX\w*|GE8100)\b|SwiftShader/i;
+const FPS_WATCHDOG_THRESHOLD = 18;
 const FPS_WATCHDOG_MIN_BUCKET_MS = 350;
-const FPS_WATCHDOG_TRIGGER_MS = 1500;
+const FPS_WATCHDOG_TRIGGER_MS = 2500;
+const FPS_WATCHDOG_MIN_FRAMES = 35;
 const FPS_WATCHDOG_MAX_FRAME_GAP_MS = 400;
 
 const DEFAULT_THEME_PREFERENCES = {
@@ -66,7 +67,8 @@ let fpsWatchdogState = {
     lastFrameTs: 0,
     bucketStartTs: 0,
     bucketFrames: 0,
-    lowFpsAccumMs: 0
+    lowFpsAccumMs: 0,
+    lowFpsFrames: 0
 };
 
 function isIOSDevice() {
@@ -120,11 +122,11 @@ function detectLowEndHardware() {
     if (isIOSDevice()) return false;
     try {
         const mem = Number(navigator.deviceMemory);
-        if (Number.isFinite(mem) && mem > 0 && mem <= 4) {
+        if (Number.isFinite(mem) && mem > 0 && mem <= 2) {
             return true;
         }
         const cores = Number(navigator.hardwareConcurrency);
-        if (Number.isFinite(cores) && cores > 0 && cores <= 4) {
+        if (Number.isFinite(cores) && cores > 0 && cores <= 2) {
             return true;
         }
         if (navigator.connection && navigator.connection.saveData === true) {
@@ -141,6 +143,7 @@ function resetFpsWatchdog() {
     fpsWatchdogState.bucketStartTs = 0;
     fpsWatchdogState.bucketFrames = 0;
     fpsWatchdogState.lowFpsAccumMs = 0;
+    fpsWatchdogState.lowFpsFrames = 0;
 }
 
 function isGameScreenActiveForFpsWatchdog() {
@@ -216,13 +219,18 @@ function recordGameAnimationFrame(now) {
         const fps = (fpsWatchdogState.bucketFrames * 1000) / bucketElapsed;
         if (fps < FPS_WATCHDOG_THRESHOLD) {
             fpsWatchdogState.lowFpsAccumMs += bucketElapsed;
+            fpsWatchdogState.lowFpsFrames += fpsWatchdogState.bucketFrames;
         } else {
             fpsWatchdogState.lowFpsAccumMs = 0;
+            fpsWatchdogState.lowFpsFrames = 0;
         }
         fpsWatchdogState.bucketStartTs = ts;
         fpsWatchdogState.bucketFrames = 0;
 
-        if (fpsWatchdogState.lowFpsAccumMs >= FPS_WATCHDOG_TRIGGER_MS) {
+        if (
+            fpsWatchdogState.lowFpsAccumMs >= FPS_WATCHDOG_TRIGGER_MS &&
+            fpsWatchdogState.lowFpsFrames >= FPS_WATCHDOG_MIN_FRAMES
+        ) {
             return activateSessionLowEndMode();
         }
     }

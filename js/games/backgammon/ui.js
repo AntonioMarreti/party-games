@@ -750,7 +750,7 @@ window.render_backgammon = function (res, options = {}) {
     }
 
     if (window._bgSelectedPoint !== null && isMyTurn) {
-        const stillValid = engine.getLegalMoves(window._bgSelectedPoint).length > 0;
+        const stillValid = bgGetCachedLegalMoveDetails(engine, window._bgSelectedPoint).size > 0;
         if (!stillValid) {
             window._bgSelectedPoint = null;
         }
@@ -1039,9 +1039,9 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
         : null;
     const iWonStartingRoll = startingWinner === myColor;
 
-    const movablePoints = isMyTurn ? engine.getMovablePoints() : [];
+    const movablePoints = isMyTurn ? bgGetCachedMovablePoints(engine) : [];
     const hasMovesAvailable = movablePoints.length > 0;
-    const selectedMoveDetails = window._bgSelectedPoint !== null ? engine.getLegalMoveDetails(window._bgSelectedPoint) : new Map();
+    const selectedMoveDetails = window._bgSelectedPoint !== null ? bgGetCachedLegalMoveDetails(engine, window._bgSelectedPoint) : new Map();
     const selectedMoves = Array.from(selectedMoveDetails.keys());
     const canBearOffActive = window._bgSelectedPoint !== null && isMyTurn && selectedMoves.includes('off');
 
@@ -1094,7 +1094,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
 
     // 1. Update Top Header (Opponent Card + Utility Buttons)
     if (navHeader) {
-        navHeader.innerHTML = `
+        bgSetCachedInnerHtml(navHeader, `
             <div class="bg-header-bar">
                 <div class="bg-player-card island ${!isMyTurn && engine.status === 'playing' ? 'bg-turn-active' : ''}" onclick="bgToggleMenu()">
                     <div class="bg-avatar-wrap">
@@ -1125,111 +1125,53 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                     </button>
                 </div>
             </div>
-        `;
+        `);
     }
 
-    // 2. Update Board Container
-    const topLeftRail = tlIndices.map(idx => `<span>${bgPointDisplayNumber(idx, myColor)}</span>`).join('');
-    const topRightRail = trIndices.map((idx, pos) => `<span class="${pos === 5 ? 'is-head-mark' : ''}">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}★` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
-    const bottomLeftRail = blIndices.map(idx => `<span>${bgPointDisplayNumber(idx, myColor)}</span>`).join('');
-    const bottomRightRail = brIndices.map((idx, pos) => `<span class="is-home-mark">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}•` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
-
+    // 2. Update Board Container via persistent DOM skeleton + targeted patch
     const bearOffDiceUsed = canBearOffActive ? formatDiceUsed(selectedMoveDetails.get('off')) : '';
 
     if (boardContainer) {
-        boardContainer.innerHTML = `
-            <div class="bg-board-stage">
-                <div class="bg-board-rail bg-rail-top">
-                    <div class="bg-rail-half">${topLeftRail}</div>
-                    <div class="bg-rail-bar"></div>
-                    <div class="bg-rail-half">${topRightRail}</div>
-                    <div class="bg-rail-tray">СБРОС</div>
-                </div>
-
-                <div class="bg-board-main-row">
-                    <div class="bg-board" id="bg-board-surface" onclick="bgBoardSurfaceClick(event)">
-                        <div class="bg-board-half bg-half-left">
-                            <div class="bg-row top-row d-flex">
-                                ${renderPoints(engine, tlIndices, true, lastMoveHighlights).join('')}
-                            </div>
-                            <div class="bg-row bottom-row d-flex">
-                                ${renderPoints(engine, blIndices, false, lastMoveHighlights).join('')}
-                            </div>
-                        </div>
-
-                        <div class="bg-board-bar">
-                            <div class="bg-bar-hinge top"></div>
-                            <div class="bg-bar-hinge bottom"></div>
-                        </div>
-
-                        <div class="bg-board-half bg-half-right">
-                            <div class="bg-row top-row d-flex">
-                                ${renderPoints(engine, trIndices, true, lastMoveHighlights).join('')}
-                            </div>
-                            <div class="bg-row bottom-row d-flex">
-                                ${renderPoints(engine, brIndices, false, lastMoveHighlights).join('')}
-                            </div>
-                        </div>
-
-                        ${renderCenterBoardSurface({
-                            engine,
-                            myColor,
-                            isMyTurn,
-                            isStarting,
-                            hasIRolled,
-                            bothRolled,
-                            isTieRoll,
-                            iWonStartingRoll,
-                            diceStates,
-                            activeDiceColor,
-                            myColorName,
-                            opponentColorName
-                        })}
-
-                        <div class="bg-dice-roll-stage" id="bg-dice-roll-stage" aria-hidden="true"></div>
-                        <div id="bg-board-toast" class="bg-board-toast ${window._bgToastText ? 'visible' : ''}">${bgEscapeHtml(window._bgToastText)}</div>
-                    </div>
-
-                    <div class="bg-bearoff-tray">
-                        <div class="bg-tray-slot bg-tray-opponent" data-bg-tray-color="${opponentColor}" title="Снятые шашки соперника: ${opponentOff} из 15">
-                            ${opponentOff > 0 ? `<div class="bg-tray-label">${opponentOff}/15</div>` : ''}
-                            <div class="bg-tray-stack">
-                                ${renderTrayCheckers(opponentOff, opponentColor)}
-                            </div>
-                        </div>
-                        <div class="bg-tray-divider"></div>
-                        <div class="bg-tray-slot bg-tray-me ${canBearOffActive ? 'is-legal-bearoff' : ''}"
-                             data-bg-point="off"
-                             data-bg-tray-color="${myColor}"
-                             onclick="bgPointClick('off')"
-                             role="button"
-                             aria-label="Дом для сброса ваших шашек: ${myOff} из 15">
-                            <div class="bg-tray-stack">
-                                ${renderTrayCheckers(myOff, myColor)}
-                            </div>
-                            ${canBearOffActive ? `
-                                <div class="bg-tray-target-badge">
-                                    <i class="bi bi-box-arrow-right"></i>
-                                    <span>+${bgEscapeHtml(bearOffDiceUsed)}</span>
-                                </div>
-                            ` : (myOff > 0 ? `<div class="bg-tray-label">${myOff}/15</div>` : '')}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="bg-board-rail bg-rail-bottom">
-                    <div class="bg-rail-half">${bottomLeftRail}</div>
-                    <div class="bg-rail-bar"></div>
-                    <div class="bg-rail-half">${bottomRightRail}</div>
-                    <div class="bg-rail-tray">ДОМ</div>
-                </div>
-            </div>
-        `;
+        const boardDom = bgEnsureBoardSkeleton(boardContainer, {
+            isFlipped,
+            myColor,
+            opponentColor,
+            tlIndices,
+            trIndices,
+            blIndices,
+            brIndices
+        });
+        bgPatchBoardSkeleton(boardDom, {
+            engine,
+            isFlipped,
+            myColor,
+            opponentColor,
+            tlIndices,
+            trIndices,
+            blIndices,
+            brIndices,
+            isMyTurn,
+            isStarting,
+            hasIRolled,
+            bothRolled,
+            isTieRoll,
+            iWonStartingRoll,
+            diceStates,
+            activeDiceColor,
+            movablePoints,
+            selectedMoveDetails,
+            canBearOffActive,
+            bearOffDiceUsed,
+            myOff,
+            opponentOff,
+            lastMoveHighlights,
+            hideSettledDice: Boolean(renderOpts.hideSettledDice)
+        });
     }
 
     // 3. Update Bottom Player Section (My Info + Remaining Dice Chips)
     if (playerSection) {
-        playerSection.innerHTML = `
+        bgSetCachedInnerHtml(playerSection, `
             <div class="bg-player-card footer-island ${isMyTurn && engine.status === 'playing' ? 'bg-turn-active' : ''}">
                 <div class="bg-avatar-wrap">
                     ${bgRenderPlayerAvatar(me, true)}
@@ -1249,13 +1191,13 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
                 </div>
                 ${isMyTurn && engine.status === 'playing' ? dicePillsHtml : ''}
             </div>
-        `;
+        `);
     }
 
     // 4. Update Menu, Rules & Finish Modals
     if (menuOverlay) {
         const isMenuActive = menuOverlay.classList?.contains?.('active');
-        menuOverlay.innerHTML = renderBgMenuOverlayContent(res, myColorName);
+        bgSetCachedInnerHtml(menuOverlay, renderBgMenuOverlayContent(res, myColorName));
         if (isMenuActive || window._bgRulesOpen) {
             menuOverlay.classList?.add?.('active');
         }
@@ -1267,12 +1209,12 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
             if (window._bgFinishModalDismissedKey !== finishKey && !window._bgFinishModalOpen) {
                 window._bgFinishModalOpen = true;
             }
-            finishModal.innerHTML = renderBgFinishModalContent(engine, res, myColor);
+            bgSetCachedInnerHtml(finishModal, renderBgFinishModalContent(engine, res, myColor));
             finishModal.classList?.toggle?.('active', Boolean(window._bgFinishModalOpen));
         } else {
             window._bgFinishModalOpen = false;
             finishModal.classList?.remove?.('active');
-            finishModal.innerHTML = '';
+            bgSetCachedInnerHtml(finishModal, '');
         }
     }
 
@@ -1287,7 +1229,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
     });
 
     if (controls) {
-        controls.innerHTML = renderBgControlsContent({
+        bgSetCachedInnerHtml(controls, renderBgControlsContent({
             engine,
             res,
             myColor,
@@ -1301,7 +1243,7 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
             hasMovesAvailable,
             selectedMoveDetails,
             turnMessage
-        });
+        }));
     }
 
     if (renderOpts.visualOnly) {
@@ -1351,6 +1293,397 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
     bgScheduleAutoTurnActions(engine, myColor, hasMovesAvailable);
 }
 
+function bgEngineMoveCacheKey(engine) {
+    if (!engine || engine.status !== 'playing' || !Array.isArray(engine.movesLeft) || engine.movesLeft.length === 0) {
+        return '';
+    }
+    let boardKey = '';
+    const board = engine.board;
+    for (let i = 0; i < 24; i++) {
+        const c = board[i];
+        if (c && c.count > 0) {
+            boardKey += `${i}${c.player === 'white' ? 'w' : 'b'}${c.count}.`;
+        }
+    }
+    const ft = engine.isFirstTurn;
+    const ftKey = ft ? `${ft.white ? 1 : 0}${ft.black ? 1 : 0}` : '00';
+    return `${engine.turn}|${engine.headMoved || 0}|${engine.whiteOff || 0}|${engine.blackOff || 0}|${ftKey}|${engine.movesLeft.join(',')}|${boardKey}`;
+}
+
+function bgGetEngineMoveCache(engine) {
+    const key = bgEngineMoveCacheKey(engine);
+    if (!key) return null;
+    if (!engine._bgUiMoveCache || engine._bgUiMoveCache.key !== key) {
+        engine._bgUiMoveCache = {
+            key,
+            movablePoints: null,
+            detailsByPoint: new Map()
+        };
+    }
+    return engine._bgUiMoveCache;
+}
+
+function bgGetCachedLegalMoveDetails(engine, fromIndex) {
+    if (!engine || fromIndex === null || fromIndex === undefined) return new Map();
+    const cache = bgGetEngineMoveCache(engine);
+    if (!cache) return engine.getLegalMoveDetails(fromIndex);
+    const idx = Number(fromIndex);
+    if (cache.detailsByPoint.has(idx)) {
+        return cache.detailsByPoint.get(idx);
+    }
+    const details = engine.getLegalMoveDetails(idx);
+    cache.detailsByPoint.set(idx, details);
+    return details;
+}
+
+function bgGetCachedMovablePoints(engine) {
+    if (!engine) return [];
+    const cache = bgGetEngineMoveCache(engine);
+    if (!cache) return engine.getMovablePoints();
+    if (cache.movablePoints === null) {
+        cache.movablePoints = engine.getMovablePoints();
+    }
+    return cache.movablePoints;
+}
+
+function bgSetCachedInnerHtml(el, html) {
+    if (!el) return false;
+    const next = String(html || '');
+    if (el._bgLastHtml === next) return false;
+    el.innerHTML = next;
+    el._bgLastHtml = next;
+    return true;
+}
+
+function bgToggleClassIfChanged(el, cls, active) {
+    if (!el || !el.classList || !cls) return;
+    const want = Boolean(active);
+    const has = Boolean(el.classList.contains(cls));
+    if (has !== want) {
+        el.classList.toggle(cls, want);
+    }
+}
+
+function bgRenderPointSkeletons(indices, isTop, myHeadIdx) {
+    const pointTriangleClass = isTop ? 'bg-point-top' : 'bg-point-bottom';
+    return indices.map(i => {
+        const pointColorClass = (i % 2 === 0) ? 'bg-color-dark' : 'bg-color-light';
+        const headClass = i === myHeadIdx ? 'bg-head-point' : '';
+        return `
+        <div class="bg-point-wrapper ${headClass}"
+             onclick="bgPointClick(${i})"
+             data-id="${i}"
+             data-bg-point="${i}"
+             data-player=""
+             data-count="0">
+            <div class="bg-point-scallop"></div>
+            <div class="bg-point ${pointTriangleClass} ${pointColorClass}"></div>
+            <div class="checkers-container"></div>
+        </div>`;
+    }).join('');
+}
+
+function bgEnsureBoardSkeleton(boardContainer, { isFlipped, myColor, opponentColor, tlIndices, trIndices, blIndices, brIndices }) {
+    const existing = boardContainer._bgDom;
+    if (
+        existing &&
+        existing.flipped === isFlipped &&
+        existing.stageEl &&
+        existing.stageEl.parentNode === boardContainer
+    ) {
+        return existing;
+    }
+
+    const myHeadIdx = myColor === 'white' ? 23 : 11;
+    boardContainer.innerHTML = `
+        <div class="bg-board-stage" data-bg-flipped="${isFlipped ? '1' : '0'}">
+            <div class="bg-board-rail bg-rail-top">
+                <div class="bg-rail-half" data-bg-rail="tl"></div>
+                <div class="bg-rail-bar"></div>
+                <div class="bg-rail-half" data-bg-rail="tr"></div>
+                <div class="bg-rail-tray">СБРОС</div>
+            </div>
+
+            <div class="bg-board-main-row">
+                <div class="bg-board" id="bg-board-surface" onclick="bgBoardSurfaceClick(event)">
+                    <div class="bg-board-half bg-half-left">
+                        <div class="bg-row top-row d-flex">
+                            ${bgRenderPointSkeletons(tlIndices, true, myHeadIdx)}
+                        </div>
+                        <div class="bg-row bottom-row d-flex">
+                            ${bgRenderPointSkeletons(blIndices, false, myHeadIdx)}
+                        </div>
+                    </div>
+
+                    <div class="bg-board-bar">
+                        <div class="bg-bar-hinge top"></div>
+                        <div class="bg-bar-hinge bottom"></div>
+                    </div>
+
+                    <div class="bg-board-half bg-half-right">
+                        <div class="bg-row top-row d-flex">
+                            ${bgRenderPointSkeletons(trIndices, true, myHeadIdx)}
+                        </div>
+                        <div class="bg-row bottom-row d-flex">
+                            ${bgRenderPointSkeletons(brIndices, false, myHeadIdx)}
+                        </div>
+                    </div>
+
+                    <div class="bg-dice-surface"></div>
+                    <div class="bg-dice-roll-stage" id="bg-dice-roll-stage" aria-hidden="true"></div>
+                    <div id="bg-board-toast" class="bg-board-toast"></div>
+                </div>
+
+                <div class="bg-bearoff-tray">
+                    <div class="bg-tray-slot bg-tray-opponent" data-bg-tray-color="${opponentColor}" data-off-count="-1" title="Снятые шашки соперника: 0 из 15">
+                        <div class="bg-tray-label" style="display:none;"></div>
+                        <div class="bg-tray-stack"></div>
+                    </div>
+                    <div class="bg-tray-divider"></div>
+                    <div class="bg-tray-slot bg-tray-me"
+                         data-bg-point="off"
+                         data-bg-tray-color="${myColor}"
+                         data-off-count="-1"
+                         data-footer-key=""
+                         onclick="bgPointClick('off')"
+                         role="button"
+                         aria-label="Дом для сброса ваших шашек: 0 из 15">
+                        <div class="bg-tray-stack"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-board-rail bg-rail-bottom">
+                <div class="bg-rail-half" data-bg-rail="bl"></div>
+                <div class="bg-rail-bar"></div>
+                <div class="bg-rail-half" data-bg-rail="br"></div>
+                <div class="bg-rail-tray">ДОМ</div>
+            </div>
+        </div>
+    `;
+
+    const stageEl = boardContainer.querySelector('.bg-board-stage');
+    const boardEl = boardContainer.querySelector('.bg-board');
+    const oppTrayEl = boardContainer.querySelector('.bg-tray-opponent');
+    const myTrayEl = boardContainer.querySelector('.bg-tray-me');
+    const points = new Array(24);
+    for (let i = 0; i < 24; i++) {
+        const ptEl = boardContainer.querySelector(`[data-bg-point="${i}"]`);
+        const checkersEl = ptEl?.querySelector?.('.checkers-container') || null;
+        const isTop = isFlipped ? (i >= 0 && i <= 11) : (i >= 12 && i <= 23);
+        points[i] = {
+            el: ptEl,
+            checkersEl,
+            isTop,
+            overlayEl: null,
+            overlaySpanEl: null,
+            overlayType: '',
+            overlayKey: ''
+        };
+    }
+
+    const dom = {
+        flipped: isFlipped,
+        numberingKey: '',
+        stageEl,
+        boardEl,
+        railTL: boardContainer.querySelector('[data-bg-rail="tl"]'),
+        railTR: boardContainer.querySelector('[data-bg-rail="tr"]'),
+        railBL: boardContainer.querySelector('[data-bg-rail="bl"]'),
+        railBR: boardContainer.querySelector('[data-bg-rail="br"]'),
+        diceSurfaceEl: boardContainer.querySelector('.bg-dice-surface'),
+        diceStageEl: boardContainer.querySelector('.bg-dice-roll-stage'),
+        toastEl: boardContainer.querySelector('#bg-board-toast'),
+        oppTrayEl,
+        oppTrayLabelEl: oppTrayEl?.querySelector?.('.bg-tray-label') || null,
+        oppTrayStackEl: oppTrayEl?.querySelector?.('.bg-tray-stack') || null,
+        myTrayEl,
+        myTrayStackEl: myTrayEl?.querySelector?.('.bg-tray-stack') || null,
+        myTrayFooterEl: null,
+        myTrayFooterType: '',
+        myTrayBadgeSpanEl: null,
+        points
+    };
+    boardContainer._bgDom = dom;
+    return dom;
+}
+
+function bgPatchBoardSkeleton(dom, ctx) {
+    if (!dom) return;
+    const {
+        engine,
+        myColor,
+        opponentColor,
+        tlIndices,
+        trIndices,
+        blIndices,
+        brIndices,
+        isMyTurn,
+        isStarting,
+        hasIRolled,
+        bothRolled,
+        isTieRoll,
+        iWonStartingRoll,
+        diceStates,
+        activeDiceColor,
+        movablePoints,
+        selectedMoveDetails,
+        canBearOffActive,
+        bearOffDiceUsed,
+        myOff,
+        opponentOff,
+        lastMoveHighlights,
+        hideSettledDice
+    } = ctx;
+
+    // 1. Rails (update only when point numbering mode changes)
+    const numberingMode = window._bgPointNumbering === '0' ? '0' : '1';
+    if (dom.numberingKey !== numberingMode) {
+        dom.numberingKey = numberingMode;
+        if (dom.railTL) dom.railTL.innerHTML = tlIndices.map(idx => `<span>${bgPointDisplayNumber(idx, myColor)}</span>`).join('');
+        if (dom.railTR) dom.railTR.innerHTML = trIndices.map((idx, pos) => `<span class="${pos === 5 ? 'is-head-mark' : ''}">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}★` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
+        if (dom.railBL) dom.railBL.innerHTML = blIndices.map(idx => `<span>${bgPointDisplayNumber(idx, myColor)}</span>`).join('');
+        if (dom.railBR) dom.railBR.innerHTML = brIndices.map((idx, pos) => `<span class="is-home-mark">${pos === 5 ? `${bgPointDisplayNumber(idx, myColor)}•` : bgPointDisplayNumber(idx, myColor)}</span>`).join('');
+    }
+
+    // 2. Patch 24 points incrementally (classes, checkers only when player/count changed, overlays only when changed)
+    bgPatchBoardPoints(dom, engine, {
+        myColor,
+        isMyTurn,
+        movablePoints,
+        selectedMoveDetails,
+        lastMoveHighlights
+    });
+
+    // 3. Patch center dice surface only when its state changed
+    if (dom.diceSurfaceEl) {
+        const nextSurface = bgBuildCenterBoardSurfaceState({
+            engine,
+            myColor,
+            isMyTurn,
+            isStarting,
+            hasIRolled,
+            bothRolled,
+            isTieRoll,
+            iWonStartingRoll,
+            diceStates,
+            activeDiceColor
+        });
+        const surfaceKey = `${nextSurface.className}\0${nextSurface.innerHTML}`;
+        if (dom.diceSurfaceEl._bgSurfaceKey !== surfaceKey) {
+            const keepHidden = Boolean(hideSettledDice) || (
+                Boolean(dom.diceSurfaceEl.classList?.contains?.('is-animating-hidden')) &&
+                !isStarting &&
+                !window._bgIsRolling &&
+                diceStates.length > 0 &&
+                !bgIsLowEndMode() &&
+                !bgIsReducedMotion()
+            );
+            dom.diceSurfaceEl.className = keepHidden
+                ? `${nextSurface.className} is-animating-hidden`
+                : nextSurface.className;
+            dom.diceSurfaceEl.innerHTML = nextSurface.innerHTML;
+            dom.diceSurfaceEl._bgSurfaceKey = surfaceKey;
+        } else if (hideSettledDice) {
+            bgToggleClassIfChanged(dom.diceSurfaceEl, 'is-animating-hidden', true);
+        }
+    }
+
+    // 4. Patch board toast
+    if (dom.toastEl) {
+        const nextToast = window._bgToastText ? String(window._bgToastText) : '';
+        if (dom.toastEl.textContent !== nextToast) {
+            dom.toastEl.textContent = nextToast;
+        }
+        bgToggleClassIfChanged(dom.toastEl, 'visible', Boolean(nextToast));
+    }
+
+    // 5. Patch bear-off trays only when count or target badge changed
+    if (dom.oppTrayEl) {
+        const prevOppOff = Number(dom.oppTrayEl.getAttribute('data-off-count'));
+        if (prevOppOff !== opponentOff) {
+            dom.oppTrayEl.setAttribute('data-off-count', String(opponentOff));
+            dom.oppTrayEl.setAttribute('title', `Снятые шашки соперника: ${opponentOff} из 15`);
+            if (dom.oppTrayStackEl) {
+                dom.oppTrayStackEl.innerHTML = renderTrayCheckers(opponentOff, opponentColor);
+            }
+            if (dom.oppTrayLabelEl) {
+                dom.oppTrayLabelEl.textContent = opponentOff > 0 ? `${opponentOff}/15` : '';
+                if (dom.oppTrayLabelEl.style) {
+                    dom.oppTrayLabelEl.style.display = opponentOff > 0 ? '' : 'none';
+                }
+            }
+        }
+    }
+
+    if (dom.myTrayEl) {
+        bgToggleClassIfChanged(dom.myTrayEl, 'is-legal-bearoff', canBearOffActive);
+        const prevMyOff = Number(dom.myTrayEl.getAttribute('data-off-count'));
+        if (prevMyOff !== myOff) {
+            dom.myTrayEl.setAttribute('data-off-count', String(myOff));
+            dom.myTrayEl.setAttribute('aria-label', `Дом для сброса ваших шашек: ${myOff} из 15`);
+            if (dom.myTrayStackEl) {
+                dom.myTrayStackEl.innerHTML = renderTrayCheckers(myOff, myColor);
+            }
+        }
+        const nextFooterKey = canBearOffActive
+            ? `badge:${bearOffDiceUsed}`
+            : (myOff > 0 ? `label:${myOff}` : '');
+        const prevFooterKey = dom.myTrayEl.getAttribute('data-footer-key') || '';
+        if (prevFooterKey !== nextFooterKey) {
+            if (canBearOffActive) {
+                if (dom.myTrayFooterEl && dom.myTrayFooterType === 'badge' && dom.myTrayBadgeSpanEl) {
+                    dom.myTrayBadgeSpanEl.textContent = `+${bearOffDiceUsed}`;
+                } else {
+                    if (dom.myTrayFooterEl) dom.myTrayFooterEl.remove?.();
+                    const strayLabel = dom.myTrayEl.querySelector?.('.bg-tray-label');
+                    if (strayLabel) strayLabel.remove?.();
+                    const badge = document.createElement('div');
+                    badge.className = 'bg-tray-target-badge';
+                    const icon = document.createElement('i');
+                    icon.className = 'bi bi-box-arrow-right';
+                    const span = document.createElement('span');
+                    span.textContent = `+${bearOffDiceUsed}`;
+                    badge.appendChild(icon);
+                    badge.appendChild(span);
+                    dom.myTrayEl.appendChild(badge);
+                    dom.myTrayFooterEl = badge;
+                    dom.myTrayFooterType = 'badge';
+                    dom.myTrayBadgeSpanEl = span;
+                }
+            } else if (myOff > 0) {
+                if (dom.myTrayFooterEl && dom.myTrayFooterType === 'label') {
+                    dom.myTrayFooterEl.textContent = `${myOff}/15`;
+                    if (dom.myTrayFooterEl.style) dom.myTrayFooterEl.style.display = '';
+                } else {
+                    if (dom.myTrayFooterEl) dom.myTrayFooterEl.remove?.();
+                    let label = dom.myTrayEl.querySelector?.('.bg-tray-label');
+                    if (!label) {
+                        label = document.createElement('div');
+                        label.className = 'bg-tray-label';
+                        dom.myTrayEl.appendChild(label);
+                    }
+                    label.textContent = `${myOff}/15`;
+                    if (label.style) label.style.display = '';
+                    dom.myTrayFooterEl = label;
+                    dom.myTrayFooterType = 'label';
+                    dom.myTrayBadgeSpanEl = null;
+                }
+            } else {
+                if (dom.myTrayFooterEl) {
+                    dom.myTrayFooterEl.remove?.();
+                    dom.myTrayFooterEl = null;
+                    dom.myTrayFooterType = '';
+                    dom.myTrayBadgeSpanEl = null;
+                }
+                const strayLabel = dom.myTrayEl.querySelector?.('.bg-tray-label');
+                if (strayLabel) strayLabel.remove?.();
+            }
+            dom.myTrayEl.setAttribute('data-footer-key', nextFooterKey);
+        }
+    }
+}
+
 function renderTrayCheckers(offCount, color) {
     const count = Math.max(0, Math.min(15, Number(offCount || 0)));
     if (count === 0) {
@@ -1363,7 +1696,7 @@ function renderTrayCheckers(offCount, color) {
     return html;
 }
 
-function renderCenterBoardSurface({
+function bgBuildCenterBoardSurfaceState({
     engine,
     myColor,
     isMyTurn,
@@ -1381,8 +1714,9 @@ function renderCenterBoardSurface({
         const oppRoll = engine.startingRolls?.[oppColor];
         const rollingFace = window._bgRollingFaces?.[0] || 5;
 
-        return `
-            <div class="bg-dice-surface starting visible">
+        return {
+            className: 'bg-dice-surface starting visible',
+            innerHTML: `
                 <div class="bg-starting-card">
                     <div class="bg-starting-title">
                         ${isTieRoll
@@ -1411,55 +1745,64 @@ function renderCenterBoardSurface({
                         </div>
                     </div>
                 </div>
-            </div>
-        `;
+            `
+        };
     }
 
     const dieOwnerColor = activeDiceColor === 'black' ? 'black' : (activeDiceColor === 'white' ? 'white' : (engine.turn === 'black' ? 'black' : 'white'));
 
     if (window._bgIsRolling) {
         const rollColor = (engine.turn === 'black' || engine.turn === 'white') ? engine.turn : myColor;
-        return `
-            <div class="bg-dice-surface rolling visible">
+        return {
+            className: 'bg-dice-surface rolling visible',
+            innerHTML: `
                 <div class="bg-die is-${rollColor} die-${window._bgRollingFaces[0]}">${getDiceDots(window._bgRollingFaces[0])}</div>
                 <div class="bg-die is-${rollColor} die-${window._bgRollingFaces[1]}">${getDiceDots(window._bgRollingFaces[1])}</div>
-            </div>
-        `;
+            `
+        };
     }
 
     if (diceStates.length > 0) {
         const isDoubles = diceStates.length === 4;
-        return `
-            <div class="bg-dice-surface visible ${isDoubles ? 'is-doubles' : ''}">
-                ${diceStates.map((d, idx) => {
-                    const tilt = isDoubles
-                        ? (idx % 2 === 0 ? '-4deg' : '4deg')
-                        : (idx === 0 ? '-5deg' : '6deg');
-                    const yOff = isDoubles
-                        ? (idx % 2 === 0 ? '-2px' : '2px')
-                        : (idx === 0 ? '-3px' : '3px');
-                    const dieColorClass = (d.color || dieOwnerColor) === 'black' ? 'is-black' : 'is-white';
-                    return `
+        return {
+            className: `bg-dice-surface visible${isDoubles ? ' is-doubles' : ''}`,
+            innerHTML: diceStates.map((d, idx) => {
+                const tilt = isDoubles
+                    ? (idx % 2 === 0 ? '-4deg' : '4deg')
+                    : (idx === 0 ? '-5deg' : '6deg');
+                const yOff = isDoubles
+                    ? (idx % 2 === 0 ? '-2px' : '2px')
+                    : (idx === 0 ? '-3px' : '3px');
+                const dieColorClass = (d.color || dieOwnerColor) === 'black' ? 'is-black' : 'is-white';
+                return `
                     <div class="bg-die ${dieColorClass} die-${d.value} ${d.used ? 'bg-die--used' : 'bg-die--active'}" style="--die-tilt:${tilt};--die-y:${yOff};">
                         ${getDiceDots(d.value)}
                     </div>`;
-                }).join('')}
-            </div>
-        `;
+            }).join('')
+        };
     }
 
     if (isMyTurn && engine.status === 'playing' && engine.movesLeft.length === 0) {
-        return `
-            <div class="bg-dice-surface bg-roll-prompt-surface visible">
+        return {
+            className: 'bg-dice-surface bg-roll-prompt-surface visible',
+            innerHTML: `
                 <button type="button" class="bg-onboard-roll-btn" onclick="bgRollDice()">
                     <i class="bi bi-dice-5-fill"></i>
                     <span>Бросить кубики</span>
                 </button>
-            </div>
-        `;
+            `
+        };
     }
 
-    return `<div class="bg-dice-surface"></div>`;
+    return {
+        className: 'bg-dice-surface',
+        innerHTML: ''
+    };
+}
+
+function renderCenterBoardSurface(params) {
+    const state = bgBuildCenterBoardSurfaceState(params);
+    return `<div class="${state.className}">${state.innerHTML}</div>`;
 }
 
 function renderBgControlsContent({
@@ -2564,8 +2907,8 @@ window.bgPointClick = async function (idx) {
     }
 
     if (window._bgSelectedPoint !== null) {
-        const moves = engine.getLegalMoves(window._bgSelectedPoint);
-        if (moves.includes(idx)) {
+        const moveDetails = bgGetCachedLegalMoveDetails(engine, window._bgSelectedPoint);
+        if (moveDetails.has(idx)) {
             await window.bgExecuteMove(window._bgSelectedPoint, idx);
             return;
         }
@@ -2580,7 +2923,7 @@ window.bgPointClick = async function (idx) {
 
     const cell = engine.board[idx];
     if (cell && cell.player === myColor) {
-        if (engine.getLegalMoves(idx).length > 0) {
+        if (bgGetCachedLegalMoveDetails(engine, idx).size > 0) {
             window._bgSelectedPoint = window._bgSelectedPoint === idx ? null : idx;
             bgHaptic('selection');
         } else {
@@ -2727,6 +3070,7 @@ function bgSetBottomRollButtonRolling(wrapper, isRolling) {
     if (!controls || typeof controls.querySelector !== 'function') return;
     const btn = controls.querySelector('.bg-primary-btn');
     if (!btn) return;
+    controls._bgLastHtml = '';
     if (isRolling) {
         btn.disabled = true;
         btn.dataset.prevHtml = btn.dataset.prevHtml || btn.innerHTML;
@@ -2796,7 +3140,16 @@ function bgEnsureDice3DLoaded() {
                 const diceOk = await loadScript(`js/games/backgammon/dice3d.js${suffix}`);
                 if (!diceOk) return false;
             }
-            return typeof window.BackgammonDice3D === 'function' && typeof window.CANNON === 'object';
+            const ready = typeof window.BackgammonDice3D === 'function' && typeof window.CANNON === 'object';
+            if (ready && !bgIsLowEndMode() && !bgIsReducedMotion()) {
+                const wrapper = typeof document.querySelector === 'function' ? document.querySelector('.bg-wrapper') : null;
+                const { stage } = bgGetDiceRollStage(wrapper);
+                if (stage) {
+                    const prewarmDice = bgGetOrCreateDice3D(stage);
+                    prewarmDice?.schedulePrewarm?.(40);
+                }
+            }
+            return ready;
         } catch (e) {
             return false;
         }
@@ -2898,6 +3251,20 @@ function bgSyncSettledWebGLDice(wrapper, engine, diceStates) {
     if (!shouldRenderWebGL) {
         if (window._bgDice3DInstance && !window._bgDiceAnimActive) {
             window._bgDice3DInstance.clear();
+            if (engine && (engine.status === 'playing' || engine.status === 'starting')) {
+                window._bgDice3DInstance.schedulePrewarm?.(40);
+            }
+        } else if (
+            !bgIsReducedMotion() &&
+            !bgIsLowEndMode() &&
+            !window._bgDiceAnimActive &&
+            engine &&
+            (engine.status === 'playing' || engine.status === 'starting') &&
+            typeof window.BackgammonDice3D === 'function' &&
+            typeof window.CANNON === 'object'
+        ) {
+            const prewarmDice = bgGetOrCreateDice3D(stage);
+            prewarmDice?.schedulePrewarm?.(40);
         }
         if (surface && !window._bgDiceAnimActive) {
             surface.classList?.remove?.('is-animating-hidden');
@@ -2987,6 +3354,7 @@ function bgStartContinuousDiceRoll(wrapper, options = {}) {
             : (Number(options.count) || 2);
         const dieColors = options.dieColors || Array.from({ length: count }, () => 'white');
         const render2DFaces = (faces) => {
+            surface._bgSurfaceKey = '';
             surface.className = 'bg-dice-surface rolling visible';
             surface.innerHTML = faces.map((val, idx) => {
                 const c = (dieColors[idx] || dieColors[0] || 'white') === 'black' ? 'is-black' : 'is-white';
@@ -3556,7 +3924,7 @@ window.bgSetMenuScreen = function (screen, event) {
     bgHaptic('selection');
     const menu = typeof document.getElementById === 'function' ? document.getElementById('bg-game-menu') : null;
     if (menu && window._bgLastRes) {
-        menu.innerHTML = renderBgMenuOverlayContent(window._bgLastRes, bgGetColorLabel(window._bgMyColor));
+        bgSetCachedInnerHtml(menu, renderBgMenuOverlayContent(window._bgLastRes, bgGetColorLabel(window._bgMyColor)));
     }
 };
 
@@ -3574,7 +3942,7 @@ window.bgToggleMenu = function (forceOpen) {
     window._bgMenuScreen = 'root';
     if (willOpen) {
         if (window._bgLastRes) {
-            menu.innerHTML = renderBgMenuOverlayContent(window._bgLastRes, bgGetColorLabel(window._bgMyColor));
+            bgSetCachedInnerHtml(menu, renderBgMenuOverlayContent(window._bgLastRes, bgGetColorLabel(window._bgMyColor)));
         }
         menu.classList?.add?.('active');
     } else {
@@ -3673,66 +4041,105 @@ function bgRenderCheckersStackHtml(cell, isTop) {
     return { piecesHTML, stackCount: total, denseStackClass };
 }
 
-function renderPoints(engine, indices, isTop, lastMoveHighlights = null) {
-    const arr = [];
+function bgPatchBoardPoints(dom, engine, { myColor, isMyTurn, movablePoints, selectedMoveDetails, lastMoveHighlights }) {
     const selectedPt = window._bgSelectedPoint;
-    const legalMoveDetails = selectedPt !== null ? engine.getLegalMoveDetails(selectedPt) : new Map();
-    const legalMoves = Array.from(legalMoveDetails.keys());
-    const movablePoints = engine.turn === window._bgMyColor ? engine.getMovablePoints() : [];
+    const legalMoveDetails = selectedMoveDetails || (selectedPt !== null ? engine.getLegalMoveDetails(selectedPt) : new Map());
+    const movableSet = new Set(isMyTurn ? (movablePoints || engine.getMovablePoints()) : []);
     const oppLastMoveSources = lastMoveHighlights?.oppLastMoveSources || null;
     const oppLastMoveTargets = lastMoveHighlights?.oppLastMoveTargets || null;
 
-    // Collect intermediate waypoints for multi-die moves so user sees the path
+    // Collect intermediate waypoints for multi-die moves directly from already-computed legalMoveDetails
     const waypointSet = new Set();
-    if (selectedPt !== null && typeof engine.getIntermediateSteps === 'function') {
-        for (const target of legalMoves) {
-            const steps = engine.getIntermediateSteps(selectedPt, target);
-            if (steps.length > 1) {
-                for (let s = 0; s < steps.length - 1; s++) {
-                    if (typeof steps[s] === 'number') waypointSet.add(steps[s]);
-                }
+    if (selectedPt !== null) {
+        for (const [target, diceSeq] of legalMoveDetails.entries()) {
+            if (!Array.isArray(diceSeq) || diceSeq.length <= 1) continue;
+            let cur = Number(selectedPt);
+            if (!Number.isFinite(cur)) continue;
+            for (let s = 0; s < diceSeq.length - 1; s++) {
+                cur = (cur - Number(diceSeq[s]) + 24) % 24;
+                waypointSet.add(cur);
             }
         }
     }
 
-    const myHeadIdx = window._bgMyColor === 'white' ? 23 : 11;
+    const myHeadIdx = myColor === 'white' ? 23 : 11;
 
-    for (const i of indices) {
+    for (let i = 0; i < 24; i++) {
+        const pt = dom.points[i];
+        if (!pt || !pt.el) continue;
+
+        const ptEl = pt.el;
+        const isTop = pt.isTop;
         const cell = engine.board[i];
         const isSelected = selectedPt === i;
-        const isLegalTarget = legalMoves.includes(i);
+        const isLegalTarget = legalMoveDetails.has(i);
         const isWaypoint = !isLegalTarget && waypointSet.has(i);
-        const isMovableSource = movablePoints.includes(i);
+        const isMovableSource = movableSet.has(i);
         const isMyHead = i === myHeadIdx;
         const isLastMoveSource = Boolean(oppLastMoveSources && oppLastMoveSources.has(i));
         const isLastMoveTarget = Boolean(oppLastMoveTargets && oppLastMoveTargets.has(i));
 
-        const { piecesHTML, stackCount, denseStackClass } = bgRenderCheckersStackHtml(cell, isTop);
+        bgToggleClassIfChanged(ptEl, 'bg-selected-point-top', isSelected && isTop);
+        bgToggleClassIfChanged(ptEl, 'bg-selected-point', isSelected && !isTop);
+        bgToggleClassIfChanged(ptEl, 'bg-movable-point', isMovableSource);
+        bgToggleClassIfChanged(ptEl, 'bg-is-target-point', isLegalTarget);
+        bgToggleClassIfChanged(ptEl, 'bg-head-point', isMyHead);
+        bgToggleClassIfChanged(ptEl, 'bg-last-move-source', isLastMoveSource);
+        bgToggleClassIfChanged(ptEl, 'bg-recent-move', isLastMoveTarget);
 
-        const pointTriangleClass = isTop ? 'bg-point-top' : 'bg-point-bottom';
-        const pointColorClass = (i % 2 === 0) ? 'bg-color-dark' : 'bg-color-light';
-        const selectionClass = isSelected ? (isTop ? 'bg-selected-point-top' : 'bg-selected-point') : '';
+        const nextCount = (cell && cell.count > 0) ? Math.max(0, Math.min(15, Number(cell.count))) : 0;
+        const nextPlayer = nextCount > 0 ? (cell.player === 'white' ? 'white' : 'black') : '';
+        const prevPlayer = ptEl.getAttribute('data-player') || '';
+        const prevCount = ptEl.getAttribute('data-count');
 
-        const legalOverlay = isLegalTarget ? `
-            <div class="bg-legal-target ${isTop ? 'is-top' : 'is-bottom'}">
-                <div class="bg-target-pip"></div>
-                <span>${bgEscapeHtml(formatDiceUsed(legalMoveDetails.get(i)))}</span>
-            </div>
-        ` : (isWaypoint ? `<div class="bg-waypoint-marker"></div>` : '');
+        if (prevPlayer !== nextPlayer || prevCount !== String(nextCount)) {
+            const { piecesHTML, stackCount, denseStackClass } = bgRenderCheckersStackHtml(cell, isTop);
+            if (pt.checkersEl) {
+                pt.checkersEl.innerHTML = piecesHTML;
+                bgToggleClassIfChanged(pt.checkersEl, 'is-dense-stack', Boolean(denseStackClass));
+            }
+            ptEl.setAttribute('data-player', nextPlayer);
+            ptEl.setAttribute('data-count', String(stackCount));
+        }
 
-        arr.push(`
-        <div class="bg-point-wrapper ${selectionClass} ${isMovableSource ? 'bg-movable-point' : ''} ${isLegalTarget ? 'bg-is-target-point' : ''} ${isMyHead ? 'bg-head-point' : ''} ${isLastMoveSource ? 'bg-last-move-source' : ''} ${isLastMoveTarget ? 'bg-recent-move' : ''}"
-             onclick="bgPointClick(${i})"
-             data-id="${i}"
-             data-bg-point="${i}"
-             data-count="${stackCount}">
-            <div class="bg-point-scallop"></div>
-            <div class="bg-point ${pointTriangleClass} ${pointColorClass}"></div>
-            <div class="checkers-container ${denseStackClass}">${piecesHTML}</div>
-            ${legalOverlay}
-        </div>`);
+        const diceLabel = isLegalTarget ? formatDiceUsed(legalMoveDetails.get(i)) : '';
+        const nextOverlayKey = isLegalTarget ? `t:${diceLabel}` : (isWaypoint ? 'w' : '');
+        if (pt.overlayKey !== nextOverlayKey) {
+            if (isLegalTarget) {
+                if (pt.overlayEl && pt.overlayType === 'target' && pt.overlaySpanEl) {
+                    pt.overlaySpanEl.textContent = diceLabel;
+                } else {
+                    if (pt.overlayEl) pt.overlayEl.remove?.();
+                    const targetEl = document.createElement('div');
+                    targetEl.className = `bg-legal-target ${isTop ? 'is-top' : 'is-bottom'}`;
+                    const pipEl = document.createElement('div');
+                    pipEl.className = 'bg-target-pip';
+                    const spanEl = document.createElement('span');
+                    spanEl.textContent = diceLabel;
+                    targetEl.appendChild(pipEl);
+                    targetEl.appendChild(spanEl);
+                    ptEl.appendChild(targetEl);
+                    pt.overlayEl = targetEl;
+                    pt.overlaySpanEl = spanEl;
+                    pt.overlayType = 'target';
+                }
+            } else if (isWaypoint) {
+                if (pt.overlayEl) pt.overlayEl.remove?.();
+                const wpEl = document.createElement('div');
+                wpEl.className = 'bg-waypoint-marker';
+                ptEl.appendChild(wpEl);
+                pt.overlayEl = wpEl;
+                pt.overlaySpanEl = null;
+                pt.overlayType = 'waypoint';
+            } else {
+                if (pt.overlayEl) pt.overlayEl.remove?.();
+                pt.overlayEl = null;
+                pt.overlaySpanEl = null;
+                pt.overlayType = '';
+            }
+            pt.overlayKey = nextOverlayKey;
+        }
     }
-    return arr;
 }
 
 function bgMeasureTopCheckerRect(wrapper, pointAttr, player) {
@@ -3769,9 +4176,16 @@ function bgSyncTrayLabel(wrapper, playerColor, offCount) {
                 trayEl.appendChild?.(labelEl);
             }
         }
-        if (labelEl) labelEl.textContent = `${offCount}/15`;
+        if (labelEl) {
+            labelEl.textContent = `${offCount}/15`;
+            if (labelEl.style) labelEl.style.display = '';
+        }
     } else if (labelEl) {
         labelEl.textContent = '';
+        if (labelEl.style) labelEl.style.display = 'none';
+    }
+    if (trayEl.classList?.contains?.('bg-tray-me')) {
+        trayEl.setAttribute?.('data-footer-key', offCount > 0 ? `label:${offCount}` : '');
     }
 }
 
@@ -3786,6 +4200,7 @@ function bgPatchVisualMovePoints(wrapper, visualEngine, step, myColor) {
             const stackEl = trayEl.querySelector?.('.bg-tray-stack');
             if (!stackEl) return false;
             stackEl.innerHTML = renderTrayCheckers(offCount, step.player);
+            trayEl.setAttribute?.('data-off-count', String(offCount));
             if (!isDestination) {
                 bgSyncTrayLabel(wrapper, step.player, offCount);
             }
@@ -3797,8 +4212,10 @@ function bgPatchVisualMovePoints(wrapper, visualEngine, step, myColor) {
         const checkersEl = ptEl?.querySelector?.('.checkers-container');
         if (!ptEl || !checkersEl) return false;
         const isTop = isFlipped ? (idx >= 0 && idx <= 11) : (idx >= 12 && idx <= 23);
-        const { piecesHTML, stackCount, denseStackClass } = bgRenderCheckersStackHtml(visualEngine.board[idx], isTop);
+        const cell = visualEngine.board[idx];
+        const { piecesHTML, stackCount, denseStackClass } = bgRenderCheckersStackHtml(cell, isTop);
         checkersEl.innerHTML = piecesHTML;
+        ptEl.setAttribute?.('data-player', stackCount > 0 ? (cell?.player === 'white' ? 'white' : 'black') : '');
         ptEl.setAttribute?.('data-count', String(stackCount));
         checkersEl.classList?.toggle?.('is-dense-stack', Boolean(denseStackClass));
         return true;
@@ -3812,6 +4229,10 @@ function bgPatchVisualMovePoints(wrapper, visualEngine, step, myColor) {
                 pipsEl.textContent = String(visualEngine.getPipCount(color));
             }
         }
+        const navHeader = wrapper.querySelector('.bg-nav-header');
+        if (navHeader) navHeader._bgLastHtml = '';
+        const playerSection = wrapper.querySelector('.bg-player-section');
+        if (playerSection) playerSection._bgLastHtml = '';
     }
     return okFrom && okTo;
 }
