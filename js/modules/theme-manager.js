@@ -8,8 +8,15 @@ const DEFAULT_SETTINGS = {
     haptics: true,
     notificationsEnabled: true,
     thermalSafe: false,
+    lowEndMode: false,
     showReactions: true
 };
+
+const LOW_END_GPU_RENDERER_RE = /Mali-G(?:31|51|52|57)\b|Mali-T|Adreno\s*(?:\(TM\)\s*)?5\d{0,2}|Adreno\s*(?:\(TM\)\s*)?(?:610|612|618|619)\b|PowerVR\s*GE8|SwiftShader/i;
+const FPS_WATCHDOG_THRESHOLD = 23;
+const FPS_WATCHDOG_MIN_BUCKET_MS = 350;
+const FPS_WATCHDOG_TRIGGER_MS = 1500;
+const FPS_WATCHDOG_MAX_FRAME_GAP_MS = 400;
 
 const DEFAULT_THEME_PREFERENCES = {
     preference: 'system', // system | light | dark
@@ -51,6 +58,176 @@ let themePreferences = Object.assign({}, DEFAULT_THEME_PREFERENCES);
 let palettePreviewActive = false;
 let originalPalette = null;
 let draftPalette = null;
+let lowEndGpuProbeDone = false;
+let lowEndGpuProbeResult = false;
+let explicitLowEndOptOut = false;
+let sessionFpsWatchdogTriggered = false;
+let fpsWatchdogState = {
+    lastFrameTs: 0,
+    bucketStartTs: 0,
+    bucketFrames: 0,
+    lowFpsAccumMs: 0
+};
+
+function isIOSDevice() {
+    try {
+        return /iPad|iPhone|iPod/.test(navigator.userAgent || '') && !window.MSStream;
+    } catch (e) {
+        return false;
+    }
+}
+
+function probeLowEndGpuOnce() {
+    if (lowEndGpuProbeDone) return lowEndGpuProbeResult;
+    lowEndGpuProbeDone = true;
+    lowEndGpuProbeResult = false;
+    try {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+            return false;
+        }
+        const canvas = document.createElement('canvas');
+        if (!canvas || typeof canvas.getContext !== 'function') {
+            return false;
+        }
+        const gl = canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false })
+            || canvas.getContext('experimental-webgl', { failIfMajorPerformanceCaveat: false });
+        if (!gl) return false;
+        try {
+            const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+            if (debugInfo) {
+                const renderer = String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '');
+                if (renderer && LOW_END_GPU_RENDERER_RE.test(renderer)) {
+                    lowEndGpuProbeResult = true;
+                }
+            }
+        } finally {
+            try {
+                const loseExt = gl.getExtension('WEBGL_lose_context');
+                if (loseExt && typeof loseExt.loseContext === 'function') {
+                    loseExt.loseContext();
+                }
+            } catch (e) {
+                // Ignore WebGL cleanup errors on mock/headless contexts
+            }
+        }
+    } catch (e) {
+        lowEndGpuProbeResult = false;
+    }
+    return lowEndGpuProbeResult;
+}
+
+function detectLowEndHardware() {
+    if (isIOSDevice()) return false;
+    try {
+        const mem = Number(navigator.deviceMemory);
+        if (Number.isFinite(mem) && mem > 0 && mem <= 4) {
+            return true;
+        }
+        const cores = Number(navigator.hardwareConcurrency);
+        if (Number.isFinite(cores) && cores > 0 && cores <= 4) {
+            return true;
+        }
+        if (navigator.connection && navigator.connection.saveData === true) {
+            return true;
+        }
+    } catch (e) {
+        // Fallback to GPU probe
+    }
+    return probeLowEndGpuOnce();
+}
+
+function resetFpsWatchdog() {
+    fpsWatchdogState.lastFrameTs = 0;
+    fpsWatchdogState.bucketStartTs = 0;
+    fpsWatchdogState.bucketFrames = 0;
+    fpsWatchdogState.lowFpsAccumMs = 0;
+}
+
+function isGameScreenActiveForFpsWatchdog() {
+    try {
+        const gameScreen = document.getElementById('screen-game');
+        if (gameScreen && gameScreen.classList) {
+            return gameScreen.classList.contains('active-screen');
+        }
+        return getActiveScreenId() === 'screen-game';
+    } catch (e) {
+        return false;
+    }
+}
+
+function activateSessionLowEndMode() {
+    if (sessionFpsWatchdogTriggered || appSettings.lowEndMode || explicitLowEndOptOut || isIOSDevice()) {
+        return false;
+    }
+    sessionFpsWatchdogTriggered = true;
+    appSettings.lowEndMode = true;
+    resetFpsWatchdog();
+    applySettings();
+    syncUI();
+    try {
+        window.dispatchEvent(new CustomEvent('lowEndModeChanged', {
+            detail: { enabled: true, source: 'fps-watchdog', sessionOnly: true }
+        }));
+    } catch (e) {
+        // Ignore in minimal environments
+    }
+    if (typeof window.showToast === 'function') {
+        window.showToast('Включена лёгкая графика для плавности', 'info');
+    }
+    return true;
+}
+
+function recordGameAnimationFrame(now) {
+    if (sessionFpsWatchdogTriggered || appSettings.lowEndMode || explicitLowEndOptOut || isIOSDevice()) {
+        return false;
+    }
+    if (!isGameScreenActiveForFpsWatchdog()) {
+        resetFpsWatchdog();
+        return false;
+    }
+    const ts = Number.isFinite(Number(now))
+        ? Number(now)
+        : (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+
+    if (!fpsWatchdogState.lastFrameTs) {
+        fpsWatchdogState.lastFrameTs = ts;
+        fpsWatchdogState.bucketStartTs = ts;
+        fpsWatchdogState.bucketFrames = 0;
+        return false;
+    }
+
+    const dt = ts - fpsWatchdogState.lastFrameTs;
+    fpsWatchdogState.lastFrameTs = ts;
+
+    if (dt <= 0) {
+        return false;
+    }
+
+    // Large gap means an idle pause between separate animations; start a fresh bucket without penalizing FPS
+    if (dt > FPS_WATCHDOG_MAX_FRAME_GAP_MS) {
+        fpsWatchdogState.bucketStartTs = ts;
+        fpsWatchdogState.bucketFrames = 0;
+        return false;
+    }
+
+    fpsWatchdogState.bucketFrames += 1;
+    const bucketElapsed = ts - fpsWatchdogState.bucketStartTs;
+    if (bucketElapsed >= FPS_WATCHDOG_MIN_BUCKET_MS) {
+        const fps = (fpsWatchdogState.bucketFrames * 1000) / bucketElapsed;
+        if (fps < FPS_WATCHDOG_THRESHOLD) {
+            fpsWatchdogState.lowFpsAccumMs += bucketElapsed;
+        } else {
+            fpsWatchdogState.lowFpsAccumMs = 0;
+        }
+        fpsWatchdogState.bucketStartTs = ts;
+        fpsWatchdogState.bucketFrames = 0;
+
+        if (fpsWatchdogState.lowFpsAccumMs >= FPS_WATCHDOG_TRIGGER_MS) {
+            return activateSessionLowEndMode();
+        }
+    }
+    return false;
+}
 
 function getTelegramColorScheme() {
     try {
@@ -395,11 +572,21 @@ function loadSettings() {
     } catch (e) { console.error('Settings parse error', e); }
 
     appSettings = { ...DEFAULT_SETTINGS, ...stored };
+    explicitLowEndOptOut = (stored.lowEndMode === false);
+    sessionFpsWatchdogTriggered = false;
+    resetFpsWatchdog();
 
     // Auto-detect thermal safe logic
     if (typeof stored.thermalSafe === 'undefined') {
         const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
         if (isIOS) appSettings.thermalSafe = true;
+    }
+
+    // Auto-detect low-end mode for non-iOS budget hardware
+    if (typeof stored.lowEndMode === 'undefined' && !isIOSDevice()) {
+        if (detectLowEndHardware()) {
+            appSettings.lowEndMode = true;
+        }
     }
 
     // Load Theme Preferences
@@ -467,6 +654,7 @@ function applySettings() {
     body.classList.toggle('simple-bg', !!appSettings.simpleBg);
     body.classList.toggle('large-font', !!appSettings.largeFont);
     body.classList.toggle('thermal-safe', !!appSettings.thermalSafe);
+    body.classList.toggle('low-end-mode', !!appSettings.lowEndMode);
     syncTelegramThemeClass();
 
     applyThemeDOM();
@@ -477,7 +665,7 @@ function applySettings() {
 }
 
 function syncUI() {
-    const switches = ['noAnimations', 'haptics', 'simpleBg', 'largeFont', 'privacyLeaderboard', 'notificationsEnabled', 'soundEnabled', 'thermalSafe', 'showReactions'];
+    const switches = ['noAnimations', 'haptics', 'simpleBg', 'largeFont', 'privacyLeaderboard', 'notificationsEnabled', 'soundEnabled', 'thermalSafe', 'lowEndMode', 'showReactions'];
     switches.forEach(key => {
         const el = document.getElementById('setting-' + key);
         if (el) {
@@ -520,6 +708,14 @@ function updateCurrentPaletteUI(paletteId) {
 function toggleSetting(key, value) {
     appSettings[key] = value;
 
+    if (key === 'lowEndMode') {
+        explicitLowEndOptOut = (value === false);
+        if (!value) {
+            sessionFpsWatchdogTriggered = false;
+            resetFpsWatchdog();
+        }
+    }
+
     // Clean up old darkMode legacy state if toggled from anywhere
     if (key === 'darkMode') {
         setThemePreference(value ? 'dark' : 'light');
@@ -527,6 +723,19 @@ function toggleSetting(key, value) {
 
     localStorage.setItem('pgb_settings', JSON.stringify(appSettings));
     applySettings();
+    const settingEl = document.getElementById('setting-' + key);
+    if (settingEl && settingEl.type === 'checkbox') {
+        settingEl.checked = !!value;
+    }
+    if (key === 'lowEndMode') {
+        try {
+            window.dispatchEvent(new CustomEvent('lowEndModeChanged', {
+                detail: { enabled: !!value, source: 'user', sessionOnly: false }
+            }));
+        } catch (e) {
+            // Ignore in minimal environments
+        }
+    }
     triggerHaptic('impact', 'medium');
 
     // Special server sync for leaderboard privacy
@@ -594,6 +803,9 @@ window.ThemeManager = {
     toggleSetting,
     triggerHaptic,
     updateDesktopFullscreenVisibility,
+    detectLowEndHardware,
+    recordGameAnimationFrame,
+    resetFpsWatchdog,
     get settings() { return appSettings; },
     get theme() { return themePreferences; },
     get palettePreview() {

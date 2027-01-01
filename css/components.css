@@ -3320,6 +3320,64 @@ body.dark-mode.thermal-safe .scheduled-game-text-action {
     color: #FCA5A5 !important;
 }
 
+/* === LOW-END MODE («ЛЁГКАЯ ГРАФИКА») OVERLAYS, CARDS & VOICE DOCK === */
+body.low-end-mode .voice-dock-capsule,
+body.low-end-mode .voice-dock-tab,
+body.low-end-mode .reaction-palette,
+body.low-end-mode .voice-ptt-hint-popover,
+body.low-end-mode .voice-live-popover,
+body.low-end-mode .reaction-bubble,
+body.low-end-mode .public-rooms-header,
+body.low-end-mode .rooms-mode-switch,
+body.low-end-mode .public-room-card,
+body.low-end-mode .scheduled-game-card,
+body.low-end-mode .glass-btn {
+    background: var(--app-surface, #ffffff) !important;
+    border: 1px solid var(--app-border, rgba(15, 23, 42, 0.16)) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12) !important;
+}
+
+body.low-end-mode.dark-mode .voice-dock-capsule,
+body.low-end-mode.dark-mode .voice-dock-tab,
+body.low-end-mode.dark-mode .reaction-palette,
+body.low-end-mode.dark-mode .voice-ptt-hint-popover,
+body.low-end-mode.dark-mode .voice-live-popover,
+body.low-end-mode.dark-mode .reaction-bubble,
+body.low-end-mode.dark-mode .public-rooms-header,
+body.low-end-mode.dark-mode .rooms-mode-switch,
+body.low-end-mode.dark-mode .public-room-card,
+body.low-end-mode.dark-mode .scheduled-game-card,
+body.low-end-mode.dark-mode .glass-btn,
+body.low-end-mode[data-theme="dark"] .voice-dock-capsule,
+body.low-end-mode[data-theme="dark"] .voice-dock-tab,
+body.low-end-mode[data-theme="dark"] .reaction-palette,
+body.low-end-mode[data-theme="dark"] .voice-ptt-hint-popover,
+body.low-end-mode[data-theme="dark"] .voice-live-popover,
+body.low-end-mode[data-theme="dark"] .reaction-bubble,
+body.low-end-mode[data-theme="dark"] .public-rooms-header,
+body.low-end-mode[data-theme="dark"] .rooms-mode-switch,
+body.low-end-mode[data-theme="dark"] .public-room-card,
+body.low-end-mode[data-theme="dark"] .scheduled-game-card,
+body.low-end-mode[data-theme="dark"] .glass-btn,
+html[data-theme="dark"] body.low-end-mode .voice-dock-capsule,
+html[data-theme="dark"] body.low-end-mode .voice-dock-tab,
+html[data-theme="dark"] body.low-end-mode .reaction-palette,
+html[data-theme="dark"] body.low-end-mode .voice-ptt-hint-popover,
+html[data-theme="dark"] body.low-end-mode .voice-live-popover,
+body.low-end-mode [data-theme="dark"] .voice-dock-capsule,
+body.low-end-mode [data-theme="dark"] .voice-dock-tab,
+body.low-end-mode [data-theme="dark"] .reaction-palette,
+body.low-end-mode [data-theme="dark"] .voice-ptt-hint-popover,
+body.low-end-mode [data-theme="dark"] .voice-live-popover {
+    background: #152238 !important;
+    border-color: rgba(255, 255, 255, 0.18) !important;
+    color: #f8fafc;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
 body.dark-mode.thermal-safe .scheduled-game-disabled-action,
 body.dark-mode.thermal-safe .scheduled-game-badge {
     background: var(--app-bg) !important;

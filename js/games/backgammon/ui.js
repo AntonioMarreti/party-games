@@ -316,6 +316,16 @@ function bgIsReducedMotion() {
     return false;
 }
 
+function bgIsLowEndMode() {
+    try {
+        if (document.body?.classList?.contains('low-end-mode')) return true;
+        if (window.ThemeManager?.settings?.lowEndMode) return true;
+    } catch (e) {
+        // ignore in mock environments
+    }
+    return false;
+}
+
 function bgPlayerDisplayName(player, fallback = 'Игрок') {
     if (!player) return fallback;
     const raw = player.display_name || player.custom_name || player.first_name || player.username || fallback;
@@ -456,7 +466,13 @@ function bgSyncThemeAttributes(wrapper) {
 window.render_backgammon = function (res, options = {}) {
     if (!res || !res.room) return;
 
-    if (!bgIsReducedMotion()) {
+    bgBindDice3DLifecycle();
+
+    if (bgIsLowEndMode()) {
+        if (window._bgDice3DInstance) {
+            window.bgDisposeDice3D();
+        }
+    } else if (!bgIsReducedMotion()) {
         bgEnsureDice3DLoaded();
     }
 
@@ -1648,10 +1664,14 @@ function renderBgMenuOverlayContent(res, myColorName) {
 
     const activeBoardTheme = BG_BOARD_THEMES.find(t => t.id === bgNormalizeBoardTheme(window._bgBoardTheme)) || BG_BOARD_THEMES[0];
     const activeCheckerTheme = BG_CHECKER_THEMES.find(t => t.id === bgNormalizeCheckerTheme(window._bgCheckerTheme)) || BG_CHECKER_THEMES[0];
+    const lowEndEnabled = bgIsLowEndMode();
     const gameplaySummary = `Автобросок: ${window._bgAutoRoll ? 'вкл' : 'выкл'} · Автоснятие: ${window._bgAutoBearOff ? 'вкл' : 'выкл'}`;
-    const displaySummary = window._bgShowPointNumbers
+    const displayBaseSummary = window._bgShowPointNumbers
         ? `Номера: вкл (от ${window._bgPointNumbering === '0' ? '0' : '1'})`
         : 'Номера пунктов: выкл';
+    const displaySummary = lowEndEnabled
+        ? `${displayBaseSummary} · Лёгкая графика`
+        : displayBaseSummary;
 
     if (screen === 'theme') {
         return `
@@ -1746,6 +1766,13 @@ function renderBgMenuOverlayContent(res, myColorName) {
                 </div>
 
                 <div class="bg-settings-group">
+                    <label class="bg-settings-item">
+                        <div class="bg-settings-label-wrap">
+                            <div class="bg-settings-row-title">Лёгкая графика</div>
+                            <div class="bg-settings-row-subtitle">2D-кубики и облегчённые эффекты</div>
+                        </div>
+                        <input type="checkbox" class="bg-settings-switch" id="bg-setting-lowEndMode" ${lowEndEnabled ? 'checked' : ''} onchange="bgToggleLowEndMode(this.checked)">
+                    </label>
                     <label class="bg-settings-item">
                         <div class="bg-settings-label-wrap">
                             <div class="bg-settings-row-title">Номера пунктов на доске</div>
@@ -2801,9 +2828,32 @@ function bgBindDice3DLifecycle() {
             window._bgDice3DInstance.resize();
         }
     });
+    window.addEventListener('lowEndModeChanged', (e) => {
+        const enabled = Boolean(e?.detail?.enabled ?? bgIsLowEndMode());
+        if (enabled) {
+            window.bgDisposeDice3D();
+            const wrapper = typeof document.querySelector === 'function' ? document.querySelector('.bg-wrapper') : null;
+            const { stage, surface } = bgGetDiceRollStage(wrapper);
+            if (stage) stage.innerHTML = '';
+            if (surface) surface.classList?.remove?.('is-animating-hidden');
+        } else if (!bgIsReducedMotion()) {
+            bgEnsureDice3DLoaded();
+        }
+        const bgSwitch = typeof document.getElementById === 'function' ? document.getElementById('bg-setting-lowEndMode') : null;
+        if (bgSwitch) bgSwitch.checked = enabled;
+        if (window._bgLastRes) {
+            window.render_backgammon(window._bgLastRes, { force: true, skipAnimations: true, keepDraft: Boolean(window._bgDraftTurn) });
+        }
+    });
 }
 
 function bgGetOrCreateDice3D(stage) {
+    if (bgIsLowEndMode()) {
+        if (window._bgDice3DInstance) {
+            window.bgDisposeDice3D();
+        }
+        return null;
+    }
     if (!stage || typeof window.BackgammonDice3D !== 'function') return null;
     bgBindDice3DLifecycle();
     if (window._bgDice3DInstance && window._bgDice3DInstance.isReady()) {
@@ -2826,7 +2876,19 @@ function bgSyncSettledWebGLDice(wrapper, engine, diceStates) {
     const { stage, surface } = bgGetDiceRollStage(wrapper);
     if (!stage) return false;
 
+    if (bgIsLowEndMode()) {
+        if (window._bgDice3DInstance) {
+            window.bgDisposeDice3D();
+        }
+        stage.innerHTML = '';
+        if (surface) {
+            surface.classList?.remove?.('is-animating-hidden');
+        }
+        return false;
+    }
+
     const shouldRenderWebGL = !bgIsReducedMotion()
+        && !bgIsLowEndMode()
         && !window._bgDiceAnimActive
         && engine
         && engine.status === 'playing'
@@ -2909,6 +2971,91 @@ function bgStartContinuousDiceRoll(wrapper, options = {}) {
 
     const { stage, surface, board } = bgGetDiceRollStage(wrapper);
     if (!stage) return noopController;
+
+    // In low-end mode («Лёгкая графика»), never spawn WebGL or CSS 3D cubes; use lightweight 2D dice surface
+    if (bgIsLowEndMode()) {
+        if (window._bgDice3DInstance) {
+            window.bgDisposeDice3D();
+        }
+        stage.innerHTML = '';
+        if (surface) surface.classList?.remove?.('is-animating-hidden');
+        if (!surface || options.mode === 'starting') {
+            return noopController;
+        }
+        const count = Array.isArray(options.initialValues) && options.initialValues.length > 0
+            ? options.initialValues.length
+            : (Number(options.count) || 2);
+        const dieColors = options.dieColors || Array.from({ length: count }, () => 'white');
+        const render2DFaces = (faces) => {
+            surface.className = 'bg-dice-surface rolling visible';
+            surface.innerHTML = faces.map((val, idx) => {
+                const c = (dieColors[idx] || dieColors[0] || 'white') === 'black' ? 'is-black' : 'is-white';
+                const v = Math.max(1, Math.min(6, Number(val) || 1));
+                return `<div class="bg-die ${c} die-${v}">${getDiceDots(v)}</div>`;
+            }).join('');
+        };
+
+        let cancelled = false;
+        let resolvedValues = Array.isArray(options.initialValues) && options.initialValues.length > 0
+            ? options.initialValues.map(v => Math.max(1, Math.min(6, Number(v) || 1)))
+            : null;
+        let tickTimer = null;
+        let initialTimer = null;
+        let finishTimer = null;
+        let resolveFinished;
+        const finished = new Promise(res => { resolveFinished = res; });
+
+        const cleanup = () => {
+            if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+            if (initialTimer) { clearTimeout(initialTimer); initialTimer = null; }
+            if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
+            window._bgDiceAnimActive = false;
+        };
+
+        const scheduleSettle = (vals) => {
+            if (cancelled || finishTimer) return;
+            if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+            render2DFaces(vals);
+            finishTimer = setTimeout(() => {
+                cleanup();
+                surface.classList?.remove?.('rolling');
+                bgHaptic('impact', 'light');
+                if (!options.skipDeferredFlush) {
+                    bgFlushDeferredRender();
+                }
+                resolveFinished();
+            }, 130);
+        };
+
+        window._bgDiceAnimActive = true;
+        render2DFaces(Array.from({ length: count }, () => 1 + Math.floor(Math.random() * 6)));
+        if (resolvedValues) {
+            initialTimer = setTimeout(() => {
+                initialTimer = null;
+                if (!cancelled) scheduleSettle(resolvedValues);
+            }, 110);
+        } else {
+            tickTimer = setInterval(() => {
+                if (cancelled) return;
+                render2DFaces(Array.from({ length: count }, () => 1 + Math.floor(Math.random() * 6)));
+            }, 85);
+        }
+
+        return {
+            resolve: (vals) => {
+                if (cancelled || !Array.isArray(vals) || vals.length === 0) return;
+                resolvedValues = vals.map(v => Math.max(1, Math.min(6, Number(v) || 1)));
+                scheduleSettle(resolvedValues);
+            },
+            cancel: () => {
+                cancelled = true;
+                cleanup();
+                surface.classList?.remove?.('rolling');
+                resolveFinished();
+            },
+            finished
+        };
+    }
 
     // Prefer native WebGL watertight rounded-cube 3D dice when available
     const webglDice = bgGetOrCreateDice3D(stage);
@@ -3188,6 +3335,7 @@ function bgStartContinuousDiceRoll(wrapper, options = {}) {
         }
 
         if (!allDone) {
+            window.ThemeManager?.recordGameAnimationFrame?.(now);
             window._bgDiceRafId = requestAnimationFrame(step);
             return;
         }
@@ -3460,6 +3608,23 @@ window.bgTogglePointNumbers = function () {
     if (window._bgLastRes) window.render_backgammon(window._bgLastRes, { force: true });
 };
 
+window.bgToggleLowEndMode = function (checked) {
+    const next = typeof checked === 'boolean' ? checked : !bgIsLowEndMode();
+    if (typeof window.toggleSetting === 'function') {
+        window.toggleSetting('lowEndMode', next);
+    } else if (window.ThemeManager && typeof window.ThemeManager.toggleSetting === 'function') {
+        window.ThemeManager.toggleSetting('lowEndMode', next);
+    } else if (document.body?.classList) {
+        document.body.classList.toggle('low-end-mode', next);
+    }
+    if (next && window._bgDice3DInstance) {
+        window.bgDisposeDice3D();
+    }
+    if (window._bgLastRes) {
+        window.render_backgammon(window._bgLastRes, { force: true, skipAnimations: true, keepDraft: Boolean(window._bgDraftTurn) });
+    }
+};
+
 window.bgAcknowledgeStart = async function () {
     if (window._bgEngine && window._bgEngine.status === 'starting') {
         try {
@@ -3683,9 +3848,12 @@ function bgAnimateCheckerFlight(wrapper, step, startRect, targetRect, landedChec
         const boardWidth = wrapper.querySelector?.('.bg-board')?.getBoundingClientRect?.().width || 360;
         const normDist = Math.min(1, dist / Math.max(240, boardWidth * 1.15));
         const isCompoundSegment = Boolean(animOpts.isCompoundSegment);
-        const duration = isCompoundSegment
-            ? Math.round(420 + normDist * 220)
-            : Math.round(460 + normDist * 270);
+        const lowEnd = bgIsLowEndMode();
+        const duration = lowEnd
+            ? (isCompoundSegment ? Math.round(200 + normDist * 25) : Math.round(205 + normDist * 35))
+            : (isCompoundSegment
+                ? Math.round(420 + normDist * 220)
+                : Math.round(460 + normDist * 270));
         const arcLift = isCompoundSegment
             ? Math.round(12 + normDist * 8)
             : Math.round(14 + normDist * 10);
@@ -3695,7 +3863,7 @@ function bgAnimateCheckerFlight(wrapper, step, startRect, targetRect, landedChec
         flyer.className = `bg-flying-checker ${colorClass}`;
         flyer.style.width = `${startW}px`;
         flyer.style.height = `${startH}px`;
-        flyer.style.transform = `translate3d(${startX.toFixed(2)}px, ${startY.toFixed(2)}px, 0) scale(1)`;
+        flyer.style.transform = `translate3d(${startX.toFixed(2)}px, ${startY.toFixed(2)}px, 0) scale(1, 1)`;
         if (flyer.dataset) {
             flyer.dataset.animDuration = String(duration);
             flyer.dataset.from = String(step.from);
@@ -3725,25 +3893,22 @@ function bgAnimateCheckerFlight(wrapper, step, startRect, targetRect, landedChec
                     finish();
                     return;
                 }
+                window.ThemeManager?.recordGameAnimationFrame?.(now);
                 if (startTime === null) startTime = now;
                 const u = Math.max(0, Math.min(1, (now - startTime) / duration));
                 const eased = u < 0.5
                     ? 4 * u * u * u
                     : 1 - Math.pow(-2 * u + 2, 3) / 2;
                 const arc = Math.sin(Math.PI * u);
-                const curW = startW + (endW - startW) * eased;
-                const curH = startH + (endH - startH) * eased;
+                const liftScale = 1 + arc * 0.1;
+                const sx = (startW > 0 ? (1 + ((endW - startW) / startW) * eased) : 1) * liftScale;
+                const sy = (startH > 0 ? (1 + ((endH - startH) / startH) * eased) : 1) * liftScale;
                 const centerX = startCenterX + dx * eased;
                 const centerY = startCenterY + dy * eased - arc * arcLift;
-                const x = centerX - curW / 2;
-                const y = centerY - curH / 2;
-                const scale = 1 + arc * 0.1;
+                const x = centerX - startW / 2;
+                const y = centerY - startH / 2;
 
-                flyer.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-                if (startW !== endW || startH !== endH) {
-                    flyer.style.width = `${curW.toFixed(1)}px`;
-                    flyer.style.height = `${curH.toFixed(1)}px`;
-                }
+                flyer.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
 
                 if (u < 1) {
                     requestAnimationFrame(stepFrame);

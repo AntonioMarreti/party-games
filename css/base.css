@@ -212,6 +212,95 @@ body[data-theme="dark"].thermal-safe .header-bg .text-white {
     -webkit-backdrop-filter: none !important;
 }
 
+/* === LOW-END MODE («ЛЁГКАЯ ГРАФИКА») === */
+body.low-end-mode *,
+body.low-end-mode *::before,
+body.low-end-mode *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+body.low-end-mode .glass,
+body.low-end-mode .glass-card,
+body.low-end-mode .modal-content,
+body.low-end-mode .bottom-nav,
+body.low-end-mode .action-card,
+body.low-end-mode .achievement-card,
+body.low-end-mode .game-list-card,
+body.low-end-mode .lb-card,
+body.low-end-mode .room-header-dropdown-btn,
+body.low-end-mode #screen-room .dropdown-menu,
+body.low-end-mode .room-code-card,
+body.low-end-mode .glass-input,
+body.low-end-mode .game-setting-card,
+body.low-end-mode #guest-waiting-msg,
+body.low-end-mode .reaction-palette,
+body.low-end-mode .reaction-bubble,
+body.low-end-mode .stats-card-modern,
+body.low-end-mode .settings-group,
+body.low-end-mode .profile-card-new,
+body.low-end-mode .profile-stats-card-premium,
+body.low-end-mode .menu-card-premium,
+body.low-end-mode .menu-btn-item,
+body.low-end-mode .custom-modal-content,
+body.low-end-mode .app-toast,
+body.low-end-mode .game-catalog-header,
+body.low-end-mode .catalog-game-card {
+    background: var(--thermal-surface-bg, var(--app-surface, #ffffff)) !important;
+    border: 1px solid var(--thermal-border, var(--app-border, rgba(15, 23, 42, 0.14))) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: var(--thermal-shadow-soft, 0 4px 12px rgba(15, 23, 42, 0.1)) !important;
+}
+
+body.low-end-mode .glass:not(.locked),
+body.low-end-mode .glass-card,
+body.low-end-mode .modal-content,
+body.low-end-mode .action-card,
+body.low-end-mode .achievement-card:not(.locked),
+body.low-end-mode .custom-modal-content,
+body.low-end-mode .app-toast,
+body.low-end-mode .settings-group {
+    filter: none !important;
+}
+
+body.low-end-mode.dark-mode .glass,
+body.low-end-mode.dark-mode .glass-card,
+body.low-end-mode.dark-mode .modal-content,
+body.low-end-mode.dark-mode .bottom-nav,
+body.low-end-mode.dark-mode .action-card,
+body.low-end-mode.dark-mode .achievement-card:not(.locked),
+body.low-end-mode.dark-mode .custom-modal-content,
+body.low-end-mode.dark-mode .app-toast,
+body.low-end-mode.dark-mode .settings-group,
+body.low-end-mode[data-theme="dark"] .glass,
+body.low-end-mode[data-theme="dark"] .glass-card,
+body.low-end-mode[data-theme="dark"] .modal-content,
+body.low-end-mode[data-theme="dark"] .bottom-nav,
+body.low-end-mode[data-theme="dark"] .action-card,
+body.low-end-mode[data-theme="dark"] .achievement-card:not(.locked),
+body.low-end-mode[data-theme="dark"] .custom-modal-content,
+body.low-end-mode[data-theme="dark"] .app-toast,
+body.low-end-mode[data-theme="dark"] .settings-group {
+    background: var(--app-surface, #152238) !important;
+    border-color: var(--app-border, rgba(255, 255, 255, 0.16)) !important;
+}
+
+body.low-end-mode .modal-backdrop,
+body.low-end-mode .custom-modal-overlay {
+    background: var(--thermal-overlay-bg, rgba(15, 18, 28, 0.62)) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+}
+
+body.low-end-mode.dark-mode .modal-backdrop,
+body.low-end-mode.dark-mode .custom-modal-overlay,
+body.low-end-mode[data-theme="dark"] .modal-backdrop,
+body.low-end-mode[data-theme="dark"] .custom-modal-overlay {
+    background: rgba(2, 6, 18, 0.82) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

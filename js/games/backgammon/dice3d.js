@@ -675,12 +675,18 @@
         };
     }
 
+    function getDiceDprCap() {
+        const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+        const cap = /Android/i.test(ua) ? 1.75 : 2.0;
+        return Math.min(global.devicePixelRatio || 1, cap);
+    }
+
     function simulateCannonRoll(CANNON, cfg) {
         const baseSeed = cfg.seed != null
             ? (cfg.seed >>> 0)
             : (((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1337);
         let best = null;
-        for (let attempt = 0; attempt < 12; attempt++) {
+        for (let attempt = 0; attempt < 4; attempt++) {
             const res = runCannonAttempt(CANNON, cfg, (baseSeed + attempt * 977) >>> 0);
             if (res.valid) return res;
             if (!best) best = res;
@@ -702,7 +708,7 @@
             this.contextLost = false;
             this.width = 320;
             this.height = 380;
-            this.dpr = Math.min(global.devicePixelRatio || 1, 2.5);
+            this.dpr = getDiceDprCap();
             this.fovY = 38 * Math.PI / 180;
             this.tiltRad = 26 * Math.PI / 180;
             this._lastRollLayout = null;
@@ -728,7 +734,7 @@
                 depth: true,
                 premultipliedAlpha: true,
                 powerPreference: 'default',
-                preserveDrawingBuffer: true
+                preserveDrawingBuffer: false
             };
             const gl = canvas.getContext('webgl', attrs) || canvas.getContext('experimental-webgl', attrs);
             if (!gl) {
@@ -762,7 +768,7 @@
             const shadowProg = createProgram(gl, SHADOW_VERT, SHADOW_FRAG);
             if (!dieProg || !shadowProg) return false;
 
-            const geo = buildRoundedCubeGeometry(14, 0.25);
+            const geo = buildRoundedCubeGeometry(9, 0.25);
 
             const posBuf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -860,7 +866,7 @@
                 : { width: 320, height: 380 };
             const w = Math.max(1, Math.round(rect.width || 320));
             const h = Math.max(1, Math.round(rect.height || 380));
-            this.dpr = Math.min(global.devicePixelRatio || 1, 2.5);
+            this.dpr = getDiceDprCap();
             const pw = Math.round(w * this.dpr);
             const ph = Math.round(h * this.dpr);
             const changed = this.canvas.width !== pw || this.canvas.height !== ph;
@@ -1246,6 +1252,9 @@
                 if (cancelled || this.disposed || this.contextLost || token !== this.activeToken) {
                     resolveFinished();
                     return;
+                }
+                if (global.ThemeManager && typeof global.ThemeManager.recordGameAnimationFrame === 'function') {
+                    global.ThemeManager.recordGameAnimationFrame(now);
                 }
                 const dt = Math.max(0, Math.min(50, now - lastNow));
                 lastNow = now;

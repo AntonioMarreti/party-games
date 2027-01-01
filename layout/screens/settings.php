@@ -79,6 +79,17 @@
 
             <div class="settings-item">
                 <div class="settings-label-wrap">
+                    <div class="settings-row-title">Лёгкая графика</div>
+                    <div class="settings-row-subtitle">2D-кубики и облегчённые эффекты для слабых устройств</div>
+                </div>
+                <div class="form-check form-switch p-0 m-0 d-flex align-items-center">
+                    <input class="form-check-input settings-switch ms-auto" type="checkbox" id="setting-lowEndMode"
+                        onchange="toggleSetting('lowEndMode', this.checked)">
+                </div>
+            </div>
+
+            <div class="settings-item">
+                <div class="settings-label-wrap">
                     <div class="settings-row-title">Отключить анимации</div>
                     <div class="settings-row-subtitle">Ускоряет работу на слабых устройствах</div>
                 </div>
