@@ -242,12 +242,60 @@ function toggleRoomSettingsPassword(forceOpen = null) {
     }
 }
 
+function clearRoomSettingsVoiceError() {
+    const input = document.getElementById('room-settings-voice-url');
+    const errEl = document.getElementById('room-settings-voice-error');
+    if (input) input.classList.remove('is-invalid');
+    if (errEl) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+    }
+}
+
+function showRoomSettingsVoiceError(message) {
+    const input = document.getElementById('room-settings-voice-url');
+    const errEl = document.getElementById('room-settings-voice-error');
+    if (input) input.classList.add('is-invalid');
+    if (errEl) {
+        errEl.textContent = message;
+        errEl.hidden = false;
+    } else {
+        showRoomSettingsFormError(message);
+    }
+}
+
+function selectRoomSettingsVoiceMode(mode) {
+    const raw = String(mode || 'ptt').trim().toLowerCase();
+    if (raw === 'live') {
+        if (typeof window.showToast === 'function') {
+            window.showToast('Живой эфир скоро появится', 'info');
+        }
+        return;
+    }
+    const normalized = (raw === 'ptt' || raw === 'tg' || raw === 'off') ? raw : 'ptt';
+    const hiddenInput = document.getElementById('room-settings-voice-mode');
+    if (hiddenInput) hiddenInput.value = normalized;
+
+    document.querySelectorAll('#room-settings-voice-segments [data-modal-voice-mode]').forEach(btn => {
+        const isSelected = btn.getAttribute('data-modal-voice-mode') === normalized;
+        btn.classList.toggle('is-active', isSelected);
+        btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+    });
+
+    const tgWrap = document.getElementById('room-settings-voice-tg-wrap');
+    if (tgWrap) {
+        tgWrap.hidden = normalized !== 'tg';
+    }
+    clearRoomSettingsVoiceError();
+}
+
 function openRoomSettingsModal() {
     if (!window.isHost) return;
     const room = window.currentRoomState || {};
     const titleInput = document.getElementById('room-settings-title');
     const passInput = document.getElementById('room-settings-pass');
     const publicCheckbox = document.getElementById('room-settings-public');
+    const voiceUrlInput = document.getElementById('room-settings-voice-url');
 
     if (titleInput) titleInput.value = String(room.custom_title || '');
     if (passInput) passInput.value = '';
@@ -255,6 +303,8 @@ function openRoomSettingsModal() {
     clearRoomSettingsPasswordError();
     if (publicCheckbox) publicCheckbox.checked = Boolean(room.is_public);
     toggleRoomSettingsPassword(Boolean(room.has_password));
+    if (voiceUrlInput) voiceUrlInput.value = String(room.voice_call_url || '');
+    selectRoomSettingsVoiceMode(room.voice_mode || 'ptt');
 
     const modalEl = document.getElementById('roomSettingsModal');
     if (modalEl && window.bootstrap?.Modal) {
@@ -272,6 +322,8 @@ async function saveRoomSettings() {
     const passToggle = document.getElementById('room-settings-pass-toggle');
     const passInput = document.getElementById('room-settings-pass');
     const publicCheckbox = document.getElementById('room-settings-public');
+    const voiceModeInput = document.getElementById('room-settings-voice-mode');
+    const voiceUrlInput = document.getElementById('room-settings-voice-url');
     const submitBtn = document.getElementById('room-settings-submit');
 
     const title = titleInput ? titleInput.value.trim() : '';
@@ -279,8 +331,11 @@ async function saveRoomSettings() {
     const newPassword = passInput ? passInput.value : '';
     const hadPassword = Boolean(window.currentRoomState?.has_password);
     const isPublic = Boolean(publicCheckbox && publicCheckbox.checked);
+    const voiceMode = voiceModeInput ? String(voiceModeInput.value || 'ptt').trim().toLowerCase() : (window.currentRoomState?.voice_mode || 'ptt');
+    const voiceCallUrl = voiceUrlInput ? voiceUrlInput.value.trim() : String(window.currentRoomState?.voice_call_url || '');
 
     clearRoomSettingsPasswordError();
+    clearRoomSettingsVoiceError();
 
     if (wantPassword && !hadPassword && !newPassword.trim()) {
         showRoomSettingsPasswordError('Введите новый пароль или выключите защиту');
@@ -288,11 +343,24 @@ async function saveRoomSettings() {
         return;
     }
 
+    const tgCallRe = /^https:\/\/t\.me\/call\/[A-Za-z0-9_-]{3,64}$/;
+    if (voiceMode === 'tg' && !tgCallRe.test(voiceCallUrl)) {
+        showRoomSettingsVoiceError('Укажите ссылку вида https://t.me/call/...');
+        if (voiceUrlInput) voiceUrlInput.focus();
+        return;
+    }
+
     const payload = {
         action: 'update_room_settings',
         title,
-        is_public: isPublic ? '1' : '0'
+        is_public: isPublic ? '1' : '0',
+        voice_mode: voiceMode
     };
+    if (voiceMode === 'tg') {
+        payload.voice_call_url = voiceCallUrl;
+    } else if (voiceCallUrl === '' || tgCallRe.test(voiceCallUrl)) {
+        payload.voice_call_url = voiceCallUrl;
+    }
     if (!wantPassword) {
         payload.remove_password = '1';
     } else if (newPassword.trim() !== '') {
@@ -314,9 +382,25 @@ async function saveRoomSettings() {
                 has_password: Boolean(res.has_password),
                 is_public: Boolean(res.is_public),
                 custom_title: String(res.custom_title || ''),
+                voice_mode: String(res.voice_mode || voiceMode),
+                voice_call_url: res.voice_call_url || null,
                 invite_token: window.currentRoomInviteToken
             });
             updateRoomHeaderUI(window.currentRoomState, window.isHost);
+            if (window.LobbyStage && _lastLobbyState) {
+                _lastLobbyState.room = Object.assign({}, _lastLobbyState.room || {}, {
+                    voice_mode: window.currentRoomState.voice_mode,
+                    voice_call_url: window.currentRoomState.voice_call_url
+                });
+                window.LobbyStage.update({
+                    players: Array.isArray(_lastLobbyState.players) ? _lastLobbyState.players : [],
+                    isHost: Boolean(window.isHost),
+                    gameId: window.selectedGameId || window.currentRoomState.game_type || 'lobby',
+                    myUserId: Number(window.globalUser?.id || 0),
+                    isTester: Boolean(window.globalUser?.is_tester),
+                    room: window.currentRoomState
+                });
+            }
 
             const modalEl = document.getElementById('roomSettingsModal');
             if (modalEl && window.bootstrap?.Modal) {
@@ -345,6 +429,8 @@ async function saveRoomSettings() {
 
 window.togglePasswordInputVisibility = togglePasswordInputVisibility;
 window.clearRoomSettingsPasswordError = clearRoomSettingsPasswordError;
+window.selectRoomSettingsVoiceMode = selectRoomSettingsVoiceMode;
+window.clearRoomSettingsVoiceError = clearRoomSettingsVoiceError;
 
 function updateRoomHeaderUI(room, isHost) {
     const titleEl = document.getElementById('room-header-title');
@@ -2445,7 +2531,8 @@ async function toggleRoomReady() {
             isHost: false,
             gameId: window.selectedGameId || _lastLobbyState.room?.game_type || 'lobby',
             myUserId: myId,
-            isTester: Boolean(window.globalUser?.is_tester)
+            isTester: Boolean(window.globalUser?.is_tester),
+            room: _lastLobbyState.room || window.currentRoomState || {}
         });
     }
     if (window.ThemeManager?.triggerHaptic) {

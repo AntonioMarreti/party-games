@@ -1226,8 +1226,19 @@ body.thermal-safe .lobby-modal .lobby-modal-primary-btn svg {
 }
 
 .lobby-modal .room-settings-pass-error[hidden],
-.lobby-modal .room-settings-form-error[hidden] {
+.lobby-modal .room-settings-form-error[hidden],
+.lobby-modal .room-settings-voice-tg-wrap[hidden] {
     display: none !important;
+}
+
+.lobby-modal .room-settings-voice-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.lobby-modal .room-settings-voice-tg-wrap {
+    margin-top: 2px;
 }
 
 .lobby-modal .room-settings-form-error {

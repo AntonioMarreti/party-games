@@ -40,6 +40,75 @@ function normalizeRequestedRoomGameType($raw): ?string
     return in_array($clean, getAllowedRoomGameTypes(), true) ? $clean : null;
 }
 
+function moodonIsValidTelegramCallUrl(string $url): bool
+{
+    return (bool) preg_match('/^https:\/\/t\.me\/call\/[A-Za-z0-9_-]{3,64}$/', $url);
+}
+
+function moodonNormalizeStoredVoiceMode($raw): string
+{
+    $mode = strtolower(trim((string) $raw));
+    return in_array($mode, ['ptt', 'tg', 'off'], true) ? $mode : 'ptt';
+}
+
+function moodonNormalizeStoredVoiceCallUrl($raw): ?string
+{
+    $url = trim((string) $raw);
+    if ($url === '') {
+        return null;
+    }
+    return moodonIsValidTelegramCallUrl($url) ? $url : null;
+}
+
+/**
+ * Validates requested room voice settings.
+ * Returns ['ok' => true, 'voice_mode' => ..., 'voice_call_url' => ...]
+ * or ['ok' => false, 'message' => ...].
+ */
+function moodonValidateRoomVoiceSettings($rawMode, bool $hasCallUrlParam, $rawCallUrl, ?string $existingCallUrl = null): array
+{
+    $mode = strtolower(trim((string) $rawMode));
+    if ($mode === 'live') {
+        return ['ok' => false, 'message' => 'Живой эфир скоро появится'];
+    }
+    if (!in_array($mode, ['ptt', 'tg', 'off'], true)) {
+        return ['ok' => false, 'message' => 'Некорректный режим общения'];
+    }
+
+    $candidateUrl = $hasCallUrlParam
+        ? trim((string) $rawCallUrl)
+        : trim((string) ($existingCallUrl ?? ''));
+
+    if ($mode === 'tg') {
+        if ($candidateUrl === '' || !moodonIsValidTelegramCallUrl($candidateUrl)) {
+            return ['ok' => false, 'message' => 'Укажите корректную ссылку звонка Telegram вида https://t.me/call/...'];
+        }
+        return [
+            'ok' => true,
+            'voice_mode' => 'tg',
+            'voice_call_url' => $candidateUrl,
+        ];
+    }
+
+    if ($hasCallUrlParam) {
+        if ($candidateUrl === '') {
+            $storedUrl = null;
+        } elseif (moodonIsValidTelegramCallUrl($candidateUrl)) {
+            $storedUrl = $candidateUrl;
+        } else {
+            return ['ok' => false, 'message' => 'Ссылка звонка должна быть вида https://t.me/call/...'];
+        }
+    } else {
+        $storedUrl = moodonNormalizeStoredVoiceCallUrl($existingCallUrl);
+    }
+
+    return [
+        'ok' => true,
+        'voice_mode' => $mode,
+        'voice_call_url' => $storedUrl,
+    ];
+}
+
 function action_create_room($pdo, $user, $data)
 {
     global $currentUser; // Fallback if passed differently
@@ -610,6 +679,7 @@ function action_toggle_room_ready($pdo, $user, $data)
 function action_get_state($pdo, $user, $data)
 {
     ensurePhase2Schema($pdo);
+    ensureVoiceWave1Schema($pdo);
     touchUserLastSeen($pdo, (int) ($user['id'] ?? 0));
     $room = getRoom($user['id']);
 
@@ -729,11 +799,40 @@ function action_get_state($pdo, $user, $data)
     } catch (Exception $e) {
     }
 
-    // Get Recent Room Events (Live Reactions)
-    // Last 3 seconds
+    // Get Recent Room Events (Live Reactions + 12s Voice PTT clips)
     $events = [];
     try {
-        $eStmt = $pdo->prepare("SELECT type, payload, user_id, created_at FROM room_events WHERE room_id = ? AND created_at > (NOW() - INTERVAL 3 SECOND) ORDER BY created_at ASC");
+        $driver = '';
+        if (method_exists($pdo, 'getAttribute')) {
+            try {
+                $driver = strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+            } catch (Throwable $e) {
+                $driver = '';
+            }
+        }
+        if ($driver === 'sqlite') {
+            $eStmt = $pdo->prepare("
+                SELECT id, type, payload, user_id, created_at
+                FROM room_events
+                WHERE room_id = ?
+                  AND (
+                      (type = 'voice_ptt' AND created_at > datetime('now', '-12 seconds'))
+                      OR (type <> 'voice_ptt' AND created_at > datetime('now', '-3 seconds'))
+                  )
+                ORDER BY id ASC
+            ");
+        } else {
+            $eStmt = $pdo->prepare("
+                SELECT id, type, payload, user_id, created_at
+                FROM room_events
+                WHERE room_id = ?
+                  AND (
+                      (type = 'voice_ptt' AND created_at > (NOW() - INTERVAL 12 SECOND))
+                      OR (type <> 'voice_ptt' AND created_at > (NOW() - INTERVAL 3 SECOND))
+                  )
+                ORDER BY id ASC
+            ");
+        }
         $eStmt->execute([$room['id']]);
         $events = $eStmt->fetchAll();
     } catch (Exception $e) {
@@ -752,6 +851,8 @@ function action_get_state($pdo, $user, $data)
     // Compute safe room metadata and invite token BEFORE removing password hash
     $room['has_password'] = !empty($room['password']);
     $room['invite_token'] = buildRoomInviteToken($room);
+    $room['voice_mode'] = moodonNormalizeStoredVoiceMode($room['voice_mode'] ?? 'ptt');
+    $room['voice_call_url'] = moodonNormalizeStoredVoiceCallUrl($room['voice_call_url'] ?? null);
     $room['custom_title'] = '';
     $room['is_public'] = false;
     try {
@@ -922,12 +1023,133 @@ function cleanupOldRooms($pdo)
     }
 }
 
-function action_update_room_settings($pdo, $user, $data)
+function action_set_room_voice_mode($pdo, $user, $data)
 {
+    ensureVoiceWave1Schema($pdo);
+    $driver = '';
+    if (method_exists($pdo, 'getAttribute')) {
+        try {
+            $driver = strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+        } catch (Throwable $e) {
+            $driver = '';
+        }
+    }
+
+    $explicitError = null;
     try {
         $pdo->beginTransaction();
 
-        $room = lockRoomForRosterMutation($pdo, $user['id']);
+        if ($driver === 'sqlite') {
+            $rStmt = $pdo->prepare("
+                SELECT r.*, rp.is_host
+                FROM room_players rp
+                JOIN rooms r ON r.id = rp.room_id
+                WHERE rp.user_id = ?
+                ORDER BY rp.id DESC
+                LIMIT 1
+            ");
+            $rStmt->execute([$user['id']]);
+            $room = $rStmt->fetch();
+        } else {
+            $room = lockRoomForRosterMutation($pdo, $user['id']);
+        }
+
+        if (!$room) {
+            $pdo->rollBack();
+            $explicitError = 'Вы не находитесь в комнате';
+            sendError($explicitError);
+            return;
+        }
+        if (!(int) ($room['is_host'] ?? 0)) {
+            $pdo->rollBack();
+            $explicitError = 'Только хост может менять режим общения';
+            sendError($explicitError);
+            return;
+        }
+
+        $roomId = (int) $room['id'];
+        $hasCallUrl = array_key_exists('voice_call_url', $data);
+        $rawMode = $data['voice_mode'] ?? ($room['voice_mode'] ?? 'ptt');
+        $validated = moodonValidateRoomVoiceSettings(
+            $rawMode,
+            $hasCallUrl,
+            $hasCallUrl ? $data['voice_call_url'] : null,
+            isset($room['voice_call_url']) ? (string) $room['voice_call_url'] : null
+        );
+
+        if (!$validated['ok']) {
+            $pdo->rollBack();
+            $explicitError = (string) $validated['message'];
+            sendError($explicitError);
+            return;
+        }
+
+        $pdo->prepare("UPDATE rooms SET voice_mode = ?, voice_call_url = ? WHERE id = ?")
+            ->execute([$validated['voice_mode'], $validated['voice_call_url'], $roomId]);
+
+        $pdo->commit();
+
+        logRoomLifecycle('room_voice_mode_updated', [
+            'room_id' => $roomId,
+            'room_code' => $room['room_code'] ?? null,
+            'actor_user_id' => (int) $user['id'],
+            'voice_mode' => $validated['voice_mode'],
+            'has_voice_call_url' => $validated['voice_call_url'] !== null ? 1 : 0,
+        ], 'Room voice mode updated');
+
+        echo json_encode([
+            'status' => 'ok',
+            'room_id' => $roomId,
+            'voice_mode' => $validated['voice_mode'],
+            'voice_call_url' => $validated['voice_call_url'],
+        ]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($explicitError !== null) {
+            throw $e;
+        }
+        TelegramLogger::log("Set Room Voice Mode Error", ['error' => $e->getMessage(), 'user_id' => $user['id']]);
+        sendError('Не удалось обновить режим общения');
+    }
+}
+
+function action_update_room_settings($pdo, $user, $data)
+{
+    $hasVoiceModeParam = array_key_exists('voice_mode', $data);
+    $hasVoiceCallUrlParam = array_key_exists('voice_call_url', $data);
+    if ($hasVoiceModeParam || $hasVoiceCallUrlParam) {
+        ensureVoiceWave1Schema($pdo);
+    }
+
+    $driver = '';
+    if (method_exists($pdo, 'getAttribute')) {
+        try {
+            $driver = strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+        } catch (Throwable $e) {
+            $driver = '';
+        }
+    }
+
+    $validationError = null;
+    try {
+        $pdo->beginTransaction();
+
+        if ($driver === 'sqlite') {
+            $rStmt = $pdo->prepare("
+                SELECT r.*, rp.is_host
+                FROM room_players rp
+                JOIN rooms r ON r.id = rp.room_id
+                WHERE rp.user_id = ?
+                ORDER BY rp.id DESC
+                LIMIT 1
+            ");
+            $rStmt->execute([$user['id']]);
+            $room = $rStmt->fetch();
+        } else {
+            $room = lockRoomForRosterMutation($pdo, $user['id']);
+        }
         if (!$room) {
             $pdo->rollBack();
             sendError('No room');
@@ -981,6 +1203,27 @@ function action_update_room_settings($pdo, $user, $data)
         } elseif ($gameTypeChanged) {
             $pdo->prepare("UPDATE rooms SET game_type = ? WHERE id = ?")
                 ->execute([$updatedGameType, $roomId]);
+        }
+
+        $updatedVoiceMode = moodonNormalizeStoredVoiceMode($room['voice_mode'] ?? 'ptt');
+        $updatedVoiceCallUrl = moodonNormalizeStoredVoiceCallUrl($room['voice_call_url'] ?? null);
+        if ($hasVoiceModeParam || $hasVoiceCallUrlParam) {
+            $voiceValidated = moodonValidateRoomVoiceSettings(
+                $hasVoiceModeParam ? $data['voice_mode'] : $updatedVoiceMode,
+                $hasVoiceCallUrlParam,
+                $hasVoiceCallUrlParam ? $data['voice_call_url'] : null,
+                $updatedVoiceCallUrl
+            );
+            if (!$voiceValidated['ok']) {
+                $pdo->rollBack();
+                $validationError = (string) $voiceValidated['message'];
+                sendError($validationError);
+                return;
+            }
+            $updatedVoiceMode = $voiceValidated['voice_mode'];
+            $updatedVoiceCallUrl = $voiceValidated['voice_call_url'];
+            $pdo->prepare("UPDATE rooms SET voice_mode = ?, voice_call_url = ? WHERE id = ?")
+                ->execute([$updatedVoiceMode, $updatedVoiceCallUrl, $roomId]);
         }
 
         $trimmedBots = 0;
@@ -1078,12 +1321,17 @@ function action_update_room_settings($pdo, $user, $data)
             'is_public' => $isPublic,
             'custom_title' => $customTitle,
             'game_type' => $updatedGameType,
+            'voice_mode' => $updatedVoiceMode,
+            'voice_call_url' => $updatedVoiceCallUrl,
             'trimmed_bots' => $trimmedBots,
             'invite_token' => $inviteToken,
         ]);
     } catch (Exception $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
+        }
+        if ($validationError !== null) {
+            throw $e;
         }
         TelegramLogger::log("Update Room Settings Error", ['error' => $e->getMessage(), 'user_id' => $user['id']]);
         sendError('Не удалось сохранить настройки комнаты');

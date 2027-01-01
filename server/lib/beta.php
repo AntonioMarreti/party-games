@@ -27,27 +27,55 @@ function betaIdentity(string $raw, int $now): ?int
     return is_int($id) && $id > 0 ? $id : null;
 }
 
-function betaApi(array $params): array
+function betaApiRaw(array $params): array
 {
     // A fixed internal nginx endpoint exposes just the same public API as moodon.top.
     $curl = curl_init('http://localhost/server/api.php');
     $body = http_build_query($params);
+    $hasMultipart = false;
+    $multipart = $params;
     if (isset($_FILES['avatar_image']) && is_uploaded_file($_FILES['avatar_image']['tmp_name'])) {
-        $body = $params;
-        $body['avatar_image'] = new CURLFile($_FILES['avatar_image']['tmp_name'], 'application/octet-stream', 'avatar.png');
+        $multipart['avatar_image'] = new CURLFile($_FILES['avatar_image']['tmp_name'], 'application/octet-stream', 'avatar.png');
+        $hasMultipart = true;
+    }
+    foreach (['clip', 'audio'] as $audioField) {
+        if (isset($_FILES[$audioField]) && is_uploaded_file($_FILES[$audioField]['tmp_name'])) {
+            $mime = (string) ($_FILES[$audioField]['type'] ?: 'application/octet-stream');
+            $name = basename((string) ($_FILES[$audioField]['name'] ?: ($audioField . '.webm')));
+            $multipart[$audioField] = new CURLFile($_FILES[$audioField]['tmp_name'], $mime, $name);
+            $hasMultipart = true;
+        }
+    }
+    if ($hasMultipart) {
+        $body = $multipart;
     }
     curl_setopt_array($curl, [
         CURLOPT_UNIX_SOCKET_PATH => '/run/moodon-beta/api.sock',
         CURLOPT_PROXY => '', CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body,
         CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 24,
         CURLOPT_HTTPHEADER => ['Host: moodon.top', 'Expect:'],
-        CURLOPT_USERAGENT => substr($_SERVER['HTTP_USER_AGENT'] ?? 'Mood On Beta',0,240)
+        CURLOPT_USERAGENT => substr($_SERVER['HTTP_USER_AGENT'] ?? 'Mood On Beta', 0, 240)
     ]);
     $raw = curl_exec($curl);
-    if (curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200 || !is_string($raw)) {
+    $code = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $contentType = (string) (curl_getinfo($curl, CURLINFO_CONTENT_TYPE) ?: '');
+    if (!is_string($raw)) {
         throw new RuntimeException('API unavailable');
     }
-    return json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+    return [
+        'code' => $code,
+        'content_type' => $contentType,
+        'body' => $raw,
+    ];
+}
+
+function betaApi(array $params): array
+{
+    $resp = betaApiRaw($params);
+    if ($resp['code'] !== 200) {
+        throw new RuntimeException('API unavailable');
+    }
+    return json_decode($resp['body'], true, 64, JSON_THROW_ON_ERROR);
 }
 
 function betaSeal(array $state, string $key): string
@@ -313,6 +341,13 @@ function betaHandleLegacyUnknownAction(string $action, array $params, array $ses
         ];
     }
 
+    if (in_array($action, ['set_room_voice_mode', 'send_voice_clip', 'get_voice_clip'], true)) {
+        return [
+            'status' => 'error',
+            'message' => 'Голосовой режим заработает после обновления основного сервера (moodon.top).',
+        ];
+    }
+
     return null;
 }
 
@@ -339,6 +374,27 @@ function betaForward(?array $session, string $key): never
         if (!preg_match('/^[a-zA-Z0-9_]+$/D', (string)$name)) betaReply(['status'=>'error']);
     }
     $params['token'] = $session['token'];
+    if ($action === 'get_voice_clip') {
+        $rawResp = betaApiRaw($params);
+        $ct = strtolower(trim(explode(';', $rawResp['content_type'], 2)[0]));
+        if ($rawResp['code'] === 200 && in_array($ct, ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/aac'], true)) {
+            header('Content-Type: ' . $ct);
+            header('Content-Length: ' . strlen($rawResp['body']));
+            header('Cache-Control: private, max-age=60, no-transform');
+            header('X-Content-Type-Options: nosniff');
+            echo $rawResp['body'];
+            exit;
+        }
+        $decoded = json_decode($rawResp['body'], true);
+        if (is_array($decoded)) {
+            if ($rawResp['code'] >= 400 && $rawResp['code'] < 600) {
+                http_response_code($rawResp['code']);
+            }
+            betaReply($decoded);
+        }
+        http_response_code($rawResp['code'] >= 400 ? $rawResp['code'] : 502);
+        betaReply(['status' => 'error', 'message' => 'Аудиоклип недоступен']);
+    }
     $result = betaApi($params);
     if (($result['status'] ?? '') === 'error' && ($result['message'] ?? '') === 'Unknown action') {
         $compat = betaHandleLegacyUnknownAction($action, $params, $session, 'betaApi');
@@ -368,7 +424,8 @@ function betaForward(?array $session, string $key): never
         }
     } elseif ($ws && in_array($action, ['create_room','join_room','quick_play','leave_room','kick_player','add_bot',
         'remove_bot','toggle_room_ready','start_game','stop_game','finish_game_session','game_action','send_reaction',
-        'make_room_public','update_room_settings','open_scheduled_game'], true) && ($result['status'] ?? 'ok') === 'ok') {
+        'make_room_public','update_room_settings','open_scheduled_game',
+        'set_room_voice_mode','send_voice_clip'], true) && ($result['status'] ?? 'ok') === 'ok') {
         $seen = betaOpen($_COOKIE['__Host-moodon_room'] ?? '', $key);
         $rooms = ($seen['uid'] ?? 0) === $user && isset($seen['room']) ? [$seen['room']] : [];
         try {

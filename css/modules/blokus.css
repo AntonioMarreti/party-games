@@ -200,12 +200,23 @@ body.dark-mode .player-status-card.active.turn-GREEN {
 
 .btn-select-piece-expand {
     width: 100%;
-    height: 58px;
-    background: var(--primary-gradient);
-    color: var(--text-on-accent);
+    height: 54px;
+    appearance: none;
+    -webkit-appearance: none;
+    border: none;
+    border-radius: 16px;
+    background: var(--app-accent, var(--primary-color));
+    color: var(--app-accent-text, var(--text-on-accent, #ffffff));
     font-weight: 800;
-    font-size: 18px;
+    font-size: 17px;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--app-accent, var(--primary-color)), transparent 68%);
     flex-shrink: 0;
+    cursor: pointer;
+    transition: transform 150ms ease-out, background-color 150ms ease;
+}
+
+.btn-select-piece-expand:not(:disabled):active {
+    transform: scale(0.96);
 }
 
 .selected-piece-mini-pill {
@@ -281,13 +292,29 @@ body.dark-mode .player-status-card.active.turn-GREEN {
 }
 
 .btn-pass {
-    background: color-mix(in srgb, var(--status-warning), transparent 90%) !important;
-    color: var(--status-warning) !important;
-    border: 1px solid color-mix(in srgb, var(--status-warning), transparent 80%) !important;
+    background: rgba(217, 119, 6, 0.12) !important;
+    color: #92400e !important;
+    border: 1px solid rgba(217, 119, 6, 0.34) !important;
 }
 
 .btn-pass i {
-    color: var(--status-warning) !important;
+    color: #92400e !important;
+}
+
+html[data-theme="dark"] .btn-pass,
+[data-theme="dark"] .btn-pass,
+body.dark-mode .btn-pass,
+body.tg-dark-theme .btn-pass {
+    background: rgba(245, 158, 11, 0.14) !important;
+    color: #fcd34d !important;
+    border: 1px solid rgba(245, 158, 11, 0.36) !important;
+}
+
+html[data-theme="dark"] .btn-pass i,
+[data-theme="dark"] .btn-pass i,
+body.dark-mode .btn-pass i,
+body.tg-dark-theme .btn-pass i {
+    color: #fcd34d !important;
 }
 
 .btn-apply:not(:disabled) {

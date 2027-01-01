@@ -250,6 +250,8 @@ async function apiRequest(data, options = {}) {
             if (actionName === 'get_stats') isSilent = true;
             if (actionName === 'login_tma') isSilent = true;
             if (actionName === 'get_favorites') isSilent = true;
+            if (actionName === 'send_voice_clip') isSilent = true;
+            if (actionName === 'get_voice_clip') isSilent = true;
         }
 
         if (!isSilent) {

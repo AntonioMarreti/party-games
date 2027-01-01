@@ -474,6 +474,11 @@ $routes = [
     // REACTIONS
     'send_reaction' => 'actions/game.php', // NEW
 
+    // VOICE WAVE 1
+    'set_room_voice_mode' => 'actions/room.php',
+    'send_voice_clip' => 'actions/voice.php',
+    'get_voice_clip' => 'actions/voice.php',
+
     // PAYMENTS
     'create_invoice' => 'actions/payment.php',
 ];

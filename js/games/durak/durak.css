@@ -2373,12 +2373,16 @@ button.durak-card.is-waiting-target {
     padding-bottom: 8px;
 }
 
-body.durak-game-active #reaction-container:not([style*="bottom"]) {
+body.durak-game-active #reaction-container:not([style*="bottom"]):not([data-dock-side="left"]):not(.is-parked) {
     right: 12px;
     bottom: calc(286px + env(safe-area-inset-bottom, 0px));
 }
 
-body.durak-game-active #reaction-container .reaction-trigger {
+body.durak-game-active #reaction-container:not([style*="bottom"]).is-parked {
+    bottom: calc(286px + env(safe-area-inset-bottom, 0px));
+}
+
+body.durak-game-active #reaction-container:not(.voice-dock-root) .reaction-trigger {
     width: 38px;
     height: 38px;
     font-size: 19px;
@@ -2390,7 +2394,8 @@ body.durak-settings-open #reaction-container {
 }
 
 @media (max-height: 680px) {
-    body.durak-game-active #reaction-container:not([style*="bottom"]) {
+    body.durak-game-active #reaction-container:not([style*="bottom"]):not([data-dock-side="left"]):not(.is-parked),
+    body.durak-game-active #reaction-container:not([style*="bottom"]).is-parked {
         bottom: calc(244px + env(safe-area-inset-bottom, 0px));
     }
 }

@@ -376,6 +376,36 @@
                             </span>
                         </label>
                     </div>
+                    <div class="lobby-modal-field room-settings-voice-field">
+                        <label class="lobby-modal-label">Общение в игре</label>
+                        <input type="hidden" id="room-settings-voice-mode" value="ptt">
+                        <div class="lobby-voice-segments room-settings-voice-segments" id="room-settings-voice-segments" role="radiogroup" aria-label="Режим общения в игре">
+                            <button type="button" class="btn-unstyled lobby-voice-seg is-active" data-modal-voice-mode="ptt" role="radio" aria-checked="true" onclick="selectRoomSettingsVoiceMode('ptt')">
+                                <i class="bi bi-mic" aria-hidden="true"></i>
+                                <span class="lobby-voice-seg-label">Рация</span>
+                            </button>
+                            <button type="button" class="btn-unstyled lobby-voice-seg is-soon" data-modal-voice-mode="live" role="radio" aria-checked="false" aria-disabled="true" onclick="selectRoomSettingsVoiceMode('live')">
+                                <span class="lobby-voice-soon-badge">Скоро</span>
+                                <i class="bi bi-headphones" aria-hidden="true"></i>
+                                <span class="lobby-voice-seg-label">Эфир</span>
+                            </button>
+                            <button type="button" class="btn-unstyled lobby-voice-seg" data-modal-voice-mode="tg" role="radio" aria-checked="false" onclick="selectRoomSettingsVoiceMode('tg')">
+                                <i class="bi bi-telephone" aria-hidden="true"></i>
+                                <span class="lobby-voice-seg-label">Звонок</span>
+                            </button>
+                            <button type="button" class="btn-unstyled lobby-voice-seg" data-modal-voice-mode="off" role="radio" aria-checked="false" onclick="selectRoomSettingsVoiceMode('off')">
+                                <i class="bi bi-mic-mute" aria-hidden="true"></i>
+                                <span class="lobby-voice-seg-label">Выкл</span>
+                            </button>
+                        </div>
+                        <div id="room-settings-voice-tg-wrap" class="room-settings-voice-tg-wrap" hidden>
+                            <label class="lobby-modal-label visually-hidden" for="room-settings-voice-url">Ссылка звонка Telegram</label>
+                            <input type="url" id="room-settings-voice-url" class="form-control lobby-voice-tg-input"
+                                placeholder="https://t.me/call/..." autocomplete="off" spellcheck="false" inputmode="url"
+                                oninput="clearRoomSettingsVoiceError()">
+                            <div id="room-settings-voice-error" class="room-settings-pass-error" role="alert" hidden></div>
+                        </div>
+                    </div>
                     <div id="room-settings-form-error" class="room-settings-form-error" role="alert" hidden></div>
                     <button type="submit" id="room-settings-submit" class="btn btn-primary lobby-modal-primary-btn">Сохранить</button>
                 </form>

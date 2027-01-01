@@ -54,11 +54,63 @@
 
     let _container = null;
     let _lastSignature = '';
+    let _lastTableSignature = '';
+    let _lastVoiceSignature = '';
     let _lastState = null;
     let _lastReactionSentAt = 0;
+    let _voiceDraftMode = null;
+    let _voiceDraftUrl = '';
+    let _voiceTgError = '';
+    let _voiceSaving = false;
     const _reactionTimers = new Map();
     const _activeReactions = new Map();
     const _customRenderers = new Map();
+
+    const TG_CALL_URL_RE = /^https:\/\/t\.me\/call\/[A-Za-z0-9_-]{3,64}$/;
+
+    function normalizeVoiceMode(raw) {
+        const mode = String(raw || '').trim().toLowerCase();
+        return (mode === 'ptt' || mode === 'tg' || mode === 'off') ? mode : 'ptt';
+    }
+
+    function isValidTgCallUrl(raw) {
+        return TG_CALL_URL_RE.test(String(raw || '').trim());
+    }
+
+    function getVoiceHintText(mode, hasSavedUrl) {
+        if (mode === 'tg') {
+            return hasSavedUrl
+                ? 'В игре появится кнопка быстрого входа в звонок Telegram'
+                : 'Вставьте ссылку вида https://t.me/call/... и нажмите «Сохранить»';
+        }
+        if (mode === 'off') {
+            return 'Голосовое общение выключено — в игре останутся только реакции';
+        }
+        return 'Удерживайте микрофон в игре, чтобы отправить реплику до 8 сек';
+    }
+
+    function openTelegramVoiceCall(url) {
+        const clean = String(url || '').trim();
+        if (!isValidTgCallUrl(clean)) {
+            if (typeof window.showToast === 'function') {
+                window.showToast('Некорректная ссылка звонка Telegram', 'warning');
+            }
+            return false;
+        }
+        const tg = window.Telegram?.WebApp;
+        if (tg && tg.__PGB_MOCK !== true && typeof tg.openTelegramLink === 'function') {
+            tg.openTelegramLink(clean);
+            return true;
+        }
+        const opened = window.open(clean, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+            window.location.href = clean;
+        }
+        return true;
+    }
+
+    window.openTelegramVoiceCall = openTelegramVoiceCall;
+    window.isValidTelegramVoiceCallUrl = isValidTgCallUrl;
 
     function escapeHtml(value) {
         if (typeof window.safeHTML === 'function') {
@@ -129,7 +181,7 @@
         return `<span class="lobby-seat-badge lobby-seat-badge--wait">${isMe ? 'Вы · Ждём' : 'Ждём'}</span>`;
     }
 
-    function buildSignature(state) {
+    function buildTableSignature(state) {
         const players = Array.isArray(state?.players) ? state.players : [];
         const compact = players.map(p => [
             p.id,
@@ -145,6 +197,38 @@
             isHost: Boolean(state?.isHost),
             myUserId: state?.myUserId || 0,
             isTester: Boolean(state?.isTester),
+            players: compact
+        });
+    }
+
+    function buildVoiceSignature(state) {
+        const room = state?.room || window.currentRoomState || {};
+        return JSON.stringify({
+            isHost: Boolean(state?.isHost),
+            voiceMode: normalizeVoiceMode(room?.voice_mode),
+            voiceCallUrl: String(room?.voice_call_url || '').trim()
+        });
+    }
+
+    function buildSignature(state) {
+        const room = state?.room || window.currentRoomState || {};
+        const players = Array.isArray(state?.players) ? state.players : [];
+        const compact = players.map(p => [
+            p.id,
+            p.custom_name || p.first_name || '',
+            p.photo_url || p.custom_avatar || '',
+            Number(p.is_host) || 0,
+            Number(p.is_bot) || 0,
+            p.bot_difficulty || '',
+            Number(p.is_ready) || 0
+        ]);
+        return JSON.stringify({
+            gameId: state?.gameId || '',
+            isHost: Boolean(state?.isHost),
+            myUserId: state?.myUserId || 0,
+            isTester: Boolean(state?.isTester),
+            voice_mode: normalizeVoiceMode(room?.voice_mode),
+            voice_call_url: String(room?.voice_call_url || '').trim(),
             players: compact
         });
     }
@@ -210,7 +294,338 @@
         }
     }
 
-    function renderDefaultTable(container, state) {
+    async function commitLobbyVoiceMode(mode, callUrl = null) {
+        if (_voiceSaving || typeof window.apiRequest !== 'function') return;
+        const normalized = normalizeVoiceMode(mode);
+        const payload = {
+            action: 'set_room_voice_mode',
+            voice_mode: normalized
+        };
+        if (callUrl !== null) {
+            payload.voice_call_url = String(callUrl).trim();
+        }
+
+        _voiceSaving = true;
+        _voiceTgError = '';
+        updateVoiceSection(_container, _lastState, { force: true });
+
+        try {
+            const res = await window.apiRequest(payload);
+            if (res && res.status === 'ok') {
+                const nextMode = normalizeVoiceMode(res.voice_mode || normalized);
+                const nextUrl = res.voice_call_url ? String(res.voice_call_url).trim() : '';
+                _voiceDraftMode = nextMode;
+                _voiceDraftUrl = nextUrl;
+                _voiceTgError = '';
+
+                if (window.currentRoomState && typeof window.currentRoomState === 'object') {
+                    window.currentRoomState.voice_mode = nextMode;
+                    window.currentRoomState.voice_call_url = nextUrl || null;
+                }
+                if (_lastState && _lastState.room && typeof _lastState.room === 'object') {
+                    _lastState.room.voice_mode = nextMode;
+                    _lastState.room.voice_call_url = nextUrl || null;
+                }
+                if (typeof window.updateReactionToolbarVisibility === 'function') {
+                    window.updateReactionToolbarVisibility();
+                }
+                if (window.ThemeManager?.triggerHaptic) {
+                    window.ThemeManager.triggerHaptic('impact', 'light');
+                }
+                if (normalized === 'tg' && typeof window.showToast === 'function') {
+                    window.showToast('Ссылка звонка Telegram сохранена', 'success');
+                }
+            } else {
+                const errMsg = res?.message || 'Не удалось обновить режим общения';
+                if (normalized === 'tg') {
+                    _voiceTgError = errMsg;
+                } else if (typeof window.showToast === 'function') {
+                    window.showToast(errMsg, 'warning');
+                }
+            }
+        } catch (e) {
+            if (normalized === 'tg') {
+                _voiceTgError = 'Ошибка сети при сохранении ссылки';
+            }
+        } finally {
+            _voiceSaving = false;
+            _lastVoiceSignature = '';
+            updateVoiceSection(_container, _lastState, { force: true });
+        }
+    }
+
+    function renderVoiceSectionMarkup(state) {
+        const isHost = Boolean(state?.isHost);
+        const room = state?.room || window.currentRoomState || {};
+        const serverMode = normalizeVoiceMode(room?.voice_mode);
+        const serverUrl = String(room?.voice_call_url || '').trim();
+        const activeMode = isHost && _voiceDraftMode ? _voiceDraftMode : serverMode;
+        const inputVal = isHost
+            ? (_voiceDraftUrl !== '' || activeMode === 'tg' ? _voiceDraftUrl : serverUrl)
+            : serverUrl;
+        const hasValidServerUrl = isValidTgCallUrl(serverUrl);
+        const isTgSaved = serverMode === 'tg' && hasValidServerUrl && inputVal.trim() === serverUrl;
+
+        if (!isHost) {
+            let icon = 'bi-mic';
+            let title = 'Рация (PTT)';
+            let subtitle = 'Удерживайте микрофон в игре';
+            let toneClass = 'is-active';
+            let ctaHtml = '';
+
+            if (serverMode === 'tg') {
+                icon = 'bi-telephone';
+                title = 'Звонок Telegram';
+                if (hasValidServerUrl) {
+                    subtitle = 'Групповой звонок комнаты';
+                    ctaHtml = `
+                        <button type="button" class="btn-unstyled lobby-voice-join-btn" data-voice-join-url="${escapeHtml(serverUrl)}">
+                            <i class="bi bi-telephone-fill" aria-hidden="true"></i>
+                            <span>Войти в звонок</span>
+                        </button>
+                    `;
+                } else {
+                    subtitle = 'Ведущий ещё настраивает ссылку';
+                }
+            } else if (serverMode === 'off') {
+                icon = 'bi-mic-mute';
+                title = 'Голос выключен';
+                subtitle = 'Только быстрые реакции за столом';
+                toneClass = 'is-muted';
+            }
+
+            return `
+                <div class="lobby-voice-card lobby-voice-card--guest ${toneClass}" data-voice-mode="${escapeHtml(serverMode)}">
+                    <div class="lobby-voice-card-head">
+                        <span class="lobby-voice-card-title">Общение в игре</span>
+                    </div>
+                    <div class="lobby-voice-guest-row">
+                        <span class="lobby-voice-guest-icon" aria-hidden="true">
+                            <i class="bi ${icon}"></i>
+                        </span>
+                        <div class="lobby-voice-guest-copy">
+                            <div class="lobby-voice-guest-mode">${title}</div>
+                            <div class="lobby-voice-guest-sub">${subtitle}</div>
+                        </div>
+                        ${ctaHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        const segments = [
+            { id: 'ptt', label: 'Рация', icon: 'bi-mic', soon: false },
+            { id: 'live', label: 'Эфир', icon: 'bi-headphones', soon: true },
+            { id: 'tg', label: 'Звонок', icon: 'bi-telephone', soon: false },
+            { id: 'off', label: 'Выкл', icon: 'bi-mic-mute', soon: false }
+        ];
+
+        const segHtml = segments.map(seg => {
+            const isSelected = !seg.soon && activeMode === seg.id;
+            const classes = [
+                'btn-unstyled',
+                'lobby-voice-seg',
+                isSelected ? 'is-active' : '',
+                seg.soon ? 'is-soon' : ''
+            ].filter(Boolean).join(' ');
+            const badge = seg.soon ? '<span class="lobby-voice-soon-badge">Скоро</span>' : '';
+            return `
+                <button type="button"
+                    class="${classes}"
+                    data-voice-select="${seg.id}"
+                    role="radio"
+                    aria-checked="${isSelected ? 'true' : 'false'}"
+                    ${seg.soon ? 'aria-disabled="true"' : ''}
+                    ${_voiceSaving && !seg.soon ? 'disabled' : ''}>
+                    ${badge}
+                    <i class="bi ${seg.icon}" aria-hidden="true"></i>
+                    <span class="lobby-voice-seg-label">${seg.label}</span>
+                </button>
+            `;
+        }).join('');
+
+        const showTgPanel = activeMode === 'tg';
+        const hintText = getVoiceHintText(activeMode, hasValidServerUrl);
+
+        return `
+            <div class="lobby-voice-card lobby-voice-card--host" data-voice-mode="${escapeHtml(activeMode)}">
+                <div class="lobby-voice-card-head">
+                    <span class="lobby-voice-card-title">Общение в игре</span>
+                </div>
+                <div class="lobby-voice-segments" role="radiogroup" aria-label="Режим общения в игре">
+                    ${segHtml}
+                </div>
+                <div class="lobby-voice-hint" id="lobby-voice-mode-hint">${escapeHtml(hintText)}</div>
+                <div class="lobby-voice-tg-collapse ${showTgPanel ? 'is-open' : ''}" aria-hidden="${showTgPanel ? 'false' : 'true'}">
+                    <div class="lobby-voice-tg-inner">
+                        <div class="lobby-voice-tg-row">
+                            <input type="url"
+                                id="lobby-voice-tg-url"
+                                class="form-control lobby-voice-tg-input ${_voiceTgError ? 'is-invalid' : ''}"
+                                value="${escapeHtml(inputVal)}"
+                                placeholder="https://t.me/call/..."
+                                autocomplete="off"
+                                spellcheck="false"
+                                inputmode="url"
+                                aria-label="Ссылка звонка Telegram">
+                            <button type="button"
+                                id="lobby-voice-tg-save"
+                                class="btn-unstyled lobby-voice-tg-save-btn ${isTgSaved ? 'is-saved' : ''}"
+                                ${_voiceSaving ? 'disabled' : ''}>
+                                ${isTgSaved ? '<i class="bi bi-check-lg" aria-hidden="true"></i><span>Готово</span>' : '<span>Сохранить</span>'}
+                            </button>
+                        </div>
+                        <div class="lobby-voice-tg-error" id="lobby-voice-tg-error" role="alert" ${_voiceTgError ? '' : 'hidden'}>${escapeHtml(_voiceTgError)}</div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function bindVoiceSectionEvents(voiceRoot) {
+        if (!voiceRoot) return;
+
+        const joinBtn = voiceRoot.querySelector('.lobby-voice-join-btn');
+        if (joinBtn) {
+            joinBtn.addEventListener('click', () => {
+                const url = joinBtn.getAttribute('data-voice-join-url') || '';
+                openTelegramVoiceCall(url);
+            });
+        }
+
+        voiceRoot.querySelectorAll('[data-voice-select]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const chosen = btn.getAttribute('data-voice-select');
+                if (!chosen) return;
+                if (chosen === 'live') {
+                    if (typeof window.showToast === 'function') {
+                        window.showToast('Живой эфир скоро появится', 'info');
+                    }
+                    return;
+                }
+
+                const room = _lastState?.room || window.currentRoomState || {};
+                const serverUrl = String(room?.voice_call_url || '').trim();
+                _voiceTgError = '';
+
+                if (chosen === 'tg') {
+                    _voiceDraftMode = 'tg';
+                    if (_voiceDraftUrl === '' && serverUrl !== '') {
+                        _voiceDraftUrl = serverUrl;
+                    }
+                    updateVoiceSection(_container, _lastState, { force: true });
+                    const cardEl = _container?.querySelector?.('.lobby-voice-card');
+                    if (cardEl && typeof cardEl.scrollIntoView === 'function') {
+                        setTimeout(() => {
+                            try { cardEl.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (e) {}
+                        }, 240);
+                    }
+                    if (isValidTgCallUrl(_voiceDraftUrl)) {
+                        commitLobbyVoiceMode('tg', _voiceDraftUrl);
+                    } else {
+                        const input = _container?.querySelector?.('#lobby-voice-tg-url');
+                        if (input) setTimeout(() => input.focus(), 100);
+                    }
+                    return;
+                }
+
+                _voiceDraftMode = chosen;
+                commitLobbyVoiceMode(chosen);
+            });
+        });
+
+        const urlInput = voiceRoot.querySelector('#lobby-voice-tg-url');
+        const saveBtn = voiceRoot.querySelector('#lobby-voice-tg-save');
+        const submitTgUrl = () => {
+            if (!urlInput) return;
+            const val = urlInput.value.trim();
+            _voiceDraftUrl = val;
+            if (!isValidTgCallUrl(val)) {
+                _voiceTgError = 'Нужна ссылка вида https://t.me/call/...';
+                urlInput.classList.add('is-invalid');
+                const errEl = voiceRoot.querySelector('#lobby-voice-tg-error');
+                if (errEl) {
+                    errEl.textContent = _voiceTgError;
+                    errEl.hidden = false;
+                }
+                urlInput.focus();
+                return;
+            }
+            _voiceTgError = '';
+            commitLobbyVoiceMode('tg', val);
+        };
+
+        if (urlInput) {
+            urlInput.addEventListener('input', () => {
+                _voiceDraftUrl = urlInput.value;
+                if (_voiceTgError) {
+                    _voiceTgError = '';
+                    urlInput.classList.remove('is-invalid');
+                    const errEl = voiceRoot.querySelector('#lobby-voice-tg-error');
+                    if (errEl) {
+                        errEl.textContent = '';
+                        errEl.hidden = true;
+                    }
+                }
+                if (saveBtn && saveBtn.classList.contains('is-saved')) {
+                    saveBtn.classList.remove('is-saved');
+                    saveBtn.innerHTML = '<span>Сохранить</span>';
+                }
+            });
+            urlInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    submitTgUrl();
+                }
+            });
+        }
+
+        if (saveBtn) {
+            saveBtn.addEventListener('click', submitTgUrl);
+        }
+    }
+
+    function updateVoiceSection(container, state, options = {}) {
+        if (!container) return;
+        let voiceRoot = container.querySelector('#lobby-voice-section');
+        if (!voiceRoot) {
+            voiceRoot = document.createElement('div');
+            voiceRoot.id = 'lobby-voice-section';
+            voiceRoot.className = 'lobby-voice-section';
+            container.appendChild(voiceRoot);
+        }
+
+        // Never destroy/reset the TG URL input while host is actively typing into it
+        const activeEl = document.activeElement;
+        const isEditingTgInput = Boolean(activeEl && activeEl.id === 'lobby-voice-tg-url' && voiceRoot.contains(activeEl));
+        if (isEditingTgInput && !options.force) {
+            return;
+        }
+
+        const room = state?.room || window.currentRoomState || {};
+        const serverMode = normalizeVoiceMode(room?.voice_mode);
+        const serverUrl = String(room?.voice_call_url || '').trim();
+        const sig = buildVoiceSignature(state);
+
+        if (!options.force && sig === _lastVoiceSignature && voiceRoot.innerHTML !== '') {
+            return;
+        }
+
+        // Sync local draft from server only when not actively editing a pending TG draft
+        if (!options.force) {
+            const keepUnsavedTgDraft = Boolean(state?.isHost) && _voiceDraftMode === 'tg' && serverMode !== 'tg' && !isValidTgCallUrl(serverUrl);
+            if (!keepUnsavedTgDraft) {
+                _voiceDraftMode = serverMode;
+                _voiceDraftUrl = serverUrl;
+            }
+        }
+
+        _lastVoiceSignature = sig;
+        voiceRoot.innerHTML = renderVoiceSectionMarkup(state);
+        bindVoiceSectionEvents(voiceRoot);
+    }
+
+    function renderDefaultTable(container, state, options = {}) {
         const players = Array.isArray(state?.players) ? state.players : [];
         const isHost = Boolean(state?.isHost);
         const myUserId = Number(state?.myUserId || window.globalUser?.id || 0);
@@ -224,134 +639,148 @@
         container.dataset.lobbyStage = 'table';
         container.dataset.testerHook = state?.isTester ? '1' : '0';
 
-        const seatsHtml = [];
+        let tableRoot = container.querySelector('#lobby-table-section');
+        let voiceRoot = container.querySelector('#lobby-voice-section');
+        if (!tableRoot) {
+            container.innerHTML = '<div id="lobby-table-section" class="lobby-table-section"></div><div id="lobby-voice-section" class="lobby-voice-section"></div>';
+            tableRoot = container.querySelector('#lobby-table-section');
+            voiceRoot = container.querySelector('#lobby-voice-section');
+        } else if (!voiceRoot) {
+            voiceRoot = document.createElement('div');
+            voiceRoot.id = 'lobby-voice-section';
+            voiceRoot.className = 'lobby-voice-section';
+            container.appendChild(voiceRoot);
+        }
 
-        players.forEach(p => {
-            const isBot = Number(p.is_bot) === 1;
-            const isPlayerHost = Number(p.is_host) === 1;
-            const isReady = isPlayerHost || isBot || Number(p.is_ready) === 1;
-            const isMe = myUserId > 0 && Number(p.id) === myUserId;
-            const displayName = escapeHtml(p.custom_name || p.first_name || 'Игрок');
-            const avatarHtml = typeof window.renderAvatar === 'function'
-                ? window.renderAvatar(p, 'sm', false, true)
-                : `<div class="avatar-sm">${displayName.charAt(0).toUpperCase()}</div>`;
+        const tableSig = buildTableSignature(state);
+        if (options.force || tableSig !== _lastTableSignature || tableRoot.innerHTML === '') {
+            _lastTableSignature = tableSig;
 
-            let kickBtnHtml = '';
-            if (isHost && !isPlayerHost) {
-                const kickTitle = isBot ? 'Удалить бота' : 'Исключить игрока';
-                const kickAction = isBot
-                    ? `event.stopPropagation(); if (typeof window.removeBot === 'function') window.removeBot(${Number(p.id)});`
-                    : `event.stopPropagation(); if (typeof window.kickPlayer === 'function') window.kickPlayer(${Number(p.id)}, '${escapeHtml(p.first_name || p.custom_name || '')}');`;
-                kickBtnHtml = `
-                    <button type="button" class="btn-unstyled lobby-seat-kick"
-                        onclick="${kickAction}" title="${kickTitle}" aria-label="${kickTitle}">
-                        <i class="bi bi-x" aria-hidden="true"></i>
-                    </button>
-                `;
-            }
+            const seatsHtml = [];
 
-            const clickAttr = !isBot
-                ? `onclick="if (typeof window.openUserProfile === 'function') window.openUserProfile(${Number(p.id)})"`
-                : (isHost ? `onclick="if (typeof window.removeBot === 'function') window.removeBot(${Number(p.id)})"` : '');
+            players.forEach(p => {
+                const isBot = Number(p.is_bot) === 1;
+                const isPlayerHost = Number(p.is_host) === 1;
+                const isReady = isPlayerHost || isBot || Number(p.is_ready) === 1;
+                const isMe = myUserId > 0 && Number(p.id) === myUserId;
+                const displayName = escapeHtml(p.custom_name || p.first_name || 'Игрок');
+                const avatarHtml = typeof window.renderAvatar === 'function'
+                    ? window.renderAvatar(p, 'sm', false, true)
+                    : `<div class="avatar-sm">${displayName.charAt(0).toUpperCase()}</div>`;
 
-            const seatClasses = [
-                'lobby-seat-card',
-                isReady && !isPlayerHost && !isBot ? 'is-ready' : '',
-                isPlayerHost ? 'is-host' : '',
-                isMe ? 'is-me' : ''
-            ].filter(Boolean).join(' ');
+                let kickBtnHtml = '';
+                if (isHost && !isPlayerHost) {
+                    const kickTitle = isBot ? 'Удалить бота' : 'Исключить игрока';
+                    const kickAction = isBot
+                        ? `event.stopPropagation(); if (typeof window.removeBot === 'function') window.removeBot(${Number(p.id)});`
+                        : `event.stopPropagation(); if (typeof window.kickPlayer === 'function') window.kickPlayer(${Number(p.id)}, '${escapeHtml(p.first_name || p.custom_name || '')}');`;
+                    kickBtnHtml = `
+                        <button type="button" class="btn-unstyled lobby-seat-kick"
+                            onclick="${kickAction}" title="${kickTitle}" aria-label="${kickTitle}">
+                            <i class="bi bi-x" aria-hidden="true"></i>
+                        </button>
+                    `;
+                }
 
-            seatsHtml.push(`
-                <div class="${seatClasses}" data-seat-user-id="${Number(p.id)}" ${clickAttr ? `role="button" tabindex="0" ${clickAttr}` : ''}>
-                    <span class="lobby-seat-reaction-anchor" aria-live="polite"></span>
-                    <div class="lobby-seat-avatar-wrap">
-                        ${avatarHtml}
-                    </div>
-                    <div class="lobby-seat-info">
-                        <div class="lobby-seat-name">${displayName}</div>
-                        <div class="lobby-seat-meta">${getStatusBadgeHtml(p, isMe)}</div>
-                    </div>
-                    ${kickBtnHtml}
-                </div>
-            `);
-        });
+                const clickAttr = !isBot
+                    ? `onclick="if (typeof window.openUserProfile === 'function') window.openUserProfile(${Number(p.id)})"`
+                    : (isHost ? `onclick="if (typeof window.removeBot === 'function') window.removeBot(${Number(p.id)})"` : '');
 
-        // Empty action slots: always expose "+ Позвать" and (for Host) "+ Бот" while free seats exist;
-        // add extra "Свободно" placeholders only while still short of minPlayers (max 3 empty cards total).
-        if (freeSeats > 0) {
-            let renderedSlots = 0;
+                const seatClasses = [
+                    'lobby-seat-card',
+                    isReady && !isPlayerHost && !isBot ? 'is-ready' : '',
+                    isPlayerHost ? 'is-host' : '',
+                    isMe ? 'is-me' : ''
+                ].filter(Boolean).join(' ');
 
-            // 1. "+ Позвать" — available to BOTH Host and Guest whenever players.length < bounds.maxPlayers
-            seatsHtml.push(`
-                <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-invite"
-                    onclick="if (typeof window.openQrModal === 'function') window.openQrModal()">
-                    <span class="lobby-seat-empty-icon"><i class="bi bi-person-plus" aria-hidden="true"></i></span>
-                    <span class="lobby-seat-empty-label">+ Позвать</span>
-                </button>
-            `);
-            renderedSlots++;
-
-            // 2. "+ Бот" — always shown for Host while game supports bots and room is below botLimit & maxPlayers
-            if (isHost && bounds.supportsBots && players.length < bounds.botLimit && players.length < bounds.maxPlayers) {
                 seatsHtml.push(`
-                    <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-bot"
-                        onclick="if (typeof window.showAddBotModal === 'function') window.showAddBotModal()">
-                        <span class="lobby-seat-empty-icon"><i class="bi bi-robot" aria-hidden="true"></i></span>
-                        <span class="lobby-seat-empty-label">+ Бот</span>
-                    </button>
+                    <div class="${seatClasses}" data-seat-user-id="${Number(p.id)}" ${clickAttr ? `role="button" tabindex="0" ${clickAttr}` : ''}>
+                        <span class="lobby-seat-reaction-anchor" aria-live="polite"></span>
+                        <div class="lobby-seat-avatar-wrap">
+                            ${avatarHtml}
+                        </div>
+                        <div class="lobby-seat-info">
+                            <div class="lobby-seat-name">${displayName}</div>
+                            <div class="lobby-seat-meta">${getStatusBadgeHtml(p, isMe)}</div>
+                        </div>
+                        ${kickBtnHtml}
+                    </div>
                 `);
-                renderedSlots++;
-            }
+            });
 
-            // 3. Extra missing seat placeholders (only while short of minPlayers, capped at 3 empty cards total)
-            const placeholderTarget = Math.min(freeSeats, 3, needed);
-            while (needed > 0 && renderedSlots < placeholderTarget) {
+            if (freeSeats > 0) {
+                let renderedSlots = 0;
+
                 seatsHtml.push(`
                     <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-invite"
                         onclick="if (typeof window.openQrModal === 'function') window.openQrModal()">
-                        <span class="lobby-seat-empty-icon"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
-                        <span class="lobby-seat-empty-label">Свободно</span>
+                        <span class="lobby-seat-empty-icon"><i class="bi bi-person-plus" aria-hidden="true"></i></span>
+                        <span class="lobby-seat-empty-label">+ Позвать</span>
                     </button>
                 `);
                 renderedSlots++;
+
+                if (isHost && bounds.supportsBots && players.length < bounds.botLimit && players.length < bounds.maxPlayers) {
+                    seatsHtml.push(`
+                        <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-bot"
+                            onclick="if (typeof window.showAddBotModal === 'function') window.showAddBotModal()">
+                            <span class="lobby-seat-empty-icon"><i class="bi bi-robot" aria-hidden="true"></i></span>
+                            <span class="lobby-seat-empty-label">+ Бот</span>
+                        </button>
+                    `);
+                    renderedSlots++;
+                }
+
+                const placeholderTarget = Math.min(freeSeats, 3, needed);
+                while (needed > 0 && renderedSlots < placeholderTarget) {
+                    seatsHtml.push(`
+                        <button type="button" class="btn-unstyled lobby-seat-card lobby-seat-empty lobby-seat-invite"
+                            onclick="if (typeof window.openQrModal === 'function') window.openQrModal()">
+                            <span class="lobby-seat-empty-icon"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
+                            <span class="lobby-seat-empty-label">Свободно</span>
+                        </button>
+                    `);
+                    renderedSlots++;
+                }
             }
+
+            const reactionsHtml = LOBBY_EMOJIS.map(emoji => `
+                <button type="button" class="btn-unstyled lobby-reaction-btn"
+                    data-lobby-emoji="${emoji}"
+                    aria-label="Реакция ${emoji}">
+                    <span>${emoji}</span>
+                </button>
+            `).join('');
+
+            tableRoot.innerHTML = `
+                <div class="lobby-table-header">
+                    <div class="lobby-table-title-wrap">
+                        <h6 class="lobby-table-title">За столом</h6>
+                        <span class="lobby-table-counter"><span id="players-count">${players.length}</span><span id="players-max-count">/${bounds.maxPlayers}</span></span>
+                    </div>
+                    <span class="lobby-table-status ${isReadyToStart ? 'is-ready' : ''}" id="lobby-table-status-pill">${formatNeededPill(needed)}</span>
+                </div>
+                <div class="lobby-table-grid" id="players-list">
+                    ${seatsHtml.join('')}
+                </div>
+                <div class="lobby-reaction-bar" role="group" aria-label="Быстрые реакции">
+                    ${reactionsHtml}
+                </div>
+            `;
+
+            tableRoot.querySelectorAll('.lobby-reaction-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const emoji = btn.getAttribute('data-lobby-emoji');
+                    if (emoji) sendLobbyReaction(emoji);
+                });
+            });
+
+            _activeReactions.forEach((emoji, uid) => {
+                applyBubbleToSeat(uid, emoji);
+            });
         }
 
-        const reactionsHtml = LOBBY_EMOJIS.map(emoji => `
-            <button type="button" class="btn-unstyled lobby-reaction-btn"
-                data-lobby-emoji="${emoji}"
-                aria-label="Реакция ${emoji}">
-                <span>${emoji}</span>
-            </button>
-        `).join('');
-
-        container.innerHTML = `
-            <div class="lobby-table-header">
-                <div class="lobby-table-title-wrap">
-                    <h6 class="lobby-table-title">За столом</h6>
-                    <span class="lobby-table-counter"><span id="players-count">${players.length}</span><span id="players-max-count">/${bounds.maxPlayers}</span></span>
-                </div>
-                <span class="lobby-table-status ${isReadyToStart ? 'is-ready' : ''}" id="lobby-table-status-pill">${formatNeededPill(needed)}</span>
-            </div>
-            <div class="lobby-table-grid" id="players-list">
-                ${seatsHtml.join('')}
-            </div>
-            <div class="lobby-reaction-bar" role="group" aria-label="Быстрые реакции">
-                ${reactionsHtml}
-            </div>
-        `;
-
-        container.querySelectorAll('.lobby-reaction-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const emoji = btn.getAttribute('data-lobby-emoji');
-                if (emoji) sendLobbyReaction(emoji);
-            });
-        });
-
-        // Re-apply any currently active reaction bubbles after DOM re-render
-        _activeReactions.forEach((emoji, uid) => {
-            applyBubbleToSeat(uid, emoji);
-        });
+        updateVoiceSection(container, state, options);
     }
 
     const LobbyStage = {
@@ -367,6 +796,11 @@
             if (!container) return;
             _container = container;
             _lastSignature = '';
+            _lastTableSignature = '';
+            _lastVoiceSignature = '';
+            _voiceDraftMode = null;
+            _voiceDraftUrl = '';
+            _voiceTgError = '';
             this.update(state);
         },
 
@@ -397,6 +831,11 @@
             _reactionTimers.clear();
             _activeReactions.clear();
             _lastSignature = '';
+            _lastTableSignature = '';
+            _lastVoiceSignature = '';
+            _voiceDraftMode = null;
+            _voiceDraftUrl = '';
+            _voiceTgError = '';
             _lastState = null;
             if (_container) {
                 _container.innerHTML = '';
@@ -405,7 +844,9 @@
         },
 
         showPlayerReaction,
-        sendLobbyReaction
+        sendLobbyReaction,
+        openTelegramVoiceCall,
+        buildSignature
     };
 
     window.LobbyStage = LobbyStage;

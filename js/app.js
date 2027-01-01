@@ -1113,6 +1113,12 @@ window.checkState = async function (options = {}) {
         }
 
         if (res.players) window.currentGamePlayers = res.players;
+        if (res.status === 'in_room' && res.room) {
+            window.currentRoomState = res.room;
+            window.currentRoomStatus = res.room.status || 'waiting';
+        } else if (res.status !== 'in_room') {
+            window.currentRoomState = null;
+        }
         if (typeof updateReactionToolbarVisibility === 'function') {
             updateReactionToolbarVisibility();
         }

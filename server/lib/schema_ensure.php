@@ -330,3 +330,94 @@ function ensureBotUsersPool($pdo, ?string $stampDir = null, ?string $dbKey = nul
         return false;
     }
 }
+
+/**
+ * Idempotent additive schema ensure for Voice Wave 1 (rooms.voice_mode, rooms.voice_call_url).
+ * Runs under PHP-FPM on first request and caches success via a stamp file in sys_get_temp_dir(),
+ * resulting in 0 SQL queries on subsequent requests.
+ */
+function getVoiceWave1SchemaStampPath(?string $stampDir = null, ?string $dbKey = null): string
+{
+    $dir = $stampDir !== null && $stampDir !== ''
+        ? rtrim($stampDir, '/\\')
+        : rtrim(sys_get_temp_dir(), '/\\');
+
+    if ($dbKey === null || $dbKey === '') {
+        $parts = [
+            defined('DB_HOST') ? (string) DB_HOST : '',
+            defined('DB_NAME') ? (string) DB_NAME : '',
+            realpath(__DIR__ . '/..') ?: __DIR__,
+        ];
+        $dbKey = implode('|', $parts);
+    }
+
+    $hash = substr(hash('sha256', 'voice_wave1_v1|' . $dbKey), 0, 16);
+    return $dir . DIRECTORY_SEPARATOR . 'moodon_schema_voice_w1_v1_' . $hash . '.stamp';
+}
+
+function applyVoiceWave1SchemaDdl($pdo): void
+{
+    $driver = '';
+    if (method_exists($pdo, 'getAttribute')) {
+        try {
+            $driver = strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+        } catch (Throwable $e) {
+            $driver = '';
+        }
+    }
+
+    if ($driver === 'sqlite') {
+        $cols = [];
+        $stmt = $pdo->query("PRAGMA table_info(rooms)");
+        foreach (($stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : []) as $row) {
+            if (!empty($row['name'])) {
+                $cols[(string) $row['name']] = true;
+            }
+        }
+        if (!isset($cols['voice_mode'])) {
+            $pdo->exec("ALTER TABLE rooms ADD COLUMN voice_mode VARCHAR(16) NOT NULL DEFAULT 'ptt'");
+        }
+        if (!isset($cols['voice_call_url'])) {
+            $pdo->exec("ALTER TABLE rooms ADD COLUMN voice_call_url VARCHAR(255) DEFAULT NULL");
+        }
+        return;
+    }
+
+    $voiceModeCol = $pdo->query("SHOW COLUMNS FROM rooms LIKE 'voice_mode'")->fetch(PDO::FETCH_ASSOC);
+    if (!$voiceModeCol) {
+        $pdo->exec("ALTER TABLE rooms ADD COLUMN voice_mode VARCHAR(16) NOT NULL DEFAULT 'ptt'");
+    }
+
+    $voiceUrlCol = $pdo->query("SHOW COLUMNS FROM rooms LIKE 'voice_call_url'")->fetch(PDO::FETCH_ASSOC);
+    if (!$voiceUrlCol) {
+        $pdo->exec("ALTER TABLE rooms ADD COLUMN voice_call_url VARCHAR(255) DEFAULT NULL");
+    }
+}
+
+function ensureVoiceWave1Schema($pdo, ?string $stampDir = null, ?string $dbKey = null, bool $force = false): bool
+{
+    static $checkedKeys = [];
+
+    if (!is_object($pdo)) {
+        return false;
+    }
+
+    try {
+        $stampPath = getVoiceWave1SchemaStampPath($stampDir, $dbKey);
+        if (!$force && isset($checkedKeys[$stampPath]) && is_file($stampPath)) {
+            return true;
+        }
+        if (!$force && is_file($stampPath)) {
+            $checkedKeys[$stampPath] = true;
+            return true;
+        }
+
+        applyVoiceWave1SchemaDdl($pdo);
+
+        @file_put_contents($stampPath, 'voice_wave1_v1|' . gmdate('c') . "\n", LOCK_EX);
+        $checkedKeys[$stampPath] = true;
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}

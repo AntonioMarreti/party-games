@@ -162,8 +162,8 @@ const GameManager = {
         if (!events || !Array.isArray(events)) return;
 
         events.forEach(ev => {
-            // Unique ID check. 
-            const key = ev.created_at + '_' + ev.user_id + '_' + ev.type;
+            // Unique ID check (prefer DB event id when available for 12s voice_ptt window)
+            const key = ev.id ? ('id_' + ev.id) : (ev.created_at + '_' + ev.user_id + '_' + ev.type);
             if (seenReactionIds.has(key)) return;
             seenReactionIds.set(key, Date.now());
 
@@ -177,13 +177,26 @@ const GameManager = {
                 }
             }
 
-            // Skip our own reactions (already shown locally and instantly)
+            // Skip our own events (already shown/played locally)
             if (window.globalUser && ev.user_id == window.globalUser.id) return;
+
+            let payload = {};
+            try {
+                payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload || '{}') : (ev.payload || {});
+            } catch (e) {
+                payload = {};
+            }
+
+            // Voice PTT clips are independent of showReactions (hiding reactions must NOT mute voice)
+            if (ev.type === 'voice_ptt') {
+                if (window.VoiceDock && typeof window.VoiceDock.handleVoiceEvent === 'function') {
+                    window.VoiceDock.handleVoiceEvent(ev, payload);
+                }
+                return;
+            }
 
             // Suppress incoming reactions if user disabled them
             if (typeof isReactionsEnabled === 'function' && !isReactionsEnabled()) return;
-
-            const payload = JSON.parse(ev.payload || '{}');
 
             // Special: Audio Pings
             if (ev.type === 'audio_ping' || ev.type === 'catastrophe_audio') {
@@ -384,7 +397,7 @@ const GameManager = {
      * Buffers requests to avoid hitting server too hard.
      */
     triggerReaction(emoji) {
-        if (!shouldShowReactionToolbar()) return;
+        if (isSoloGame() || !isReactionsEnabled()) return;
 
         // 1. Show locally immediately
         this.showFloatingEmoji(emoji);
@@ -459,6 +472,15 @@ function isSoloGame() {
 }
 
 function shouldShowReactionToolbar() {
+    if (window.VoiceDock && typeof window.VoiceDock.computeDockVisibility === 'function') {
+        const cfg = window.VoiceDock.getRoomVoiceConfig();
+        return window.VoiceDock.computeDockVisibility({
+            isSolo: isSoloGame(),
+            showReactions: isReactionsEnabled(),
+            voiceMode: cfg.mode,
+            voiceCallUrl: cfg.callUrl
+        }).visible;
+    }
     if (!isReactionsEnabled()) {
         return false;
     }
@@ -469,6 +491,10 @@ function shouldShowReactionToolbar() {
 }
 
 function updateReactionToolbarVisibility() {
+    if (window.VoiceDock && typeof window.VoiceDock.syncVisibility === 'function') {
+        window.VoiceDock.syncVisibility();
+        return;
+    }
     const container = document.getElementById('reaction-container');
     const screen = document.getElementById('screen-game');
     const isGameActive = screen && (screen.classList.contains('active') || screen.style.display !== 'none');
@@ -486,6 +512,10 @@ function updateReactionToolbarVisibility() {
 }
 
 function renderReactionToolbar() {
+    if (window.VoiceDock && typeof window.VoiceDock.render === 'function') {
+        window.VoiceDock.render();
+        return;
+    }
     const screen = document.getElementById('screen-game');
     if (!screen) return;
 
@@ -674,6 +704,10 @@ function renderReactionToolbar() {
 }
 
 function hideReactionToolbar() {
+    if (window.VoiceDock && typeof window.VoiceDock.hide === 'function') {
+        window.VoiceDock.hide();
+        return;
+    }
     const container = document.getElementById('reaction-container');
     if (container) {
         container.style.display = 'none';
