@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
     showReactions: true
 };
 
-const LOW_END_GPU_RENDERER_RE = /Mali-(?:400|450)\b|Mali-T[678]\d*\b|Mali-G31\b|Adreno\s*(?:\(TM\)\s*)?(?:[34]\d{0,2}|505|506)\b|PowerVR\s*(?:SGX\w*|GE8100)\b|SwiftShader/i;
+const LOW_END_GPU_RENDERER_RE = /Mali-(?:400|450)(?:MP\d*)?\b|Mali-T[678]\d*(?:MP\d*)?\b|Mali-G31(?:MP\d*)?\b|Adreno\s*(?:\(TM\)\s*)?(?:[34]\d{0,2}|505|506)\b|PowerVR\s*(?:Rogue\s+)?(?:SGX\w*|GE8100)\b|SwiftShader/i;
 const FPS_WATCHDOG_THRESHOLD = 18;
 const FPS_WATCHDOG_MIN_BUCKET_MS = 350;
 const FPS_WATCHDOG_TRIGGER_MS = 2500;

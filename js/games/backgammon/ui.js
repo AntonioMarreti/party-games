@@ -455,11 +455,19 @@ function bgSyncThemeAttributes(wrapper) {
     window._bgBoardTheme = boardTheme;
     window._bgCheckerTheme = checkerTheme;
     if (wrapper.dataset) {
-        wrapper.dataset.boardTheme = boardTheme;
-        wrapper.dataset.checkerTheme = checkerTheme;
+        if (wrapper.dataset.boardTheme !== boardTheme) {
+            wrapper.dataset.boardTheme = boardTheme;
+        }
+        if (wrapper.dataset.checkerTheme !== checkerTheme) {
+            wrapper.dataset.checkerTheme = checkerTheme;
+        }
     } else if (typeof wrapper.setAttribute === 'function') {
-        wrapper.setAttribute('data-board-theme', boardTheme);
-        wrapper.setAttribute('data-checker-theme', checkerTheme);
+        if (wrapper.getAttribute?.('data-board-theme') !== boardTheme) {
+            wrapper.setAttribute('data-board-theme', boardTheme);
+        }
+        if (wrapper.getAttribute?.('data-checker-theme') !== checkerTheme) {
+            wrapper.setAttribute('data-checker-theme', checkerTheme);
+        }
     }
 }
 
@@ -1009,9 +1017,16 @@ function renderBgBoard(container, engine, res, myColor, isMyTurn, isStarting, me
     const finishModal = wrapper.querySelector('#bg-finish-modal');
     const controls = wrapper.querySelector('.bg-controls');
 
-    if (!renderOpts.force && signature === window._bgLastRenderSignature && boardContainer?.innerHTML) {
+    const hasBoardMounted = Boolean(
+        boardContainer && (
+            boardContainer._bgDom?.stageEl?.parentNode === boardContainer ||
+            boardContainer.firstElementChild ||
+            boardContainer.innerHTML
+        )
+    );
+    if (!renderOpts.force && signature === window._bgLastRenderSignature && hasBoardMounted) {
         if (!renderOpts.visualOnly && !renderOpts.skipAnimations) {
-            bgScheduleAutoTurnActions(engine, myColor, isMyTurn ? engine.getMovablePoints().length > 0 : false);
+            bgScheduleAutoTurnActions(engine, myColor, isMyTurn ? bgGetCachedMovablePoints(engine).length > 0 : false);
         }
         return;
     }
@@ -4186,6 +4201,19 @@ function bgSyncTrayLabel(wrapper, playerColor, offCount) {
     }
     if (trayEl.classList?.contains?.('bg-tray-me')) {
         trayEl.setAttribute?.('data-footer-key', offCount > 0 ? `label:${offCount}` : '');
+        const boardContainer = wrapper.querySelector?.('.bg-board-container');
+        const dom = boardContainer?._bgDom;
+        if (dom && dom.myTrayEl === trayEl) {
+            if (offCount > 0 && labelEl) {
+                dom.myTrayFooterEl = labelEl;
+                dom.myTrayFooterType = 'label';
+                dom.myTrayBadgeSpanEl = null;
+            } else {
+                dom.myTrayFooterEl = null;
+                dom.myTrayFooterType = '';
+                dom.myTrayBadgeSpanEl = null;
+            }
+        }
     }
 }
 
@@ -4599,7 +4627,7 @@ function bgBindBoardInteractions(wrapper) {
         const ptIdx = Number(rawAttr);
         if (!Number.isFinite(ptIdx)) return;
 
-        const movable = engine.getMovablePoints();
+        const movable = bgGetCachedMovablePoints(engine);
         if (!movable.includes(ptIdx)) return;
 
         _bgDragState.tracking = true;
@@ -4649,8 +4677,8 @@ function bgBindBoardInteractions(wrapper) {
             if (hitEl && window._bgEngine) {
                 const rawTarget = hitEl.getAttribute('data-bg-point');
                 const normalizedTarget = rawTarget === 'off' ? 'off' : Number(rawTarget);
-                const legal = window._bgEngine.getLegalMoves(_bgDragState.fromIndex);
-                if (legal.includes(normalizedTarget)) {
+                const legalDetails = bgGetCachedLegalMoveDetails(window._bgEngine, _bgDragState.fromIndex);
+                if (legalDetails.has(normalizedTarget)) {
                     _bgDragState.hoverTarget = normalizedTarget;
                     hitEl.classList?.add?.('bg-drop-hover');
                 }

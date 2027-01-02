@@ -419,10 +419,12 @@ function testAndroidLowEndAutoDetection() {
     assert.strictEqual(redmi3DCreated, 1, 'BackgammonDice3D must be instantiated on Redmi 13');
     assert.strictEqual(redmi3DRendered, 1, '3D dice must render on Redmi 13');
 
-    // Case 2: 4 GB RAM + Mali-G57 and Adreno 618 also keep full 3D graphics
+    // Case 2: 4 GB RAM + Mali-G57, Adreno 61x, Mali-G310, PowerVR GE8320 also keep full 3D graphics
     for (const cfg of [
         { deviceMemory: 4, hardwareConcurrency: 8, webglRenderer: 'Mali-G52 MC2' },
         { deviceMemory: 4, hardwareConcurrency: 8, webglRenderer: 'Mali-G57 MC2' },
+        { deviceMemory: 4, hardwareConcurrency: 8, webglRenderer: 'Mali-G310' },
+        { deviceMemory: 4, hardwareConcurrency: 8, webglRenderer: 'PowerVR Rogue GE8320' },
         { deviceMemory: 4, hardwareConcurrency: 8, webglRenderer: 'Adreno (TM) 610' },
         { deviceMemory: 6, hardwareConcurrency: 8, webglRenderer: 'Adreno (TM) 618' }
     ]) {
@@ -441,11 +443,15 @@ function testAndroidLowEndAutoDetection() {
         { label: 'hardwareConcurrency=2', deviceMemory: 4, hardwareConcurrency: 2, webglRenderer: 'Mali-G52 MC2' },
         { label: 'saveData=true', deviceMemory: 6, hardwareConcurrency: 8, connection: { saveData: true }, webglRenderer: 'Mali-G715' },
         { label: 'Mali-T720', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Mali-T720' },
+        { label: 'Mali-T720MP2', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Mali-T720MP2' },
         { label: 'Mali-400', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Mali-400 MP' },
+        { label: 'Mali-400MP2', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Mali-400MP2' },
         { label: 'Mali-G31', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Mali-G31' },
+        { label: 'Mali-G31MP2', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Mali-G31MP2' },
         { label: 'Adreno 505', deviceMemory: 4, hardwareConcurrency: 8, webglRenderer: 'Adreno (TM) 505' },
         { label: 'Adreno 405', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'Adreno (TM) 405' },
         { label: 'PowerVR GE8100', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'PowerVR GE8100' },
+        { label: 'PowerVR Rogue GE8100', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'PowerVR Rogue GE8100' },
         { label: 'PowerVR SGX', deviceMemory: 4, hardwareConcurrency: 4, webglRenderer: 'PowerVR SGX 544MP2' },
         { label: 'SwiftShader', deviceMemory: 8, hardwareConcurrency: 8, webglRenderer: 'Google SwiftShader' }
     ]) {
@@ -822,6 +828,51 @@ async function testPersistentBoardDOMAndFastSelectionRender() {
             assert.strictEqual(delta, 0, `Unchanged point ${i} must NOT update .checkers-container on move`);
         }
     }
+
+    // Rematch/restart (same orientation) reuses skeleton & WebGL canvas, resets trays/board cleanly
+    const rematchState = {
+        ...state,
+        matchId: 'm-dom-rematch',
+        status: 'starting',
+        dice: [],
+        movesLeft: [],
+        whiteOff: 0,
+        blackOff: 0,
+        version: 0,
+        rollId: 0,
+        startRollId: 0,
+        startingRolls: { white: null, black: null },
+        readyToStart: { white: false, black: false },
+        board: (() => {
+            const b = Array(24).fill(null);
+            b[23] = { player: 'white', count: 15 };
+            b[11] = { player: 'black', count: 15 };
+            return b;
+        })()
+    };
+    sb.windowObj.render_backgammon({
+        ...res,
+        room: { ...res.room, game_state: rematchState }
+    }, { force: true, fromAction: true });
+    assert.strictEqual(boardContainer._innerHtmlWriteCount, containerWritesBeforeClick, 'Rematch with same orientation must reuse board skeleton');
+    assert.strictEqual(sb.gameArea.querySelector('.bg-board'), boardElBefore, '.bg-board stays same object after rematch');
+    assert.strictEqual(pointElsBefore[23].getAttribute('data-count'), '15', 'Rematch restores 15 white checkers to head');
+    assert.strictEqual(pointElsBefore[20].getAttribute('data-count'), '0', 'Rematch clears moved point 20');
+
+    // Non-forced poll with identical signature must short-circuit without reading boardContainer.innerHTML
+    let innerHtmlReadCount = 0;
+    const origInnerHtmlDesc = Object.getOwnPropertyDescriptor(boardContainer, 'innerHTML');
+    Object.defineProperty(boardContainer, 'innerHTML', {
+        configurable: true,
+        get() { innerHtmlReadCount += 1; return origInnerHtmlDesc.get.call(this); },
+        set(v) { return origInnerHtmlDesc.set.call(this, v); }
+    });
+    sb.windowObj.render_backgammon({
+        ...res,
+        room: { ...res.room, game_state: rematchState }
+    });
+    assert.strictEqual(innerHtmlReadCount, 0, 'Unchanged poll must not read boardContainer.innerHTML');
+    Object.defineProperty(boardContainer, 'innerHTML', origInnerHtmlDesc);
 
     // Flipping orientation (white -> black) DOES recreate skeleton with data-bg-flipped="1"
     const blackRes = {
