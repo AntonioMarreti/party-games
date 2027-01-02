@@ -448,7 +448,7 @@ window.AVAILABLE_GAMES = [
                 `
             }
         ],
-        files: ['js/games/wordclash/index.js', 'js/games/wordclash/ui.js', 'server/games/packs/wordclash/words.json']
+        files: ['js/games/wordclash/index.js', 'js/games/wordclash/ui.js']
     },
     {
         id: 'wordclash_party',

@@ -400,17 +400,19 @@ function action_kick_player($pdo, $user, $data)
             return;
         }
 
-        clearUserRooms($pdo, $targetId, (int) $room['id']);
+        $removedRows = clearUserRooms($pdo, $targetId, (int) $room['id'], ['skip_member_left_log' => true]);
         $pdo->commit();
         syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
 
-        logRoomLifecycle('member_kicked', [
-            'room_id' => (int) $room['id'],
-            'room_code' => $room['room_code'] ?? null,
-            'actor_user_id' => (int) $user['id'],
-            'target_user_id' => (int) $targetId,
-            'status' => $room['status'] ?? null,
-        ], 'Room member kicked');
+        if ($removedRows > 0) {
+            logRoomLifecycle('member_kicked', [
+                'room_id' => (int) $room['id'],
+                'room_code' => $room['room_code'] ?? null,
+                'actor_user_id' => (int) $user['id'],
+                'target_user_id' => (int) $targetId,
+                'status' => $room['status'] ?? null,
+            ], 'Room member kicked');
+        }
 
         echo json_encode(['status' => 'ok']);
     } catch (Exception $e) {
@@ -562,14 +564,17 @@ function action_remove_bot($pdo, $user, $data)
             sendError('Target is not a bot');
         }
 
-        $pdo->prepare("DELETE FROM room_players WHERE room_id = ? AND user_id = ?")->execute([$room['id'], $targetId]);
+        $deleteBotStmt = $pdo->prepare("DELETE FROM room_players WHERE room_id = ? AND user_id = ?");
+        $deleteBotStmt->execute([$room['id'], $targetId]);
 
-        logRoomLifecycle('bot_removed', [
-            'room_id' => (int) $room['id'],
-            'room_code' => $room['room_code'] ?? null,
-            'actor_user_id' => (int) $user['id'],
-            'target_user_id' => (int) $targetId,
-        ], 'Bot removed from room');
+        if ($deleteBotStmt->rowCount() > 0) {
+            logRoomLifecycle('bot_removed', [
+                'room_id' => (int) $room['id'],
+                'room_code' => $room['room_code'] ?? null,
+                'actor_user_id' => (int) $user['id'],
+                'target_user_id' => (int) $targetId,
+            ], 'Bot removed from room');
+        }
 
         $pdo->commit();
         syncRoomInviteCardsDeferred($pdo, (int) $room['id']);
@@ -1078,6 +1083,25 @@ function action_set_room_voice_mode($pdo, $user, $data)
             $pdo->rollBack();
             $explicitError = (string) $validated['message'];
             sendError($explicitError);
+            return;
+        }
+
+        $currentMode = strtolower(trim((string) ($room['voice_mode'] ?? 'ptt')));
+        $currentUrl = isset($room['voice_call_url']) ? trim((string) $room['voice_call_url']) : '';
+        $currentUrl = $currentUrl !== '' ? $currentUrl : null;
+        $nextMode = strtolower(trim((string) $validated['voice_mode']));
+        $nextUrl = $validated['voice_call_url'] !== null ? trim((string) $validated['voice_call_url']) : null;
+        $nextUrl = $nextUrl !== '' ? $nextUrl : null;
+
+        if ($currentMode === $nextMode && ($nextMode !== 'tg' || $currentUrl === $nextUrl)) {
+            $pdo->commit();
+            echo json_encode([
+                'status' => 'ok',
+                'room_id' => $roomId,
+                'voice_mode' => $currentMode,
+                'voice_call_url' => $currentUrl,
+                'unchanged' => true,
+            ]);
             return;
         }
 

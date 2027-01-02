@@ -12,7 +12,7 @@ class OpenRouterProvider implements AIProvider
         'openrouter/free',
     ];
     public const CONNECT_TIMEOUT = 2;
-    public const TIMEOUT = 4;
+    public const TIMEOUT = 6;
 
     private $apiKey;
     private $models;

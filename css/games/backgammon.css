@@ -1588,6 +1588,25 @@
     color: #ffffff;
 }
 
+.bg-finish-win-type {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(125, 211, 252, 0.36);
+    color: #7dd3fc;
+    letter-spacing: 0.01em;
+}
+
+[data-theme="light"] .bg-finish-modal-card:not(.bg-menu-content) .bg-finish-win-type,
+body.light-theme .bg-finish-modal-card:not(.bg-menu-content) .bg-finish-win-type {
+    background: rgba(2, 132, 199, 0.12);
+    border-color: rgba(2, 132, 199, 0.3);
+    color: #0369a1;
+}
+
 .bg-finish-score {
     color: #94a3b8;
     font-size: 12px;

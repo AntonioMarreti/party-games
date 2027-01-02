@@ -2234,7 +2234,7 @@ function renderBgFinishModalContent(engine, res, myColor) {
                     <i class="bi ${isWin ? 'bi-trophy-fill' : 'bi-flag-fill'}"></i>
                 </div>
                 <div class="bg-finish-title">${bgEscapeHtml(title)}</div>
-                ${winTypeLabel ? `<div class="bg-finish-win-type fw-bold text-primary small mb-1">${bgEscapeHtml(winTypeLabel)}</div>` : ''}
+                ${winTypeLabel ? `<div class="bg-finish-win-type fw-bold small mb-1">${bgEscapeHtml(winTypeLabel)}</div>` : ''}
                 <div class="bg-finish-score">Снято: ${bgEscapeHtml(bgGetColorLabel('white', { lower: true }))} ${engine.whiteOff}/15 · ${bgEscapeHtml(bgGetColorLabel('black', { lower: true }))} ${engine.blackOff}/15</div>
             </div>
             ${summary ? window.GameSummaryProvider.render(summary, {

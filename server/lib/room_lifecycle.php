@@ -456,8 +456,10 @@ function synchronizeGameStateOnPlayerLeave($pdo, $roomId, $userId, &$roomSnapsho
     }
 }
 
-function clearUserRooms($pdo, $userId, $onlyRoomId = null)
+function clearUserRooms($pdo, $userId, $onlyRoomId = null, array $options = [])
 {
+    $removedRows = 0;
+    $skipMemberLeftLog = !empty($options['skip_member_left_log']);
     $onlyRoomId = $onlyRoomId !== null ? (int) $onlyRoomId : null;
     if ($onlyRoomId !== null) {
         $stmt = $pdo->prepare("
@@ -514,22 +516,30 @@ function clearUserRooms($pdo, $userId, $onlyRoomId = null)
         $botCountStmt->execute([$roomId]);
         $botCount = (int) $botCountStmt->fetchColumn();
 
-        $pdo->prepare("DELETE FROM room_players WHERE room_id = ? AND user_id = ?")->execute([$roomId, $userId]);
+        $deleteStmt = $pdo->prepare("DELETE FROM room_players WHERE room_id = ? AND user_id = ?");
+        $deleteStmt->execute([$roomId, $userId]);
+        $deletedCount = (int) $deleteStmt->rowCount();
+        if ($deletedCount <= 0) {
+            continue;
+        }
+        $removedRows += $deletedCount;
 
         $counts = getRoomPlayerCounts($pdo, $roomId);
         $humansLeft = $counts['human_players'];
         $totalPlayersLeft = $counts['total_players'];
 
-        logRoomLifecycle('member_left', [
-            'room_id' => $roomId,
-            'room_code' => $roomSnapshot['room_code'],
-            'actor_user_id' => $userId,
-            'was_host' => $wasHost,
-            'humans_left' => $humansLeft,
-            'players_left' => $totalPlayersLeft,
-            'bots_left' => max(0, $totalPlayersLeft - $humansLeft),
-            'previous_status' => $roomSnapshot['status'],
-        ], 'Room member left');
+        if (!$skipMemberLeftLog) {
+            logRoomLifecycle('member_left', [
+                'room_id' => $roomId,
+                'room_code' => $roomSnapshot['room_code'],
+                'actor_user_id' => $userId,
+                'was_host' => $wasHost,
+                'humans_left' => $humansLeft,
+                'players_left' => $totalPlayersLeft,
+                'bots_left' => max(0, $totalPlayersLeft - $humansLeft),
+                'previous_status' => $roomSnapshot['status'],
+            ], 'Room member left');
+        }
 
         if ($humansLeft <= 0) {
             $pdo->prepare("DELETE FROM public_rooms WHERE room_id = ?")->execute([$roomId]);
@@ -597,6 +607,8 @@ function clearUserRooms($pdo, $userId, $onlyRoomId = null)
             }
         }
     }
+
+    return $removedRows;
 }
 
 function performRoomJoin($pdo, array $user, string $roomCode, string $password = '', string $inviteToken = ''): array

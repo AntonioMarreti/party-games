@@ -363,6 +363,68 @@ function action_finish_game_session($pdo, $user, $data)
     }
 }
 
+function sanitizeGameActionLogData($data)
+{
+    if (class_exists('TelegramLogger') && method_exists('TelegramLogger', 'sanitizeSensitiveData')) {
+        return TelegramLogger::sanitizeSensitiveData($data);
+    }
+    if (!is_array($data)) {
+        return $data;
+    }
+    $sensitive = ['token', 'password', 'initdata', 'init_data', 'secret', 'authorization'];
+    $clean = [];
+    foreach ($data as $key => $value) {
+        if (in_array(strtolower((string) $key), $sensitive, true)) {
+            continue;
+        }
+        $clean[$key] = is_array($value) ? sanitizeGameActionLogData($value) : $value;
+    }
+    return $clean;
+}
+
+function mapExpectedGameRuleExceptionMessage(Throwable $e): ?string
+{
+    $raw = trim((string) $e->getMessage());
+    $map = [
+        'not your turn' => 'Сейчас ход соперника',
+        'only host can start' => 'Начать игру может только хост',
+        'only host' => 'Действие доступно только хосту',
+        'only host can change difficulty' => 'Менять сложность может только хост',
+        'you are not a player' => 'Вы не участвуете в этой партии',
+        'not a player' => 'Вы не участвуете в этой партии',
+        'invalid move' => 'Недопустимый ход',
+        'illegal move' => 'Недопустимый ход',
+        'invalid piece shape' => 'Некорректная форма фигуры',
+        'piece already used' => 'Эта фигура уже использована',
+        'out of bounds' => 'Фигура выходит за пределы доски',
+        'cell occupied' => 'Клетка уже занята',
+        'cannot touch side of same color' => 'Фигуры одного цвета не могут касаться сторонами',
+        'must touch corner of same color' => 'Фигура должна касаться углом вашей фигуры',
+        'must start in corner' => 'Первый ход должен занять стартовый угол',
+        'must cover starting point' => 'Первый ход должен покрыть стартовую клетку',
+        'game is not in playing state' => 'Партия сейчас не активна',
+        'game finished' => 'Партия уже завершена',
+        'no dice rolled for this turn' => 'Сначала бросьте кости',
+        'roll state changed' => 'Состояние хода обновилось, повторите действие',
+        'invalid turn steps' => 'Некорректная последовательность ходов',
+        'invalid step payload' => 'Некорректные данные хода',
+        'invalid move payload' => 'Некорректные данные хода',
+        'extra steps after win' => 'Партия уже выиграна',
+        'turn is not complete' => 'Сначала завершите ход',
+        'unknown action' => 'Неизвестное игровое действие',
+    ];
+
+    $lower = strtolower($raw);
+    if (isset($map[$lower])) {
+        return $map[$lower];
+    }
+    if ($e instanceof InvalidArgumentException && $raw !== '') {
+        return $raw;
+    }
+
+    return null;
+}
+
 function action_game_action($pdo, $user, $data)
 {
     $gameName = null;
@@ -491,7 +553,13 @@ function action_game_action($pdo, $user, $data)
     } catch (Throwable $e) {
         if (method_exists($pdo, 'inTransaction') && $pdo->inTransaction())
             $pdo->rollBack();
-        TelegramLogger::log("Game Action Error", ['error' => $e->getMessage(), 'game' => $gameName, 'data' => $data]);
+        $ruleMessage = mapExpectedGameRuleExceptionMessage($e);
+        if ($ruleMessage !== null) {
+            echo json_encode(['status' => 'error', 'message' => $ruleMessage], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        $safeData = sanitizeGameActionLogData($data);
+        TelegramLogger::log("Game Action Error", ['error' => $e->getMessage(), 'game' => $gameName, 'data' => $safeData]);
         echo json_encode(['status' => 'error', 'message' => 'Server Error']);
     }
 }

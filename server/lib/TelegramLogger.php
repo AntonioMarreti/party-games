@@ -53,8 +53,44 @@ class TelegramLogger
         return (string) preg_replace('/bot[0-9]{5,}:[A-Za-z0-9_-]{10,}/', 'bot[REDACTED]', $text);
     }
 
+    public static function sanitizeSensitiveData($data)
+    {
+        if (!is_array($data)) {
+            return is_string($data) ? self::sanitizeSecretText($data) : $data;
+        }
+
+        $sensitiveKeys = [
+            'token',
+            'password',
+            'passwd',
+            'initdata',
+            'init_data',
+            'secret',
+            'authorization',
+            'auth_token',
+            'session_token',
+            'access_token',
+            'refresh_token',
+            'api_key',
+            'apikey',
+            'bot_token',
+        ];
+
+        $sanitized = [];
+        foreach ($data as $key => $value) {
+            $normalizedKey = strtolower((string) $key);
+            if (in_array($normalizedKey, $sensitiveKeys, true)) {
+                continue;
+            }
+            $sanitized[$key] = self::sanitizeSensitiveData($value);
+        }
+
+        return $sanitized;
+    }
+
     public static function encodeData($data, int $maxRawChars = 2200): string
     {
+        $data = self::sanitizeSensitiveData($data);
         $flags = JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
         if (defined('JSON_INVALID_UTF8_SUBSTITUTE')) {
             $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
@@ -68,6 +104,7 @@ class TelegramLogger
 
     public static function formatEventMessage(string $eventType, string $message, $data = []): string
     {
+        $data = self::sanitizeSensitiveData($data);
         $emoji = self::$emoji[$eventType] ?? 'ℹ️';
         $safeType = self::escapeHtml(strtoupper($eventType));
         $safeMsg = self::escapeHtml(self::truncateUtf8($message, 900));
@@ -97,6 +134,8 @@ class TelegramLogger
         if (!is_array($errorData)) {
             $errorData = ['message' => (string) $errorData];
         }
+        $errorData = self::sanitizeSensitiveData($errorData);
+        $context = self::sanitizeSensitiveData($context);
 
         $emoji = self::$emoji[$errorType] ?? self::$emoji['unknown'];
         $safeType = self::escapeHtml(strtoupper($errorType));

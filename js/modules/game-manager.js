@@ -61,7 +61,7 @@ async function loadGameScript(gameType) {
                 if (!document.querySelector(`link[href^="${src}"]`)) {
                     const link = document.createElement('link');
                     link.rel = 'stylesheet';
-                    link.href = `${src}?v=${window.appVersion || Date.now()}`;
+                    link.href = `${src}?v=${window.APP_ASSET_VERSION || '1'}`;
                     document.head.appendChild(link);
                 }
                 resolve(); // CSS doesn't block
@@ -79,7 +79,7 @@ async function loadGameScript(gameType) {
             }
 
             const script = document.createElement('script');
-            script.src = `${src}?v=${window.appVersion || Date.now()}`;
+            script.src = `${src}?v=${window.APP_ASSET_VERSION || '1'}`;
             script.async = false; // Important: Load in order!
 
             script.onload = () => {

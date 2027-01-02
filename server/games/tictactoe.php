@@ -216,6 +216,9 @@ function tttChooseBotMove(array $board, string $botSymbol, string $difficulty = 
 
 function tttApplyMove($pdo, array $room, array &$state, array $players, array $symbols, string $actorId, int $index): array
 {
+    if (count($players) < 2) {
+        return ['status' => 'error', 'message' => 'Нужно 2 игрока для продолжения партии'];
+    }
     if (($state['phase'] ?? '') !== 'playing') {
         return ['status' => 'error', 'message' => 'Game finished'];
     }
@@ -244,12 +247,12 @@ function tttApplyMove($pdo, array $room, array &$state, array $players, array $s
         $state['winner'] = 'draw';
         $state['winning_line'] = null;
     } else {
-        $state['current_turn'] = ($actorId === $players[0]) ? ($players[1] ?? $players[0]) : $players[0];
+        $state['current_turn'] = ($actorId === $players[0]) ? $players[1] : $players[0];
     }
 
     if ($state['phase'] === 'finished') {
         $results = tttBuildPlayersData($players, $symbols, $state['winner']);
-        if ($pdo) {
+        if ($pdo && count($players) >= 2) {
             tttRecordFinalStatsIfNeeded($pdo, $room, $state, $results);
         }
         return ['status' => 'ok', 'game_over' => true, 'players_data' => $results, 'state' => $state];
@@ -313,6 +316,9 @@ function handleGameAction($pdo, $room, $user, $postData)
     if ($type === 'start_game' || $type === 'restart_game') {
         if (empty($room['is_host'])) {
             return ['status' => 'error', 'message' => 'Only host'];
+        }
+        if (count($players) < 2) {
+            return ['status' => 'error', 'message' => 'Нужно 2 игрока для начала партии'];
         }
 
         $state = getInitialState();

@@ -897,7 +897,7 @@ function handleGameAction($pdo, $room, $user, $postData)
         bbEnsureScoreRows($state, bbGetPlayerIds($pdo, $room['id']));
         $state['current_round'] = 0;
         $state['remaining_games'] = []; // СБРАСЫВАЕМ ОЧЕРЕДЬ ПРИ НОВОЙ НАСТРОЙКЕ
-        startNextRound($state);
+        startNextRound($state, $pdo, (int) $room['id']);
         updateGameState($room['id'], $state);
         return ['status' => 'ok'];
     }
@@ -1053,7 +1053,7 @@ function handleGameAction($pdo, $room, $user, $postData)
             bbStoreRoundHistoryEntry($state);
         }
         if ($state['current_round'] < $state['total_rounds']) {
-            startNextRound($state);
+            startNextRound($state, $pdo, (int) $room['id']);
         } else {
             $state['phase'] = 'game_over';
             bbStoreRoundHistoryEntry($state);
@@ -1130,7 +1130,7 @@ function bbRecordFinalStatsIfNeeded($pdo, $room, &$state)
     $state['stats_recorded'] = true;
 }
 
-function startNextRound(&$state)
+function startNextRound(&$state, $pdo = null, ?int $roomId = null)
 {
     $library = getGameLibrary();
     $state['current_round']++;
@@ -1179,7 +1179,36 @@ function startNextRound(&$state)
 
     $gameType = array_shift($state['remaining_games']);
     $state['previous_game_type'] = $gameType;
-    $state['round_data'] = bbGenerateTaskDataWithHistory($state, $gameType);
+
+    // Never hold an open DB transaction / row lock across an external AI HTTP call.
+    $releasedTx = false;
+    if ($gameType === 'ai_quiz' && $pdo && method_exists($pdo, 'inTransaction') && $pdo->inTransaction()) {
+        $pdo->commit();
+        $releasedTx = true;
+    }
+
+    try {
+        $state['round_data'] = bbGenerateTaskDataWithHistory($state, $gameType);
+    } finally {
+        if ($releasedTx && !$pdo->inTransaction()) {
+            $pdo->beginTransaction();
+            if ($roomId !== null && $roomId > 0) {
+                $driver = '';
+                if (method_exists($pdo, 'getAttribute')) {
+                    try {
+                        $driver = strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME));
+                    } catch (Throwable $ignored) {
+                        $driver = '';
+                    }
+                }
+                if ($driver !== 'sqlite') {
+                    $lockStmt = $pdo->prepare("SELECT id FROM rooms WHERE id = ? FOR UPDATE");
+                    $lockStmt->execute([$roomId]);
+                    $lockStmt->fetch();
+                }
+            }
+        }
+    }
 }
 
 function generateTaskData($type, $skipExternalGeneration = false, $excludedSignatures = [])
@@ -2411,7 +2440,7 @@ function generateTaskData($type, $skipExternalGeneration = false, $excludedSigna
 JSON: {\"question\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"], \"correct_index\": 0}";
 
                 // $response = GigaChat::getInstance()->chat([['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $prompt]], 0.8);
-                $response = AIService::getProvider('text')->text([['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $prompt]], ['temperature' => 0.8]);
+                $response = AIService::getProvider('text')->text([['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $prompt]], ['temperature' => 0.8, 'max_tokens' => 400]);
 
                 if (isset($response['content'])) {
                     $content = $response['content'];

@@ -329,6 +329,19 @@
     async function commitLobbyVoiceMode(mode, callUrl = null) {
         if (_voiceSaving || typeof window.apiRequest !== 'function') return;
         const normalized = normalizeVoiceMode(mode);
+        const room = _lastState?.room || window.currentRoomState || {};
+        const currentMode = normalizeVoiceMode(room?.voice_mode);
+        const currentUrl = String(room?.voice_call_url || '').trim();
+        const nextUrl = callUrl !== null ? String(callUrl).trim() : currentUrl;
+
+        if (normalized === currentMode && (normalized !== 'tg' || nextUrl === currentUrl)) {
+            _voiceDraftMode = currentMode;
+            _voiceDraftUrl = currentUrl;
+            _voiceTgError = '';
+            updateVoiceSection(_container, _lastState, { force: true });
+            return;
+        }
+
         const payload = {
             action: 'set_room_voice_mode',
             voice_mode: normalized
@@ -672,6 +685,7 @@
                 if (!chosen) return;
 
                 const room = _lastState?.room || window.currentRoomState || {};
+                const serverMode = normalizeVoiceMode(room?.voice_mode);
                 const serverUrl = String(room?.voice_call_url || '').trim();
                 _voiceTgError = '';
 
@@ -688,7 +702,9 @@
                         }, 240);
                     }
                     if (isValidTgCallUrl(_voiceDraftUrl)) {
-                        commitLobbyVoiceMode('tg', _voiceDraftUrl);
+                        if (serverMode !== 'tg' || _voiceDraftUrl.trim() !== serverUrl) {
+                            commitLobbyVoiceMode('tg', _voiceDraftUrl);
+                        }
                     } else {
                         const input = _container?.querySelector?.('#lobby-voice-tg-url');
                         if (input) setTimeout(() => input.focus(), 100);
@@ -696,8 +712,13 @@
                     return;
                 }
 
-                _voiceDraftMode = chosen;
-                commitLobbyVoiceMode(chosen);
+                const normalizedChosen = normalizeVoiceMode(chosen);
+                _voiceDraftMode = normalizedChosen;
+                if (normalizedChosen === serverMode) {
+                    updateVoiceSection(_container, _lastState, { force: true });
+                    return;
+                }
+                commitLobbyVoiceMode(normalizedChosen);
             });
         });
 

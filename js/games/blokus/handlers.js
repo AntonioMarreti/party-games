@@ -214,7 +214,40 @@ function validatePlacementLocal(shape, startX, startY, grid = null, color = null
     return { valid: true };
 }
 
+function blokusNotifyNotYourTurn() {
+    if (typeof showToast === 'function') {
+        showToast('Сейчас ход соперника', 'warning');
+    } else if (typeof showAlert === 'function') {
+        showAlert('Подождите', 'Сейчас ход соперника', 'info');
+    }
+}
+
+function startLocalGame() {
+    if (typeof BlokusGame === 'undefined') {
+        if (typeof showAlert === 'function') {
+            showAlert('Ошибка', 'Локальный движок Blokus не загружен.', 'error');
+        }
+        return;
+    }
+    blokusState.isLocalGame = true;
+    blokusState.game = new BlokusGame();
+    blokusState.selectedPieceId = null;
+    blokusState.rotation = 0;
+    blokusState.flipped = false;
+    blokusState.hoverX = -1;
+    blokusState.hoverY = -1;
+    blokusState.pieceSelectorOpen = false;
+    blokusState.isMyTurn = true;
+    if (typeof render_blokus === 'function') {
+        render_blokus({ room: {}, players: [], user: { id: 0 } });
+    }
+}
+
 async function blokusApplyMove() {
+    if (!blokusState.isLocalGame && !blokusState.isMyTurn) {
+        blokusNotifyNotYourTurn();
+        return;
+    }
     if (!blokusState.selectedPieceId || blokusState.hoverX === -1) return;
 
     const currentShape = getTransformedShape(blokusState.selectedPieceId);
@@ -263,11 +296,31 @@ async function blokusApplyMove() {
 }
 
 async function blokusPassTurn() {
+    if (!blokusState.isLocalGame && !blokusState.isMyTurn) {
+        blokusNotifyNotYourTurn();
+        return;
+    }
     showConfirmation('Пропустить ход', 'Вы действительно хотите пропустить свой ход?', async () => {
-        await apiRequest({
+        if (blokusState.isLocalGame && blokusState.game) {
+            blokusState.game.passTurn();
+            blokusState.selectedPieceId = null;
+            blokusState.hoverX = -1;
+            blokusState.hoverY = -1;
+            triggerHaptic('impact', 'medium');
+            if (typeof render_blokus === 'function') {
+                render_blokus({ room: {}, players: [], user: { id: 0 } });
+            }
+            return;
+        }
+        const res = await apiRequest({
             action: 'game_action',
             game_action: 'pass_turn'
         });
+
+        if (res && res.status === 'error') {
+            showAlert('Ошибка', res.message || 'Не удалось пропустить ход', 'error');
+            return;
+        }
 
         blokusState.selectedPieceId = null;
         blokusState.hoverX = -1;
@@ -291,9 +344,8 @@ async function blokusStartMatch() {
 
 // Helper to determine if it is my turn
 function isMyTurn() {
-    if (!blokusState.serverState || !blokusState.myColor) return false;
-    const { turnOrder, currentTurnIndex } = blokusState.serverState;
-    return turnOrder[currentTurnIndex] === blokusState.myColor;
+    if (blokusState.isLocalGame) return true;
+    return Boolean(blokusState.isMyTurn);
 }
 
 function backToLobby() {

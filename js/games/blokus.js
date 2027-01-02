@@ -42,6 +42,8 @@ if (typeof window.blokusState === 'undefined') {
     window.blokusState = {
         serverState: null, // NEW: State from server
         myColor: null,     // NEW: My assigned color
+        isMyTurn: false,
+        lastSetupPlayerCount: null,
         selectedPieceId: null,
         rotation: 0,
         flipped: false,
@@ -73,6 +75,7 @@ function render_blokus(res) {
         // In local mode, I am effectively "Current Player" always (Hotseat)
         const s = blokusState.serverState;
         blokusState.myColor = s.turnOrder[s.currentTurnIndex];
+        blokusState.isMyTurn = true;
     } else {
         // 1. Parse Server State
         // Ensure res object and room exist (robustness)
@@ -125,6 +128,10 @@ function render_blokus(res) {
             } else if (myIndex === 1) {
                 if (currentColor === 'YELLOW' || currentColor === 'GREEN') isMyTurnCurrent = true;
             }
+        } else if (mode === 'duo' && myIndex !== -1) {
+            if ((myIndex === 0 && currentColor === 'BLUE') || (myIndex === 1 && currentColor === 'YELLOW')) {
+                isMyTurnCurrent = true;
+            }
         } else if (mode === '3player' && myIndex !== -1) {
             // GREEN check
             if (currentColor === 'GREEN' && gameState.greenOwnerIndex === myIndex) {
@@ -142,6 +149,7 @@ function render_blokus(res) {
         }
 
         blokusState.myColor = activeColor;
+        blokusState.isMyTurn = isMyTurnCurrent;
     }
 
     const container = document.getElementById('game-area');
@@ -251,7 +259,7 @@ function render_blokus(res) {
                                 <i class="bi bi-arrow-left-right"></i>
                                 <span>Отразить</span>
                             </button>
-                            <button class="btn btn-pass" onclick="blokusPassTurn()">
+                            <button class="btn btn-pass" disabled onclick="blokusPassTurn()">
                                 <i class="bi bi-skip-forward-fill"></i>
                                 <span>Пропустить</span>
                             </button>
@@ -300,6 +308,32 @@ function render_blokus(res) {
         if (window.isHost) {
             hostControls.style.display = 'block';
             guestMsg.style.display = 'none';
+
+            const modeSelect = document.getElementById('blokus-mode-select');
+            if (modeSelect) {
+                const playerCount = Array.isArray(blokusState.players) ? blokusState.players.length : 0;
+                const minRequired = {
+                    standard: 4,
+                    '3player': 3,
+                    '2player': 2,
+                    duo: 2
+                };
+                Array.from(modeSelect.options).forEach(opt => {
+                    const req = minRequired[opt.value] || 2;
+                    const unavailable = playerCount < req;
+                    opt.disabled = unavailable;
+                    opt.hidden = unavailable;
+                });
+
+                const recommendedMode = playerCount >= 4
+                    ? 'standard'
+                    : (playerCount === 3 ? '3player' : '2player');
+                const selectedOpt = modeSelect.options[modeSelect.selectedIndex];
+                if (blokusState.lastSetupPlayerCount !== playerCount || !selectedOpt || selectedOpt.disabled) {
+                    modeSelect.value = recommendedMode;
+                    blokusState.lastSetupPlayerCount = playerCount;
+                }
+            }
         } else {
             hostControls.style.display = 'none';
             guestMsg.style.display = 'block';
@@ -317,6 +351,13 @@ function render_blokus(res) {
     updateHeader();
     renderBoard();
     updateHandInteractionArea();
+    document.querySelectorAll('.btn-pass').forEach(btn => {
+        btn.disabled = !blokusState.isMyTurn;
+    });
+    if (!blokusState.isMyTurn) {
+        const applyBtn = document.getElementById('btn-apply-move');
+        if (applyBtn) applyBtn.disabled = true;
+    }
 
     // Enable Global Reactions
     if (window.renderReactionToolbar) window.renderReactionToolbar();
@@ -453,8 +494,11 @@ window.render_blokus = render_blokus;
 // Hook into blokus actions for sounds (Monkey Patching or direct edit handlers.js would be better, but this is faster)
 const originalApply = window.blokusApplyMove;
 window.blokusApplyMove = async function () {
-    // We assume if this is called, button was enabled
-    window.audioManager.play('move');
+    if (!blokusState.isLocalGame && !blokusState.isMyTurn) {
+        if (originalApply) await originalApply();
+        return;
+    }
+    if (window.audioManager) window.audioManager.play('move');
     if (originalApply) await originalApply();
 };
 

@@ -106,7 +106,7 @@ assertTrue(($res['usage']['total_tokens'] ?? 0) === 15, 'OpenRouterProvider retu
 assertTrue($captured !== null, 'OpenRouterProvider invoked transport');
 assertTrue($captured['url'] === 'https://openrouter.ai/api/v1/chat/completions', 'OpenRouterProvider uses OpenRouter endpoint');
 assertTrue($captured['connect_timeout'] === 2, 'OpenRouterProvider connect timeout is 2s');
-assertTrue($captured['timeout'] === 4, 'OpenRouterProvider request timeout is 4s');
+assertTrue($captured['timeout'] === 6, 'OpenRouterProvider request timeout is 6s');
 assertTrue(
     $captured['payload']['models'] === ['google/gemma-4-31b-it:free', 'z-ai/glm-5.3:free', 'openrouter/free'],
     'OpenRouterProvider sends models array in payload'

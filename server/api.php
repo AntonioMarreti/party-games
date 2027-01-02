@@ -203,6 +203,11 @@ function moodonShouldForwardClientErrorToTelegram(
     if (strpos($normalized, 'auth_bot_auth_poll_') === 0) {
         return false;
     }
+    foreach (['auth_bot_auth_started', 'auth_tma_session_recovery_attempt', 'auth_tma_session_recovery_success'] as $benignAuthEvent) {
+        if ($normalized === $benignAuthEvent || preg_match('/^' . preg_quote($benignAuthEvent, '/') . '(?:[\s:\-\(\[]|$)/', $normalized)) {
+            return false;
+        }
+    }
     $fingerprint = substr(hash('sha256', $normalized), 0, 16);
 
     $fp = @fopen($file, 'c+');

@@ -26,7 +26,7 @@ function updateHeader() {
     const currentPlayerColor = s.turnOrder[s.currentTurnIndex];
     const playerColors = ['BLUE', 'YELLOW', 'RED', 'GREEN'];
     const myColor = blokusState.myColor;
-    const isMyTurn = currentPlayerColor === myColor;
+    const isMyTurn = Boolean(blokusState.isMyTurn);
 
     // Determine Label and Color for the main button
     let mainLabel = isMyTurn ? "Твой ход" : `Ходит: ${getNameForColor(currentPlayerColor, s.currentTurnIndex)} `;
@@ -355,8 +355,8 @@ function renderBoard() {
 
             const btn = document.getElementById('btn-apply-move');
             if (btn) {
-                if (isGhost) {
-                    btn.disabled = true; // Ghost is hint only
+                if (!blokusState.isMyTurn || isGhost) {
+                    btn.disabled = true; // Ghost is hint only or opponent turn
                 } else {
                     btn.disabled = isInvalid;
                 }
@@ -474,7 +474,15 @@ function updateHandInteractionArea() {
 
     // Check if it's my turn
     const s = blokusState.serverState;
-    const isMyTurn = s.turnOrder[s.currentTurnIndex] === myColor;
+    const isMyTurn = Boolean(blokusState.isMyTurn);
+
+    document.querySelectorAll('.btn-pass').forEach(btn => {
+        btn.disabled = !isMyTurn;
+    });
+    if (!isMyTurn) {
+        const applyBtn = document.getElementById('btn-apply-move');
+        if (applyBtn) applyBtn.disabled = true;
+    }
 
     // Disable main controls if not my turn
     // (We enable them visually to allow pre-planning?) 
@@ -542,7 +550,7 @@ function updateHandInteractionArea() {
                     <i class="bi bi-arrow-left-right"></i>
                     <span>Отразить</span>
                 </button>
-                <button class="btn btn-pass" onclick="blokusPassTurn()">
+                <button class="btn btn-pass" ${isMyTurn ? '' : 'disabled'} onclick="blokusPassTurn()">
                     <i class="bi bi-skip-forward-fill"></i>
                     <span>Пропустить</span>
                 </button>

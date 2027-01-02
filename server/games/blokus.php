@@ -188,10 +188,23 @@ function handleGameAction($pdo, $room, $user, $data) {
     if ($state['status'] === 'setup') {
         if ($action === 'start_match') {
             if (!$room['is_host']) throw new Exception("Only host can start");
+
+            $countStmt = $pdo->prepare("SELECT COUNT(*) FROM room_players WHERE room_id = ?");
+            $countStmt->execute([$room['id']]);
+            $playerCount = (int) $countStmt->fetchColumn();
+            if ($playerCount < 2) {
+                return ['status' => 'error', 'message' => 'Нужно минимум 2 игрока'];
+            }
             
             $mode = $data['mode'] ?? 'standard';
-            if (!in_array($mode, ['standard', '2player', '3player', 'duo'])) {
+            if (!in_array($mode, ['standard', '2player', '3player', 'duo'], true)) {
                 $mode = 'standard';
+            }
+
+            if ($playerCount === 2 && in_array($mode, ['standard', '3player'], true)) {
+                $mode = '2player';
+            } elseif ($playerCount === 3 && $mode === 'standard') {
+                $mode = '3player';
             }
 
             $state['mode'] = $mode;
