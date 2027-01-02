@@ -670,11 +670,11 @@
                 const action = btn.getAttribute('data-live-action');
                 if (!window.VoiceDock) return;
                 if (action === 'connect' && typeof window.VoiceDock.connectLive === 'function') {
-                    window.VoiceDock.connectLive();
+                    window.VoiceDock.connectLive({ auto: false });
                 } else if (action === 'toggle-mic' && typeof window.VoiceDock.toggleLiveMic === 'function') {
                     window.VoiceDock.toggleLiveMic();
                 } else if (action === 'disconnect' && typeof window.VoiceDock.disconnectLive === 'function') {
-                    window.VoiceDock.disconnectLive('lobby_leave');
+                    window.VoiceDock.disconnectLive('user_leave');
                 }
             });
         });

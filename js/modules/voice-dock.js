@@ -89,9 +89,21 @@
     let _currentSpeakerClipId = null;
 
     // LiveKit (Voice Wave 2) unified session state (survives #screen-room <-> #screen-game transitions)
+    const LIVE_AUTO_MAX_ATTEMPTS = 2;
+    const LIVE_AUTO_BACKOFF_MS = 20000;
     let _liveSdkPromise = null;
     let _liveLongPressTimer = null;
     let _liveMicTogglePending = false;
+    let _liveManualOptOutRoomId = null;
+    let _liveObservedRoomId = null;
+    let _liveObservedVoiceMode = null;
+    let _liveAutoJoinTimer = null;
+    const _liveAutoJoinState = {
+        roomId: null,
+        attempts: 0,
+        lastAttemptAt: 0,
+        toastShown: false
+    };
     const _liveStateListeners = new Set();
     const _live = {
         status: 'disconnected', // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
@@ -101,6 +113,8 @@
         identity: '',
         micEnabled: false,
         audioMuted: false,
+        playbackBlocked: false,
+        playbackBlockedToastShown: false,
         participantCount: 0,
         activeSpeakerIds: [],
         activeSpeakerNames: [],
@@ -427,11 +441,53 @@
         if (!sink) {
             sink = document.createElement('div');
             sink.id = 'voice-live-audio-sink';
-            sink.style.display = 'none';
+            sink.style.position = 'fixed';
+            sink.style.left = '-9999px';
+            sink.style.top = '0';
+            sink.style.width = '1px';
+            sink.style.height = '1px';
+            sink.style.opacity = '0';
+            sink.style.pointerEvents = 'none';
+            sink.style.overflow = 'hidden';
             sink.setAttribute('aria-hidden', 'true');
             document.body.appendChild(sink);
         }
         return sink;
+    }
+
+    function clearPendingLiveAutoJoin() {
+        if (_liveAutoJoinTimer) {
+            clearTimeout(_liveAutoJoinTimer);
+            _liveAutoJoinTimer = null;
+        }
+    }
+
+    function resetLiveAutoJoinState(roomId = null) {
+        _liveAutoJoinState.roomId = roomId;
+        _liveAutoJoinState.attempts = 0;
+        _liveAutoJoinState.lastAttemptAt = 0;
+        _liveAutoJoinState.toastShown = false;
+    }
+
+    function getCurrentRoomKey(roomOverride = null) {
+        const room = roomOverride !== null ? roomOverride : window.currentRoomState;
+        const id = Number(room?.id || window.currentRoomId || 0);
+        return id > 0 ? id : null;
+    }
+
+    function markLivePlaybackBlocked() {
+        if (_live.audioMuted) return;
+        const changed = !_live.playbackBlocked;
+        _live.playbackBlocked = true;
+        if (!_live.playbackBlockedToastShown) {
+            _live.playbackBlockedToastShown = true;
+            if (typeof window.showToast === 'function') {
+                window.showToast('Коснитесь экрана, чтобы включить звук эфира', 'info');
+            }
+        }
+        if (changed) {
+            notifyLiveStateChange();
+        }
     }
 
     function detachAllLiveAudioElements() {
@@ -463,6 +519,7 @@
             identity: _live.identity,
             micEnabled: Boolean(_live.micEnabled),
             audioMuted: Boolean(_live.audioMuted),
+            playbackBlocked: Boolean(_live.playbackBlocked),
             participantCount: Number(_live.participantCount || 0),
             activeSpeakerIds: _live.activeSpeakerIds.slice(),
             activeSpeakerNames: _live.activeSpeakerNames.slice(),
@@ -638,6 +695,13 @@
     }
 
     function disconnectLive(reason = '') {
+        clearPendingLiveAutoJoin();
+        if (reason === 'user_leave') {
+            const optOutRoomId = _live.roomId || getCurrentRoomKey();
+            _liveManualOptOutRoomId = optOutRoomId;
+            _liveObservedRoomId = optOutRoomId;
+            _liveObservedVoiceMode = getRoomVoiceConfig().mode;
+        }
         _live.connectToken++;
         if (_liveLongPressTimer) {
             clearTimeout(_liveLongPressTimer);
@@ -679,6 +743,8 @@
         _live.identity = '';
         _live.micEnabled = false;
         _live.audioMuted = false;
+        _live.playbackBlocked = false;
+        _live.playbackBlockedToastShown = false;
         _live.participantCount = 0;
         _live.activeSpeakerIds = [];
         _live.activeSpeakerNames = [];
@@ -693,11 +759,14 @@
         }
     }
 
-    async function connectLive() {
+    async function connectLive(options = {}) {
+        const isAuto = Boolean(options && options.auto);
+        clearPendingLiveAutoJoin();
+
         const roomState = window.currentRoomState;
         const cfg = getRoomVoiceConfig(roomState);
         if (!roomState || cfg.mode !== 'live') {
-            if (typeof window.showToast === 'function') {
+            if (!isAuto && typeof window.showToast === 'function') {
                 window.showToast('В этой комнате эфир не включён', 'warning');
             }
             return false;
@@ -705,13 +774,28 @@
 
         const humansCount = getRoomHumanCount();
         if (humansCount < 2) {
-            if (typeof window.showToast === 'function') {
+            if (!isAuto && typeof window.showToast === 'function') {
                 window.showToast('Эфир доступен, когда за столом минимум 2 игрока', 'warning');
             }
             return false;
         }
 
         const targetRoomId = Number(roomState.id || window.currentRoomId || 0);
+        const roomKey = targetRoomId || null;
+        _liveObservedRoomId = roomKey;
+        _liveObservedVoiceMode = cfg.mode;
+
+        if (!isAuto) {
+            _liveManualOptOutRoomId = null;
+            resetLiveAutoJoinState(roomKey);
+        } else {
+            if (_liveAutoJoinState.roomId !== roomKey) {
+                resetLiveAutoJoinState(roomKey);
+            }
+            _liveAutoJoinState.attempts += 1;
+            _liveAutoJoinState.lastAttemptAt = Date.now();
+        }
+
         if (_live.status === 'connected' && _live.room && _live.roomId === targetRoomId) {
             return true;
         }
@@ -719,12 +803,20 @@
             return false;
         }
 
+        // Stop any active PTT recording/playback so WebRTC and PTT never fight for iOS audio session
+        if (_pttIsRecording || _pttPendingStart) {
+            cancelPttRecording();
+        }
+        stopCurrentPlaybackAndClearQueue();
+
         unlockAudio();
         const myToken = ++_live.connectToken;
         _live.status = 'connecting';
-        _live.roomId = targetRoomId || null;
+        _live.roomId = roomKey;
         _live.micEnabled = false;
         _live.audioMuted = false;
+        _live.playbackBlocked = false;
+        _live.playbackBlockedToastShown = false;
         _live.localSpeaking = false;
         _live.activeSpeakerIds = [];
         _live.activeSpeakerNames = [];
@@ -793,7 +885,14 @@
                     _live.audioElements.set(key, el);
                     if (typeof el.play === 'function') {
                         const p = el.play();
-                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                        if (p && typeof p.catch === 'function') {
+                            p.catch((err) => {
+                                if (_live.room !== lkRoom) return;
+                                if (!_live.audioMuted && (isAutoplayNotAllowedError(err) || lkRoom.canPlaybackAudio === false)) {
+                                    markLivePlaybackBlocked();
+                                }
+                            });
+                        }
                     }
                 }
             };
@@ -819,6 +918,30 @@
                 }
                 if (RoomEvent.TrackUnsubscribed) {
                     lkRoom.on(RoomEvent.TrackUnsubscribed, (track, pub) => detachAudioTrack(track, pub));
+                }
+                if (RoomEvent.AudioPlaybackChanged) {
+                    lkRoom.on(RoomEvent.AudioPlaybackChanged, () => {
+                        if (_live.room !== lkRoom) return;
+                        if (lkRoom.canPlaybackAudio === false) {
+                            markLivePlaybackBlocked();
+                        } else if (lkRoom.canPlaybackAudio === true && _live.playbackBlocked) {
+                            _live.playbackBlocked = false;
+                            notifyLiveStateChange();
+                        }
+                    });
+                }
+                if (RoomEvent.MediaDevicesError) {
+                    lkRoom.on(RoomEvent.MediaDevicesError, (err) => {
+                        if (_live.room !== lkRoom) return;
+                        const denied = Boolean(err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError'));
+                        if (!denied) {
+                            try {
+                                window.logClientError?.('Voice Live Media Device Error', formatErrorReason(err), {
+                                    room_id: _live.roomId
+                                });
+                            } catch (e) {}
+                        }
+                    });
                 }
                 if (RoomEvent.ParticipantConnected) {
                     lkRoom.on(RoomEvent.ParticipantConnected, () => {
@@ -866,8 +989,20 @@
                     });
                 }
                 if (RoomEvent.Disconnected) {
-                    lkRoom.on(RoomEvent.Disconnected, () => {
+                    lkRoom.on(RoomEvent.Disconnected, (reason) => {
                         if (_live.room !== lkRoom) return;
+                        const disconnectedRoomId = _live.roomId;
+                        const roomNow = window.currentRoomState;
+                        const cfgNow = getRoomVoiceConfig(roomNow);
+                        const isSoloNow = typeof window.isSoloGame === 'function' ? window.isSoloGame() : (getRoomHumanCount() <= 1);
+                        const unexpected = Boolean(roomNow) && cfgNow.mode === 'live' && !isSoloNow && getRoomHumanCount() >= 2;
+                        if (unexpected) {
+                            try {
+                                window.logClientError?.('Voice Live Unexpected Disconnect', String(reason ?? 'unknown'), {
+                                    room_id: disconnectedRoomId
+                                });
+                            } catch (e) {}
+                        }
                         _live.room = null;
                         disconnectLive('remote_disconnect');
                     });
@@ -883,7 +1018,7 @@
 
             _live.room = lkRoom;
             _live.status = 'connected';
-            _live.roomId = targetRoomId || null;
+            _live.roomId = roomKey;
             _live.roomName = String(tokenRes.room_name || '');
             _live.identity = String(tokenRes.participant_identity || '');
             _live.micEnabled = false;
@@ -891,19 +1026,42 @@
 
             if (typeof lkRoom.startAudio === 'function') {
                 const startP = lkRoom.startAudio();
-                if (startP && typeof startP.catch === 'function') startP.catch(() => {});
+                if (startP && typeof startP.catch === 'function') {
+                    startP.catch((err) => {
+                        if (_live.room !== lkRoom) return;
+                        if (!_live.audioMuted && (isAutoplayNotAllowedError(err) || lkRoom.canPlaybackAudio === false)) {
+                            markLivePlaybackBlocked();
+                        }
+                    });
+                }
+            }
+            if (lkRoom.canPlaybackAudio === false && !_live.audioMuted) {
+                markLivePlaybackBlocked();
             }
 
-            if (window.ThemeManager?.triggerHaptic) {
+            if (!isAuto && window.ThemeManager?.triggerHaptic) {
                 window.ThemeManager.triggerHaptic('notification', 'success');
             }
             notifyLiveStateChange();
             return true;
         } catch (err) {
             if (myToken !== _live.connectToken) return false;
+            try {
+                window.logClientError?.('Voice Live Connect Failed', formatErrorReason(err), {
+                    room_id: targetRoomId,
+                    auto: isAuto
+                });
+            } catch (e) {}
             disconnectLive('connect_error');
-            if (typeof window.showToast === 'function') {
-                window.showToast(err?.message || 'Не удалось подключиться к эфиру', 'warning');
+            if (!isAuto) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(err?.message || 'Не удалось подключиться к эфиру', 'warning');
+                }
+            } else if (_liveAutoJoinState.attempts >= LIVE_AUTO_MAX_ATTEMPTS && !_liveAutoJoinState.toastShown) {
+                _liveAutoJoinState.toastShown = true;
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Эфир временно недоступен', 'info');
+                }
             }
             return false;
         }
@@ -950,8 +1108,15 @@
             _live.micEnabled = false;
             _live.localSpeaking = false;
             notifyLiveStateChange();
+            const denied = Boolean(err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError'));
+            if (!denied) {
+                try {
+                    window.logClientError?.('Voice Live Mic Failed', formatErrorReason(err), {
+                        room_id: _live.roomId
+                    });
+                } catch (e) {}
+            }
             if (typeof window.showToast === 'function') {
-                const denied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
                 window.showToast(
                     denied ? 'Разрешите доступ к микрофону для эфира' : 'Не удалось переключить микрофон',
                     'warning'
@@ -965,19 +1130,36 @@
 
     function syncRoomLifecycle() {
         const room = window.currentRoomState;
+        const hasRoom = Boolean(room && typeof room === 'object');
+        const roomId = hasRoom ? getCurrentRoomKey(room) : null;
+        const cfg = hasRoom ? getRoomVoiceConfig(room) : { mode: 'off' };
+
+        if (roomId !== _liveObservedRoomId) {
+            _liveObservedRoomId = roomId;
+            _liveManualOptOutRoomId = null;
+            resetLiveAutoJoinState(roomId);
+            clearPendingLiveAutoJoin();
+        }
+        if (cfg.mode !== _liveObservedVoiceMode) {
+            if (_liveObservedVoiceMode === 'live' || cfg.mode !== 'live') {
+                _liveManualOptOutRoomId = null;
+                resetLiveAutoJoinState(roomId);
+                clearPendingLiveAutoJoin();
+            }
+            _liveObservedVoiceMode = cfg.mode;
+        }
+
         if (_live.status === 'disconnected') {
             return;
         }
-        if (!room || typeof room !== 'object') {
+        if (!hasRoom) {
             disconnectLive('no_room');
             return;
         }
-        const roomId = Number(room.id || window.currentRoomId || 0);
         if (_live.roomId && roomId && _live.roomId !== roomId) {
             disconnectLive('room_changed');
             return;
         }
-        const cfg = getRoomVoiceConfig(room);
         if (cfg.mode !== 'live') {
             disconnectLive('mode_changed');
             return;
@@ -986,6 +1168,65 @@
         if (isSolo || getRoomHumanCount() < 2) {
             disconnectLive('solo');
         }
+    }
+
+    function maybeAutoConnectLive() {
+        if (window.__VOICE_DOCK_DISABLE_AUTO_JOIN) return;
+        if (typeof window.apiRequest !== 'function') return;
+        if (!isGameScreenActive()) {
+            clearPendingLiveAutoJoin();
+            return;
+        }
+
+        const room = window.currentRoomState;
+        if (!room || typeof room !== 'object') return;
+        const cfg = getRoomVoiceConfig(room);
+        if (cfg.mode !== 'live') {
+            clearPendingLiveAutoJoin();
+            return;
+        }
+
+        const isSolo = typeof window.isSoloGame === 'function' ? window.isSoloGame() : (getRoomHumanCount() <= 1);
+        if (isSolo || getRoomHumanCount() < 2) {
+            clearPendingLiveAutoJoin();
+            return;
+        }
+
+        if (_live.status !== 'disconnected') return;
+
+        const roomKey = getCurrentRoomKey(room);
+        if (roomKey !== null && _liveManualOptOutRoomId === roomKey) return;
+
+        if (_liveAutoJoinState.roomId !== roomKey) {
+            resetLiveAutoJoinState(roomKey);
+        }
+        if (_liveAutoJoinState.attempts >= LIVE_AUTO_MAX_ATTEMPTS) return;
+        if (_liveAutoJoinState.lastAttemptAt > 0 && (Date.now() - _liveAutoJoinState.lastAttemptAt) < LIVE_AUTO_BACKOFF_MS) {
+            return;
+        }
+        if (_liveAutoJoinTimer) return;
+
+        _liveAutoJoinTimer = setTimeout(() => {
+            _liveAutoJoinTimer = null;
+            if (window.__VOICE_DOCK_DISABLE_AUTO_JOIN) return;
+            if (typeof window.apiRequest !== 'function') return;
+            if (!isGameScreenActive()) return;
+            if (_live.status !== 'disconnected') return;
+            const latestRoom = window.currentRoomState;
+            const latestCfg = getRoomVoiceConfig(latestRoom);
+            const latestIsSolo = typeof window.isSoloGame === 'function' ? window.isSoloGame() : (getRoomHumanCount() <= 1);
+            if (!latestRoom || latestCfg.mode !== 'live' || latestIsSolo || getRoomHumanCount() < 2) return;
+            const latestRoomKey = getCurrentRoomKey(latestRoom);
+            if (latestRoomKey !== null && _liveManualOptOutRoomId === latestRoomKey) return;
+            if (_liveAutoJoinState.roomId !== latestRoomKey) {
+                resetLiveAutoJoinState(latestRoomKey);
+            }
+            if (_liveAutoJoinState.attempts >= LIVE_AUTO_MAX_ATTEMPTS) return;
+            if (_liveAutoJoinState.lastAttemptAt > 0 && (Date.now() - _liveAutoJoinState.lastAttemptAt) < LIVE_AUTO_BACKOFF_MS) {
+                return;
+            }
+            connectLive({ auto: true });
+        }, 0);
     }
 
     // === AUDIO UNLOCK ===
@@ -1010,6 +1251,50 @@
                     resumePromise.catch(() => {});
                 }
             } catch (e) {}
+        }
+
+        // Wake blocked LiveKit WebRTC playback on iOS WKWebView inside user gesture
+        if (_live.status === 'connected' && _live.room && !_live.audioMuted) {
+            let hasPausedLiveEl = false;
+            _live.audioElements.forEach((el) => {
+                if (el && el.paused) hasPausedLiveEl = true;
+            });
+            const activeRoom = _live.room;
+            const needsLiveWake = Boolean(_live.playbackBlocked)
+                || activeRoom.canPlaybackAudio === false
+                || hasPausedLiveEl;
+            if (needsLiveWake) {
+                const wakePromises = [];
+                if (typeof activeRoom.startAudio === 'function') {
+                    try {
+                        const sp = activeRoom.startAudio();
+                        if (sp && typeof sp.then === 'function') wakePromises.push(sp);
+                    } catch (e) {}
+                }
+                _live.audioElements.forEach((el) => {
+                    if (!el || typeof el.play !== 'function') return;
+                    if (el.paused || _live.playbackBlocked || activeRoom.canPlaybackAudio === false) {
+                        try {
+                            el.muted = false;
+                            const ep = el.play();
+                            if (ep && typeof ep.then === 'function') wakePromises.push(ep);
+                        } catch (e) {}
+                    }
+                });
+                if (wakePromises.length > 0) {
+                    Promise.all(wakePromises).then(() => {
+                        if (_live.room !== activeRoom) return;
+                        if (activeRoom.canPlaybackAudio !== false) {
+                            const wasBlocked = _live.playbackBlocked;
+                            _live.playbackBlocked = false;
+                            if (wasBlocked) notifyLiveStateChange();
+                        }
+                    }).catch(() => {});
+                } else if (activeRoom.canPlaybackAudio !== false && _live.playbackBlocked) {
+                    _live.playbackBlocked = false;
+                    notifyLiveStateChange();
+                }
+            }
         }
 
         if (_audioUnlocked) return;
@@ -2730,7 +3015,13 @@
         if (vis.visible && isGameActive) {
             container.style.display = 'block';
             applyDockPosition(container);
+            if (vis.voiceKind === 'live') {
+                maybeAutoConnectLive();
+            } else {
+                clearPendingLiveAutoJoin();
+            }
         } else {
+            clearPendingLiveAutoJoin();
             container.style.display = 'none';
             container.classList.remove('expanded');
             hidePttHintPopover();

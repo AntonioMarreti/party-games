@@ -751,6 +751,223 @@ function run() {
             console.log('✓ 6. 16kHz PCM WAV encoder, iOS unlockAudio/interrupted resume, WebAudio playback, fallback & diagnostics');
         }
 
+        // 7. LiveKit auto-join silent listener on #screen-game, user_leave opt-out & manual reset, offscreen sink, iOS unlockAudio wake & error logging
+        {
+            const envAuto = createEnv();
+            const clientErrors = [];
+            let hapticCalls = 0;
+            envAuto.window.logClientError = (title, stack, ctx) => {
+                clientErrors.push({ title, stack, ctx });
+            };
+            envAuto.window.ThemeManager.triggerHaptic = () => { hapticCalls++; };
+            envAuto.window.globalUser = { id: 1, first_name: 'Host' };
+            envAuto.window.currentGamePlayers = [
+                { id: 1, first_name: 'Host', is_bot: 0 },
+                { id: 2, first_name: 'Maria', is_bot: 0 }
+            ];
+            envAuto.window.currentRoomState = { id: 77, voice_mode: 'live', voice_call_url: null };
+
+            const lkStats = {
+                connectCalls: 0,
+                startAudioCalls: 0,
+                micCalls: 0,
+                failMic: false,
+                failAudioPlay: true,
+                handlers: {},
+                lastRoom: null,
+                audioElPlays: 0
+            };
+
+            class MockAutoLiveKitRoom {
+                constructor() {
+                    this.canPlaybackAudio = !lkStats.failAudioPlay;
+                    this.remoteParticipants = new Map([['u_2', { identity: 'u_2', name: 'Maria' }]]);
+                    this.localParticipant = {
+                        isMicrophoneEnabled: false,
+                        audioTrackPublications: new Map(),
+                        async setMicrophoneEnabled(enabled) {
+                            lkStats.micCalls++;
+                            if (lkStats.failMic) {
+                                const err = new Error('Hardware audio bus error');
+                                err.name = 'NotReadableError';
+                                throw err;
+                            }
+                            this.isMicrophoneEnabled = Boolean(enabled);
+                        }
+                    };
+                    lkStats.lastRoom = this;
+                }
+                on(ev, fn) { lkStats.handlers[ev] = fn; }
+                async connect() { lkStats.connectCalls++; }
+                async startAudio() {
+                    lkStats.startAudioCalls++;
+                    if (lkStats.failAudioPlay) {
+                        this.canPlaybackAudio = false;
+                        const err = new Error('The request is not allowed by the user agent');
+                        err.name = 'NotAllowedError';
+                        throw err;
+                    }
+                    this.canPlaybackAudio = true;
+                }
+                async disconnect() {}
+            }
+
+            envAuto.window.LivekitClient = {
+                Room: MockAutoLiveKitRoom,
+                RoomEvent: {
+                    TrackSubscribed: 'trackSubscribed',
+                    TrackUnsubscribed: 'trackUnsubscribed',
+                    AudioPlaybackChanged: 'audioPlaybackChanged',
+                    MediaDevicesError: 'mediaDevicesError',
+                    ParticipantConnected: 'participantConnected',
+                    ParticipantDisconnected: 'participantDisconnected',
+                    ActiveSpeakersChanged: 'activeSpeakersChanged',
+                    LocalTrackPublished: 'localTrackPublished',
+                    LocalTrackUnpublished: 'localTrackUnpublished',
+                    TrackMuted: 'trackMuted',
+                    TrackUnmuted: 'trackUnmuted',
+                    Reconnecting: 'reconnecting',
+                    Reconnected: 'reconnected',
+                    Disconnected: 'disconnected'
+                },
+                Track: { Kind: { Audio: 'audio' } }
+            };
+
+            // 7A. Auto-join on #screen-game as silent listener (deferred via setTimeout 0, no mic, no victory haptic)
+            envAuto.window.updateReactionToolbarVisibility();
+            assert.strictEqual(lkStats.connectCalls, 0, 'auto-join is deferred so synchronous render checks remain intact');
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(lkStats.connectCalls, 1, 'auto-join connects on #screen-game in live mode');
+            assert.strictEqual(lkStats.micCalls, 0, 'auto-join never requests microphone');
+            assert.strictEqual(hapticCalls, 0, 'auto-join suppresses victory haptic');
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().connected, true);
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().micEnabled, false);
+
+            // 7B. Offscreen #voice-live-audio-sink (NO display:none) + NotAllowedError sets playbackBlocked + unlockAudio wakes LiveKit
+            const remoteAudioEl = envAuto.document.createElement('audio');
+            remoteAudioEl.paused = true;
+            remoteAudioEl.muted = false;
+            remoteAudioEl.play = () => {
+                lkStats.audioElPlays++;
+                if (lkStats.failAudioPlay) {
+                    const err = new Error('The request is not allowed by the user agent');
+                    err.name = 'NotAllowedError';
+                    return Promise.reject(err);
+                }
+                remoteAudioEl.paused = false;
+                return Promise.resolve();
+            };
+            lkStats.handlers.trackSubscribed({
+                sid: 'TR_remote_1',
+                kind: 'audio',
+                attach: () => remoteAudioEl,
+                detach: () => [remoteAudioEl]
+            }, { trackSid: 'TR_remote_1' });
+            await new Promise(r => setTimeout(r, 15));
+
+            const sink = envAuto.document.getElementById('voice-live-audio-sink');
+            assert.ok(sink, '#voice-live-audio-sink created');
+            assert.notStrictEqual(sink.style.display, 'none', '#voice-live-audio-sink must NOT use display:none');
+            assert.strictEqual(sink.style.position, 'fixed', '#voice-live-audio-sink uses offscreen fixed positioning');
+            assert.strictEqual(sink.style.left, '-9999px', '#voice-live-audio-sink positioned offscreen');
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().playbackBlocked, true, 'playbackBlocked set on NotAllowedError');
+            assert.strictEqual(
+                envAuto.toasts.filter(t => t.msg.includes('звук эфира')).length,
+                1,
+                'playback-blocked toast shown at most once per connection'
+            );
+
+            // User taps anywhere -> unlockAudio() calls startAudio() and el.play(), clearing playbackBlocked
+            lkStats.failAudioPlay = false;
+            const startCallsBefore = lkStats.startAudioCalls;
+            const elPlaysBefore = lkStats.audioElPlays;
+            envAuto.window.VoiceDock.unlockAudio();
+            await new Promise(r => setTimeout(r, 15));
+            assert.ok(lkStats.startAudioCalls > startCallsBefore, 'unlockAudio calls room.startAudio()');
+            assert.ok(lkStats.audioElPlays > elPlaysBefore, 'unlockAudio retries el.play() on attached live audio');
+            assert.strictEqual(remoteAudioEl.paused, false, 'remote audio element unpaused after unlockAudio');
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().playbackBlocked, false, 'playbackBlocked cleared after unlockAudio');
+
+            // 7C. Technical mic failure & unexpected disconnect log via window.logClientError
+            lkStats.failMic = true;
+            await envAuto.window.VoiceDock.toggleLiveMic();
+            assert.ok(
+                clientErrors.some(e => e.title === 'Voice Live Mic Failed' && e.ctx.room_id === 77),
+                'non-permission mic error logged via logClientError'
+            );
+
+            lkStats.handlers.disconnected('SIGNAL_CLOSE');
+            assert.ok(
+                clientErrors.some(e => e.title === 'Voice Live Unexpected Disconnect' && e.stack === 'SIGNAL_CLOSE' && e.ctx.room_id === 77),
+                'unexpected disconnect logged via logClientError'
+            );
+
+            // 7D. Manual disconnectLive('user_leave') blocks auto-rejoin in same room, manual connectLive resets opt-out
+            await envAuto.window.VoiceDock.connectLive({ auto: false });
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().connected, true);
+            envAuto.window.VoiceDock.disconnectLive('user_leave');
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().connected, false);
+            const connectsAfterOptOut = lkStats.connectCalls;
+            envAuto.window.updateReactionToolbarVisibility();
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(lkStats.connectCalls, connectsAfterOptOut, 'disconnectLive("user_leave") prevents auto-rejoin in same room');
+
+            // Lobby leave button source check: passes 'user_leave'
+            const lobbyStageSrc = fs.readFileSync(path.join(ROOT, 'js/modules/lobby-stage.js'), 'utf8');
+            assert.ok(
+                lobbyStageSrc.includes("window.VoiceDock.disconnectLive('user_leave')"),
+                'lobby-stage.js passes user_leave to VoiceDock.disconnectLive'
+            );
+
+            // Switching mode live -> ptt -> live resets opt-out and enables auto-join again
+            envAuto.window.currentRoomState.voice_mode = 'ptt';
+            envAuto.window.updateReactionToolbarVisibility();
+            envAuto.window.currentRoomState.voice_mode = 'live';
+            envAuto.window.updateReactionToolbarVisibility();
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().connected, true, 'mode switch live->ptt->live resets opt-out and auto-joins');
+
+            // Switching roomId resets opt-out and auto-joins new room
+            envAuto.window.VoiceDock.disconnectLive('user_leave');
+            envAuto.window.currentRoomState = { id: 78, voice_mode: 'live', voice_call_url: null };
+            envAuto.window.updateReactionToolbarVisibility();
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().connected, true, 'new roomId auto-joins cleanly');
+            assert.strictEqual(envAuto.window.VoiceDock.getLiveState().roomId, 78, 'connected to new roomId 78');
+
+            // 7E. Connect error logs Voice Live Connect Failed & backoff prevents polling storm
+            envAuto.window.VoiceDock.disconnectLive('user_leave');
+            envAuto.window.currentRoomState = { id: 79, voice_mode: 'live', voice_call_url: null };
+            let failedTokenCalls = 0;
+            envAuto.window.apiRequest = async () => {
+                failedTokenCalls++;
+                return { status: 'error', message: 'Token failed' };
+            };
+            envAuto.window.updateReactionToolbarVisibility();
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(failedTokenCalls, 1, 'first auto-join attempt fails once');
+            assert.ok(
+                clientErrors.some(e => e.title === 'Voice Live Connect Failed' && e.ctx.room_id === 79 && e.ctx.auto === true),
+                'auto connect failure logged via logClientError'
+            );
+            // Repeated 3s polling ticks must NOT storm token requests during 20s backoff
+            envAuto.window.updateReactionToolbarVisibility();
+            envAuto.window.updateReactionToolbarVisibility();
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(failedTokenCalls, 1, 'backoff prevents immediate retry storm on repeated state polls');
+
+            // Manual connectLive({ auto: false }) bypasses backoff & logs auto: false
+            const okFail = await envAuto.window.VoiceDock.connectLive({ auto: false });
+            assert.strictEqual(okFail, false);
+            assert.strictEqual(failedTokenCalls, 2, 'manual connectLive tries immediately');
+            assert.ok(
+                clientErrors.some(e => e.title === 'Voice Live Connect Failed' && e.ctx.room_id === 79 && e.ctx.auto === false),
+                'manual connect failure logged via logClientError'
+            );
+
+            console.log('✓ 7. LiveKit auto-join, user_leave opt-out, offscreen sink, iOS unlockAudio wake & error logging');
+        }
+
         console.log('ALL VOICE WAVE 1 & 2 JS TESTS PASSED!');
     })();
 }

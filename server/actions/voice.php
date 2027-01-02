@@ -646,6 +646,7 @@ function action_get_live_voice_token($pdo, $user, $data, array $options = [])
 
     $cfg = moodonVoiceGetLiveKitConfig($options);
     if ($cfg === null) {
+        TelegramLogger::log('Voice Live Config Missing', ['user_id' => $userId]);
         sendError('Живой эфир временно недоступен на сервере');
         return;
     }

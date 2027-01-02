@@ -16,9 +16,13 @@ define('PUBLIC_BOT_USERNAME', 'moodonapp');
 if (!class_exists('TelegramLogger')) {
     class TelegramLogger
     {
+        public static array $logs = [];
         public static function logEvent($channel, $message, $payload = []): void {}
         public static function logError($channel, $error = [], $context = []): void {}
-        public static function log($message, $context = []): void {}
+        public static function log($message, $context = []): void
+        {
+            self::$logs[] = ['message' => (string) $message, 'context' => is_array($context) ? $context : []];
+        }
         public static function sendAnalytics($event, $details = ''): void {}
     }
 }
@@ -250,12 +254,21 @@ try {
     // Add second human to room 42
     $pdo->exec("INSERT INTO room_players (room_id, user_id, is_host, is_bot, is_ready) VALUES (42, 2, 0, 0, 1)");
 
-    // 3. Missing config guard (no constants defined and empty options)
+    // 3. Missing config guard (no constants defined and empty options) + TelegramLogger::log
+    TelegramLogger::$logs = [];
     expectV2Error(
         fn() => action_get_live_voice_token($pdo, $hostUser, [], ['now' => 1700000000]),
         'временно недоступен',
         'missing LiveKit config rejected'
     );
+    $foundMissingLog = false;
+    foreach (TelegramLogger::$logs as $entry) {
+        if ($entry['message'] === 'Voice Live Config Missing' && (($entry['context']['user_id'] ?? null) === 1)) {
+            $foundMissingLog = true;
+            break;
+        }
+    }
+    assertV2($foundMissingLog, 'missing LiveKit config logs Voice Live Config Missing with user_id via TelegramLogger::log');
 
     // 4. Outsider guard: user 3 is in room 43, tries to request room 42
     expectV2Error(
