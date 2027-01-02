@@ -174,6 +174,17 @@
                 <i class="bi bi-chevron-right profile-menu-chevron" aria-hidden="true"></i>
             </button>
 
+            <!-- Community Chat -->
+            <button type="button" id="profile-community-chat-row" class="btn-unstyled settings-item clickable profile-menu-row" onclick="openCommunityChat(event)">
+                <div class="profile-menu-main">
+                    <div class="profile-menu-icon profile-menu-icon-community">
+                        <i class="bi bi-telegram fs-5" aria-hidden="true"></i>
+                    </div>
+                    <span class="profile-menu-title">Чат игроков</span>
+                </div>
+                <i class="bi bi-chevron-right profile-menu-chevron" aria-hidden="true"></i>
+            </button>
+
             <!-- Donate -->
             <button type="button" class="btn-unstyled settings-item clickable profile-menu-row" onclick="showScreen('donate')">
                 <div class="profile-menu-main">

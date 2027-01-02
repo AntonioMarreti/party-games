@@ -1855,6 +1855,12 @@ body.dark-mode .menu-btn-item i.bi-chevron-right {
     text-align: center;
 }
 
+.profile-menu-icon-community {
+    color: #0284c7;
+    background: rgba(2, 132, 199, 0.1);
+    border-color: rgba(2, 132, 199, 0.2);
+}
+
 .profile-menu-icon-donate {
     color: #e11d48;
     background: rgba(225, 29, 72, 0.1);
@@ -1897,6 +1903,13 @@ body.dark-mode .profile-menu-chevron,
 body.tg-dark-theme.dark-mode .profile-menu-chevron {
     color: var(--text-muted);
     opacity: 0.9;
+}
+
+body.dark-mode .profile-menu-icon-community,
+body.tg-dark-theme.dark-mode .profile-menu-icon-community {
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.24);
 }
 
 body.dark-mode .profile-menu-icon-donate,

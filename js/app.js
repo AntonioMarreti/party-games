@@ -760,6 +760,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.selectedGameId = AVAILABLE_GAMES[0].id;
     }
 
+    if (typeof window.syncHomeCommunityBannerVisibility === 'function') {
+        window.syncHomeCommunityBannerVisibility();
+    }
+
     if (window.ThemeManager && window.ThemeManager.loadSettings) window.ThemeManager.loadSettings();
     if (window.UIManager && window.UIManager.setupModalClosing) window.UIManager.setupModalClosing();
 
@@ -1439,5 +1443,51 @@ window.tryGameNow = async function (gameId) {
         await window.quickCreateRoom({ gameType: gameId });
     } else if (window.createRoom) {
         await createRoom();
+    }
+};
+
+window.MOODON_COMMUNITY_CHAT_URL = 'https://t.me/+4fQTfBtAm8U0MGFi';
+const HOME_COMMUNITY_BANNER_STORAGE_KEY = 'moodon_hide_community_banner_v1';
+
+window.syncHomeCommunityBannerVisibility = function () {
+    const section = document.getElementById('home-community-chat-section');
+    if (!section) return;
+    let isHidden = false;
+    try {
+        isHidden = window.localStorage?.getItem(HOME_COMMUNITY_BANNER_STORAGE_KEY) === '1';
+    } catch (_) {
+        isHidden = false;
+    }
+    section.hidden = isHidden;
+};
+
+window.openCommunityChat = function (event) {
+    if (event) {
+        event.stopPropagation?.();
+    }
+    window.triggerHaptic?.('impact', 'light');
+    const url = window.MOODON_COMMUNITY_CHAT_URL;
+    const tg = window.Telegram?.WebApp;
+    if (tg && tg.__PGB_MOCK !== true && typeof tg.openTelegramLink === 'function') {
+        tg.openTelegramLink(url);
+        return;
+    }
+    const opened = window.open(url, '_blank', 'noopener');
+    if (!opened) {
+        window.location.href = url;
+    }
+};
+
+window.dismissHomeCommunityBanner = function (event) {
+    event?.stopPropagation?.();
+    event?.preventDefault?.();
+    try {
+        window.localStorage?.setItem(HOME_COMMUNITY_BANNER_STORAGE_KEY, '1');
+    } catch (_) {
+        // Ignore storage restrictions in private webviews
+    }
+    const section = document.getElementById('home-community-chat-section');
+    if (section) {
+        section.hidden = true;
     }
 };

@@ -1369,6 +1369,12 @@ async function loadPublicRooms() {
             <div class="public-room-card public-room-empty rooms-empty-card text-center">
                  <div class="rooms-empty-icon text-primary"><i class="bi bi-people"></i></div>
                  <div class="rooms-empty-title">Сейчас никто не ждёт игроков</div>
+                 <div class="rooms-empty-text">Загляните в общий чат — там легко позвать соперников на вечер.</div>
+                 <div class="rooms-empty-actions">
+                    <button type="button" class="btn btn-outline-primary rounded-pill px-4" onclick="openCommunityChat(event)">
+                        <i class="bi bi-telegram me-1" aria-hidden="true"></i>Найти компанию в чате
+                    </button>
+                 </div>
             </div>
         `);
         return;

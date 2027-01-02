@@ -93,5 +93,33 @@
                 </div>
             </div>
         </section>
+
+        <section class="home-section" id="home-community-chat-section">
+            <div class="home-community-card" role="button" tabindex="0" onclick="openCommunityChat(event)"
+                onkeydown="if ((event.key === 'Enter' || event.key === ' ') && !event.target?.closest?.('.home-community-dismiss')) { event.preventDefault(); openCommunityChat(event); }">
+                <div class="home-community-icon" aria-hidden="true">
+                    <i class="bi bi-telegram" aria-hidden="true"></i>
+                </div>
+                <div class="home-community-copy">
+                    <span class="home-community-title">Чат игроков Mood On</span>
+                    <span class="home-community-desc">Поиск компании, идеи и свежие обновления</span>
+                </div>
+                <div class="home-community-tail">
+                    <i class="bi bi-chevron-right home-community-chevron" aria-hidden="true"></i>
+                    <button type="button" class="btn-unstyled home-community-dismiss"
+                        onclick="dismissHomeCommunityBanner(event)" aria-label="Скрыть плашку чата" title="Скрыть">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+        <script>
+            try {
+                if (window.localStorage && localStorage.getItem('moodon_hide_community_banner_v1') === '1') {
+                    var el = document.getElementById('home-community-chat-section');
+                    if (el) el.hidden = true;
+                }
+            } catch (_) {}
+        </script>
     </div>
 </div>
