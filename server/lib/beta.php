@@ -377,7 +377,7 @@ function betaForward(?array $session, string $key): never
     if ($action === 'get_voice_clip') {
         $rawResp = betaApiRaw($params);
         $ct = strtolower(trim(explode(';', $rawResp['content_type'], 2)[0]));
-        if ($rawResp['code'] === 200 && in_array($ct, ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/aac'], true)) {
+        if ($rawResp['code'] === 200 && in_array($ct, ['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/aac'], true)) {
             header('Content-Type: ' . $ct);
             header('Content-Length: ' . strlen($rawResp['body']));
             header('Cache-Control: private, max-age=60, no-transform');

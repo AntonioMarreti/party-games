@@ -2,12 +2,13 @@
 
 require_once __DIR__ . '/../lib/schema_ensure.php';
 
-const MOODON_VOICE_MAX_BYTES = 98304; // 96 KB
+const MOODON_VOICE_MAX_BYTES = 393216; // 384 KB
 const MOODON_VOICE_MAX_DURATION_MS = 8500; // 8.5 seconds
 const MOODON_VOICE_RATE_LIMIT_SEC = 2.5;
 const MOODON_VOICE_TTL_SEC = 60;
 const MOODON_VOICE_LIVE_TOKEN_TTL_SEC = 7200; // 2 hours
 const MOODON_VOICE_ALLOWED_MIMES = [
+    'audio/wav',
     'audio/webm',
     'audio/ogg',
     'audio/mp4',
@@ -47,7 +48,24 @@ function moodonVoiceNormalizeMime(string $rawMime): ?string
     if ($clean === '') {
         return null;
     }
+    if ($clean === 'audio/x-wav' || $clean === 'audio/wave') {
+        $clean = 'audio/wav';
+    }
     return in_array($clean, MOODON_VOICE_ALLOWED_MIMES, true) ? $clean : null;
+}
+
+function moodonVoiceLogUploadRejection(int $roomId, int $userId, string $reason, string $mime = '', int $size = 0): void
+{
+    if (!class_exists('TelegramLogger')) {
+        return;
+    }
+    TelegramLogger::log('Voice PTT Upload Rejected', [
+        'room_id' => $roomId,
+        'user_id' => $userId,
+        'reason' => $reason,
+        'mime' => substr(trim($mime), 0, 64),
+        'size' => $size,
+    ]);
 }
 
 function moodonVoiceValidatePayloadBytes(string $bytes, string $mime): bool
@@ -69,6 +87,9 @@ function moodonVoiceValidatePayloadBytes(string $bytes, string $mime): bool
         return false;
     }
 
+    if ($mime === 'audio/wav') {
+        return $len >= 44 && substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WAVE';
+    }
     if ($mime === 'audio/webm') {
         return substr($bytes, 0, 4) === "\x1A\x45\xDF\xA3";
     }
@@ -76,14 +97,14 @@ function moodonVoiceValidatePayloadBytes(string $bytes, string $mime): bool
         return substr($bytes, 0, 4) === 'OggS';
     }
     if ($mime === 'audio/mp4') {
-        return $len >= 8 && substr($bytes, 4, 4) === 'ftyp';
+        return $len >= 8 && in_array(substr($bytes, 4, 4), ['ftyp', 'styp', 'moof', 'moov'], true);
     }
     if ($mime === 'audio/aac') {
         $b0 = ord($bytes[0]);
         $b1 = ord($bytes[1]);
         $isAdts = ($b0 === 0xFF && ($b1 & 0xF0) === 0xF0);
         $isAdif = substr($bytes, 0, 4) === 'ADIF';
-        $isMp4Box = ($len >= 8 && substr($bytes, 4, 4) === 'ftyp');
+        $isMp4Box = ($len >= 8 && in_array(substr($bytes, 4, 4), ['ftyp', 'styp', 'moof', 'moov'], true));
         return $isAdts || $isAdif || $isMp4Box;
     }
 
@@ -234,36 +255,37 @@ function moodonVoiceResolveUploadedClip(array $data, array $options = []): array
 
     $file = $_FILES['clip'] ?? ($_FILES['audio'] ?? null);
     if (!is_array($file) || !isset($file['tmp_name'])) {
-        return ['ok' => false, 'message' => 'Не передан аудиофайл'];
+        return ['ok' => false, 'reason' => 'missing_file', 'message' => 'Не передан аудиофайл'];
     }
 
+    $rawMime = trim((string) ($data['mime'] ?? ($file['type'] ?? '')));
     $err = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
     if ($err !== UPLOAD_ERR_OK) {
         if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
-            return ['ok' => false, 'message' => 'Аудиоклип превышает 96 КБ'];
+            return ['ok' => false, 'reason' => 'upload_ini_size', 'mime' => $rawMime, 'size' => (int) ($file['size'] ?? 0), 'message' => 'Аудиоклип превышает 384 КБ'];
         }
-        return ['ok' => false, 'message' => 'Ошибка загрузки аудиоклипа'];
+        return ['ok' => false, 'reason' => 'upload_error_' . $err, 'mime' => $rawMime, 'size' => (int) ($file['size'] ?? 0), 'message' => 'Ошибка загрузки аудиоклипа'];
     }
 
     $size = (int) ($file['size'] ?? 0);
     if ($size <= 0) {
-        return ['ok' => false, 'message' => 'Пустой аудиоклип'];
+        return ['ok' => false, 'reason' => 'empty_file', 'mime' => $rawMime, 'size' => 0, 'message' => 'Пустой аудиоклип'];
     }
     if ($size > MOODON_VOICE_MAX_BYTES) {
-        return ['ok' => false, 'message' => 'Аудиоклип превышает 96 КБ'];
+        return ['ok' => false, 'reason' => 'size_exceeded', 'mime' => $rawMime, 'size' => $size, 'message' => 'Аудиоклип превышает 384 КБ'];
     }
 
     $tmpName = (string) $file['tmp_name'];
     if ($tmpName === '' || !is_file($tmpName)) {
-        return ['ok' => false, 'message' => 'Временный аудиофайл не найден'];
+        return ['ok' => false, 'reason' => 'tmp_file_missing', 'mime' => $rawMime, 'size' => $size, 'message' => 'Временный аудиофайл не найден'];
     }
     if (empty($options['allow_non_uploaded_file']) && !is_uploaded_file($tmpName)) {
-        return ['ok' => false, 'message' => 'Некорректная загрузка аудиофайла'];
+        return ['ok' => false, 'reason' => 'not_uploaded_file', 'mime' => $rawMime, 'size' => $size, 'message' => 'Некорректная загрузка аудиофайла'];
     }
 
     $bytes = @file_get_contents($tmpName);
     if (!is_string($bytes) || $bytes === '') {
-        return ['ok' => false, 'message' => 'Не удалось прочитать аудиоклип'];
+        return ['ok' => false, 'reason' => 'read_failed', 'mime' => $rawMime, 'size' => $size, 'message' => 'Не удалось прочитать аудиоклип'];
     }
 
     $mimeCandidate = trim((string) ($data['mime'] ?? ''));
@@ -335,6 +357,13 @@ function action_send_voice_clip($pdo, $user, $data, array $options = [])
 
     $upload = moodonVoiceResolveUploadedClip($data, $options);
     if (!$upload['ok']) {
+        moodonVoiceLogUploadRejection(
+            $roomId,
+            $userId,
+            (string) ($upload['reason'] ?? 'upload_failed'),
+            (string) ($upload['mime'] ?? ($data['mime'] ?? '')),
+            (int) ($upload['size'] ?? 0)
+        );
         sendError($upload['message']);
         return;
     }
@@ -342,23 +371,51 @@ function action_send_voice_clip($pdo, $user, $data, array $options = [])
     $bytes = (string) $upload['bytes'];
     $size = strlen($bytes);
     if ($size <= 0 || $size > MOODON_VOICE_MAX_BYTES) {
-        sendError('Аудиоклип превышает 96 КБ');
+        moodonVoiceLogUploadRejection(
+            $roomId,
+            $userId,
+            $size <= 0 ? 'empty_payload' : 'size_exceeded',
+            (string) ($upload['mime'] ?? ''),
+            $size
+        );
+        sendError('Аудиоклип превышает 384 КБ');
         return;
     }
 
     $mime = moodonVoiceNormalizeMime((string) $upload['mime']);
     if ($mime === null) {
+        moodonVoiceLogUploadRejection(
+            $roomId,
+            $userId,
+            'unsupported_mime',
+            (string) ($upload['mime'] ?? ''),
+            $size
+        );
         sendError('Неподдерживаемый формат аудио');
         return;
     }
 
     if (!moodonVoiceValidatePayloadBytes($bytes, $mime)) {
+        moodonVoiceLogUploadRejection(
+            $roomId,
+            $userId,
+            'invalid_payload_bytes',
+            $mime,
+            $size
+        );
         sendError('Повреждённый или некорректный аудиоклип');
         return;
     }
 
     $storageDir = moodonVoiceGetStorageDir($options['storage_dir'] ?? null);
     if (!is_dir($storageDir) || !is_writable($storageDir)) {
+        moodonVoiceLogUploadRejection(
+            $roomId,
+            $userId,
+            'storage_unavailable',
+            $mime,
+            $size
+        );
         sendError('Временное хранилище рации недоступно');
         return;
     }
@@ -395,6 +452,7 @@ function action_send_voice_clip($pdo, $user, $data, array $options = [])
     if ($writtenBin === false || $writtenMeta === false) {
         @unlink($binPath);
         @unlink($metaPath);
+        moodonVoiceLogUploadRejection($roomId, $userId, 'storage_write_failed', $mime, $size);
         sendError('Не удалось сохранить аудиоклип');
         return;
     }
@@ -452,6 +510,7 @@ function action_get_voice_clip($pdo, $user, $data, array $options = [])
     $nowInt = isset($options['now']) ? (int) floor((float) $options['now']) : time();
     $meta = moodonVoiceLoadClipMeta($storageDir, $clipId, MOODON_VOICE_TTL_SEC, $nowInt);
     if ($meta === null) {
+        error_log(sprintf('VOICE_PTT_GET_MISS: status=404 reason=meta_missing_or_expired clip_id=%s user_id=%d', $clipId, $userId));
         if (!headers_sent()) {
             http_response_code(404);
         }
@@ -461,6 +520,7 @@ function action_get_voice_clip($pdo, $user, $data, array $options = [])
 
     $roomId = (int) ($meta['room_id'] ?? 0);
     if ($roomId <= 0 || !moodonVoiceUserInRoom($pdo, $roomId, $userId)) {
+        error_log(sprintf('VOICE_PTT_GET_MISS: status=403 reason=not_in_room clip_id=%s room_id=%d user_id=%d', $clipId, $roomId, $userId));
         if (!headers_sent()) {
             http_response_code(403);
         }
@@ -471,6 +531,7 @@ function action_get_voice_clip($pdo, $user, $data, array $options = [])
     $binPath = (string) $meta['bin_path'];
     $bytes = @file_get_contents($binPath);
     if (!is_string($bytes) || $bytes === '') {
+        error_log(sprintf('VOICE_PTT_GET_MISS: status=404 reason=bin_missing clip_id=%s room_id=%d user_id=%d', $clipId, $roomId, $userId));
         if (!headers_sent()) {
             http_response_code(404);
         }

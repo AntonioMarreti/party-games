@@ -559,6 +559,198 @@ function run() {
         assert.strictEqual(env.window.VoiceDock.getLiveState().connected, false);
 
         console.log('✓ 5. LiveKit lazy-load, listener-first join, mic options, seamless hide(), speakers & cleanup');
+
+        // 6. Cross-platform PTT: 16kHz PCM WAV encoder, iOS unlockAudio/interrupted resume, WebAudio playback + fallback & diagnostics
+        {
+            const envPtt = createEnv();
+            const clientErrors = [];
+            envPtt.window.logClientError = (title, stack, ctx) => {
+                clientErrors.push({ title, stack, ctx });
+            };
+            envPtt.window.globalUser = { id: 1, first_name: 'Host' };
+            envPtt.window.currentGamePlayers = [
+                { id: 1, first_name: 'Host', is_bot: 0 },
+                { id: 2, first_name: 'Maria', is_bot: 0 }
+            ];
+            envPtt.window.currentRoomState = { id: 10, voice_mode: 'ptt', voice_call_url: null };
+            envPtt.window.updateReactionToolbarVisibility();
+
+            // 6A. 48kHz Float32 -> 16kHz 16-bit mono PCM WAV with box-filter downsampling
+            const chunk48k = new Float32Array(480); // 10ms at 48kHz -> 160 samples at 16kHz
+            for (let i = 0; i < chunk48k.length; i++) {
+                chunk48k[i] = Math.sin((2 * Math.PI * 440 * i) / 48000) * 0.5;
+            }
+            const wavBytes = envPtt.window.VoiceDock.encodePcmToWav16k([chunk48k], 48000, 16000);
+            const wavView = new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength);
+            const ascii = (start, len) => String.fromCharCode(...wavBytes.slice(start, start + len));
+            assert.strictEqual(ascii(0, 4), 'RIFF', 'WAV starts with RIFF');
+            assert.strictEqual(ascii(8, 4), 'WAVE', 'WAV contains WAVE');
+            assert.strictEqual(ascii(12, 4), 'fmt ', 'WAV contains fmt ');
+            assert.strictEqual(wavView.getUint16(20, true), 1, 'WAV format is PCM (1)');
+            assert.strictEqual(wavView.getUint16(22, true), 1, 'WAV is mono (1 channel)');
+            assert.strictEqual(wavView.getUint32(24, true), 16000, 'WAV sample rate is 16000 Hz');
+            assert.strictEqual(wavView.getUint16(34, true), 16, 'WAV bit depth is 16-bit');
+            assert.strictEqual(ascii(36, 4), 'data', 'WAV contains data chunk');
+            assert.strictEqual(wavView.getUint32(40, true), 160 * 2, 'WAV downsampled 480 -> 160 samples (320 bytes)');
+            assert.strictEqual(wavBytes.byteLength, 44 + 320, 'WAV total length = 44 + data bytes');
+
+            // 6B. unlockAudio wakes suspended & interrupted AudioContext on repeated gestures and primes HTMLAudioElement with silent WAV
+            const audioCtxStats = {
+                resumeCalls: 0,
+                silentStarts: 0,
+                decodeCalls: 0,
+                playbackStarts: 0,
+                playbackStops: 0,
+                failDecode: false,
+                instance: null
+            };
+            class MockAudioContext {
+                constructor() {
+                    this.state = 'suspended';
+                    this.sampleRate = 48000;
+                    this.destination = { id: 'dest' };
+                    audioCtxStats.instance = this;
+                }
+                async resume() {
+                    audioCtxStats.resumeCalls++;
+                    this.state = 'running';
+                }
+                createBuffer(ch, len, sr) {
+                    return { numberOfChannels: ch, length: len, sampleRate: sr, duration: len / sr };
+                }
+                createBufferSource() {
+                    const src = {
+                        buffer: null,
+                        onended: null,
+                        connect() {},
+                        disconnect() {},
+                        start() {
+                            if (this.buffer && this.buffer.length === 1) {
+                                audioCtxStats.silentStarts++;
+                            } else {
+                                audioCtxStats.playbackStarts++;
+                                setTimeout(() => { if (typeof this.onended === 'function') this.onended(); }, 5);
+                            }
+                        },
+                        stop() { audioCtxStats.playbackStops++; }
+                    };
+                    return src;
+                }
+                async decodeAudioData(ab) {
+                    audioCtxStats.decodeCalls++;
+                    if (audioCtxStats.failDecode) {
+                        throw new Error('Mock decode failure');
+                    }
+                    return { duration: 0.25, byteLength: ab.byteLength };
+                }
+            }
+            const audioElStats = { playCalls: 0, primedSrc: '', failPlayWithNotAllowed: false };
+            class MockAudio {
+                constructor() {
+                    this.playsInline = false;
+                    this.muted = false;
+                    this.src = '';
+                    this.currentTime = 0;
+                }
+                setAttribute() {}
+                removeAttribute() { this.src = ''; }
+                load() {}
+                pause() {}
+                play() {
+                    audioElStats.playCalls++;
+                    if (!audioElStats.primedSrc && this.src.startsWith('data:audio/wav;base64,')) {
+                        audioElStats.primedSrc = this.src;
+                        return Promise.resolve();
+                    }
+                    if (audioElStats.failPlayWithNotAllowed) {
+                        const err = new Error('The request is not allowed by the user agent');
+                        err.name = 'NotAllowedError';
+                        return Promise.reject(err);
+                    }
+                    setTimeout(() => { if (typeof this.onended === 'function') this.onended(); }, 5);
+                    return Promise.resolve();
+                }
+            }
+
+            envPtt.window.AudioContext = MockAudioContext;
+            envPtt.window.Audio = MockAudio;
+            envPtt.window.URL = {
+                createObjectURL: () => 'blob:mock-ptt',
+                revokeObjectURL: () => {}
+            };
+            envPtt.window.FormData = class MockFormData {
+                constructor() { this.entries = []; }
+                append(k, v, f) { this.entries.push([k, v, f]); }
+            };
+
+            envPtt.window.VoiceDock.unlockAudio();
+            assert.strictEqual(audioCtxStats.resumeCalls, 1, 'first unlockAudio resumes suspended AudioContext');
+            assert.strictEqual(audioCtxStats.silentStarts, 1, 'first unlockAudio plays 1-sample silent buffer');
+            assert.ok(audioElStats.primedSrc.startsWith('data:audio/wav;base64,'), 'first unlockAudio primes Audio element with silent WAV');
+            const silentRaw = Buffer.from(audioElStats.primedSrc.split(',')[1], 'base64');
+            assert.strictEqual(silentRaw.slice(0, 4).toString('ascii'), 'RIFF', 'silent WAV data-URI has RIFF header');
+            assert.strictEqual(silentRaw.slice(8, 12).toString('ascii'), 'WAVE', 'silent WAV data-URI has WAVE header');
+
+            // Simulate iOS backgrounding -> AudioContext becomes 'interrupted'; second unlockAudio MUST still resume it!
+            audioCtxStats.instance.state = 'interrupted';
+            envPtt.window.VoiceDock.unlockAudio();
+            assert.strictEqual(audioCtxStats.resumeCalls, 2, 'unlockAudio resumes interrupted AudioContext even after first unlock');
+
+            // 6C. Incoming WAV clip plays via WebAudio decodeAudioData primary path
+            envPtt.window.fetch = async () => ({
+                ok: true,
+                status: 200,
+                headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? 'audio/wav' : null) },
+                blob: async () => ({
+                    size: wavBytes.byteLength,
+                    arrayBuffer: async () => wavBytes.buffer.slice(wavBytes.byteOffset, wavBytes.byteOffset + wavBytes.byteLength)
+                })
+            });
+            envPtt.window.VoiceDock.handleVoiceEvent(
+                { id: 201, user_id: 2, type: 'voice_ptt' },
+                { clip_id: 'ptt_111111111111111111111111', mime: 'audio/wav', duration_ms: 1500 }
+            );
+            await new Promise(r => setTimeout(r, 35));
+            assert.strictEqual(audioCtxStats.decodeCalls, 1, 'incoming WAV clip decoded via WebAudio decodeAudioData');
+            assert.strictEqual(audioCtxStats.playbackStarts, 1, 'incoming WAV clip played via WebAudio BufferSource');
+            assert.strictEqual(clientErrors.length, 0, 'no client errors on successful WebAudio playback');
+
+            // 6D. When both WebAudio and HTMLAudioElement fail with NotAllowedError -> toast + logClientError
+            audioCtxStats.failDecode = true;
+            audioElStats.failPlayWithNotAllowed = true;
+            envPtt.window.VoiceDock.handleVoiceEvent(
+                { id: 202, user_id: 2, type: 'voice_ptt' },
+                { clip_id: 'ptt_222222222222222222222222', mime: 'audio/wav', duration_ms: 1500 }
+            );
+            await new Promise(r => setTimeout(r, 35));
+            assert.ok(
+                envPtt.toasts.some(t => t.msg.includes('Коснитесь экрана')),
+                'NotAllowedError triggers unobtrusive tap-to-enable toast'
+            );
+            assert.ok(
+                clientErrors.some(e => e.title === 'Voice PTT Playback Failed' && e.ctx.stage === 'autoplay_blocked'),
+                'playback failure logged via window.logClientError'
+            );
+
+            // 6E. Non-200 fetchClipBlob logs Voice PTT Playback Failed
+            envPtt.window.fetch = async () => ({
+                ok: false,
+                status: 404,
+                headers: { get: () => 'application/json' }
+            });
+            envPtt.window.VoiceDock.handleVoiceEvent(
+                { id: 203, user_id: 2, type: 'voice_ptt' },
+                { clip_id: 'ptt_333333333333333333333333', mime: 'audio/wav', duration_ms: 1500 }
+            );
+            await new Promise(r => setTimeout(r, 25));
+            assert.ok(
+                clientErrors.some(e => e.title === 'Voice PTT Playback Failed' && e.ctx.stage === 'fetch_http'),
+                'HTTP 404 on get_voice_clip logged via window.logClientError'
+            );
+
+            console.log('✓ 6. 16kHz PCM WAV encoder, iOS unlockAudio/interrupted resume, WebAudio playback, fallback & diagnostics');
+        }
+
         console.log('ALL VOICE WAVE 1 & 2 JS TESTS PASSED!');
     })();
 }

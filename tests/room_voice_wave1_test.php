@@ -16,9 +16,13 @@ define('PUBLIC_BOT_USERNAME', 'moodonapp');
 if (!class_exists('TelegramLogger')) {
     class TelegramLogger
     {
+        public static array $logs = [];
         public static function logEvent($channel, $message, $payload = []): void {}
         public static function logError($channel, $error = [], $context = []): void {}
-        public static function log($message, $context = []): void {}
+        public static function log($message, $context = []): void
+        {
+            self::$logs[] = ['message' => (string) $message, 'context' => $context];
+        }
         public static function sendAnalytics($event, $details = ''): void {}
     }
 }
@@ -312,7 +316,8 @@ try {
     // Restore second human
     $pdo->exec("INSERT INTO room_players (room_id, user_id, is_host, is_bot, is_ready) VALUES (10, 2, 0, 0, 1)");
 
-    // 5. Validation guards: duration > 8500ms, size > 96KB, bad MIME, forged HTML bytes
+    // 5. Validation guards: duration > 8500ms, size > 384KB, bad MIME, forged HTML bytes + rejection logging without token leak
+    TelegramLogger::$logs = [];
     expectV1Error(
         fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 8600], [
             'raw_bytes' => $webmBytes,
@@ -324,17 +329,17 @@ try {
         'duration > 8500ms rejected'
     );
     expectV1Error(
-        fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 2000], [
-            'raw_bytes' => "\x1A\x45\xDF\xA3" . str_repeat("\x00", 98305),
+        fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 2000, 'token' => 'secret_user_auth_token_XYZ'], [
+            'raw_bytes' => "\x1A\x45\xDF\xA3" . str_repeat("\x00", 393217),
             'mime' => 'audio/webm',
             'storage_dir' => $pttDir,
             'now' => 1700000000.0,
         ]),
-        '96 КБ',
-        'payload > 96KB rejected'
+        '384 КБ',
+        'payload > 384KB rejected'
     );
     expectV1Error(
-        fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 2000], [
+        fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 2000, 'token' => 'secret_user_auth_token_XYZ'], [
             'raw_bytes' => $webmBytes,
             'mime' => 'audio/mpeg',
             'storage_dir' => $pttDir,
@@ -344,7 +349,7 @@ try {
         'unsupported MIME rejected'
     );
     expectV1Error(
-        fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 2000], [
+        fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 2000, 'token' => 'secret_user_auth_token_XYZ'], [
             'raw_bytes' => '<script>alert(1)</script>',
             'mime' => 'audio/webm',
             'storage_dir' => $pttDir,
@@ -353,7 +358,77 @@ try {
         'некорректный аудиоклип',
         'forged HTML bytes rejected'
     );
-    echo "✓ 3. PTT guards (mode, >=2 humans, duration, 96KB size, MIME allowlist, magic bytes)\n";
+
+    // Verify technical rejection logs contain structured diagnostics and zero tokens / raw bytes
+    assertV1(count(TelegramLogger::$logs) === 3, '3 technical rejections logged via TelegramLogger::log, got ' . count(TelegramLogger::$logs));
+    $reasons = array_map(static fn($entry) => $entry['context']['reason'] ?? '', TelegramLogger::$logs);
+    assertV1($reasons === ['size_exceeded', 'unsupported_mime', 'invalid_payload_bytes'], 'rejection reasons match expected sequence');
+    $serializedLogs = json_encode(TelegramLogger::$logs);
+    assertV1(strpos($serializedLogs, 'Voice PTT Upload Rejected') !== false, 'log title matches Voice PTT Upload Rejected');
+    assertV1(strpos($serializedLogs, 'secret_user_auth_token_XYZ') === false, 'auth token must not leak into logs');
+    assertV1(strpos($serializedLogs, BOT_TOKEN) === false, 'BOT_TOKEN must not leak into logs');
+    assertV1(strpos($serializedLogs, '<script>') === false, 'raw payload bytes must not leak into logs');
+    echo "✓ 3. PTT guards (mode, >=2 humans, duration, 384KB size, MIME allowlist, magic bytes & safe rejection logs)\n";
+
+    // 5b. WAV 16kHz PCM encoding -> send -> RIFF/WAVE validation -> get_voice_clip + fragmented iOS MP4 atoms + beta.php proxy allowlist
+    $buildPcmWav16k = static function (int $sampleCount): string {
+        $dataLen = $sampleCount * 2;
+        $header = 'RIFF'
+            . pack('V', 36 + $dataLen)
+            . 'WAVE'
+            . 'fmt '
+            . pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16)
+            . 'data'
+            . pack('V', $dataLen);
+        $pcm = str_repeat(pack('v', 1024), $sampleCount);
+        return $header . $pcm;
+    };
+
+    // ~160 KB WAV (> old 96 KB limit, < new 384 KB limit)
+    $wav16kBytes = $buildPcmWav16k(80000);
+    assertV1(strlen($wav16kBytes) === 160044, '16kHz mono PCM WAV payload is 160044 bytes');
+    assertV1(substr($wav16kBytes, 0, 4) === 'RIFF' && substr($wav16kBytes, 8, 4) === 'WAVE', 'WAV header has RIFF/WAVE');
+    assertV1(moodonVoiceNormalizeMime('audio/x-wav') === 'audio/wav', 'audio/x-wav normalizes to audio/wav');
+    assertV1(moodonVoiceNormalizeMime('audio/wave; codecs=1') === 'audio/wav', 'audio/wave normalizes to audio/wav');
+    assertV1(!moodonVoiceValidatePayloadBytes('RIFF' . str_repeat("\x00", 30), 'audio/wav'), 'truncated <44B WAV rejected');
+    assertV1(!moodonVoiceValidatePayloadBytes('RIFF' . str_repeat("\x00", 4) . 'AVI ' . str_repeat("\x00", 40), 'audio/wav'), 'non-WAVE RIFF rejected');
+
+    // Fragmented MP4 atoms from iOS MediaRecorder
+    foreach (['ftyp', 'styp', 'moof', 'moov'] as $atom) {
+        assertV1(
+            moodonVoiceValidatePayloadBytes("\x00\x00\x00\x18" . $atom . str_repeat("\x55", 32), 'audio/mp4'),
+            "audio/mp4 accepts atom '$atom'"
+        );
+    }
+
+    $wavSendRes = runJsonAction(fn() => action_send_voice_clip($pdo, $hostUser, ['duration_ms' => 5000], [
+        'raw_bytes' => $wav16kBytes,
+        'mime' => 'audio/x-wav',
+        'storage_dir' => $pttDir,
+        'now' => 1699999990.0,
+    ]));
+    assertV1($wavSendRes['status'] === 'ok' && $wavSendRes['mime'] === 'audio/wav', '160KB audio/wav clip accepted');
+
+    $wavHeaders = [];
+    ob_start();
+    action_get_voice_clip($pdo, $guestUser, ['clip_id' => $wavSendRes['clip_id']], [
+        'storage_dir' => $pttDir,
+        'now' => 1699999995.0,
+        'suppress_headers' => true,
+        'on_headers' => static function (array $hdrs) use (&$wavHeaders): void {
+            $wavHeaders = $hdrs;
+        },
+    ]);
+    $wavDownloaded = (string) ob_get_clean();
+    assertV1($wavDownloaded === $wav16kBytes, 'guest receives exact 16kHz PCM WAV bytes');
+    assertV1(($wavHeaders['Content-Type'] ?? '') === 'audio/wav', 'get_voice_clip returns Content-Type: audio/wav');
+
+    $betaPhpSrc = (string) file_get_contents(__DIR__ . '/../server/lib/beta.php');
+    assertV1(
+        preg_match("/get_voice_clip.*?audio\/wav/s", $betaPhpSrc) === 1,
+        'server/lib/beta.php get_voice_clip proxy allowlist includes audio/wav'
+    );
+    echo "✓ 3b. Full-cycle 16kHz PCM WAV (160KB > 96KB), RIFF/WAVE validation, iOS MP4 atoms & beta.php proxy allowlist\n";
 
     // 6. Create stale file (>60s) to verify GC on upload, then upload valid clip
     $staleClip = $pttDir . '/ptt_000000000000000000000001.bin';
