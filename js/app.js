@@ -1012,6 +1012,44 @@ let checkStatePromise = null;
 let checkStateAbortController = null;
 let checkStateSeq = 0;
 let botNextDueTimer = null;
+let roomSyncRetryTimer = null;
+let consecutiveRoomSyncErrors = 0;
+let roomSyncUnstableToastShown = false;
+
+function clearRoomSyncRetryTimer() {
+    if (roomSyncRetryTimer) {
+        clearTimeout(roomSyncRetryTimer);
+        roomSyncRetryTimer = null;
+    }
+}
+
+function resetRoomSyncErrorState() {
+    consecutiveRoomSyncErrors = 0;
+    roomSyncUnstableToastShown = false;
+    clearRoomSyncRetryTimer();
+}
+
+function scheduleRoomSyncRetry(attempt) {
+    if (roomSyncRetryTimer) return;
+    if (document.hidden || window.__pgSuspendPolling) return;
+    if (window.RoomManager && window.RoomManager.getIsLeavingProcess()) return;
+    if (!window.currentRoomId && !window.currentRoomCode) return;
+
+    let delayMs = 0;
+    if (attempt === 1) delayMs = 1200;
+    else if (attempt === 2) delayMs = 2500;
+    else return;
+
+    roomSyncRetryTimer = setTimeout(() => {
+        roomSyncRetryTimer = null;
+        if (document.hidden || window.__pgSuspendPolling) return;
+        if (window.RoomManager && window.RoomManager.getIsLeavingProcess()) return;
+        if (!window.currentRoomId && !window.currentRoomCode) return;
+        if (typeof window.checkState === 'function') {
+            window.checkState({ isRetry: true });
+        }
+    }, delayMs);
+}
 
 function clearBotNextDueTimer() {
     if (botNextDueTimer) {
@@ -1039,6 +1077,7 @@ window.scheduleBotNextDue = scheduleBotNextDue;
 function abortActiveCheckState() {
     checkStateSeq++;
     clearBotNextDueTimer();
+    clearRoomSyncRetryTimer();
     if (checkStateAbortController) {
         try {
             checkStateAbortController.abort();
@@ -1077,15 +1116,33 @@ window.checkState = async function (options = {}) {
         if (reqSeq !== checkStateSeq || res?.status === 'aborted' || res?.is_aborted) {
             return { status: 'aborted', is_aborted: true };
         }
+        if (!res) {
+            return res;
+        }
 
         if (window.RoomManager && window.RoomManager.getIsLeavingProcess()) return;
 
-        // Ignore API timeouts during polling to prevent kicking the user out of the game
-        if (res.status === 'error' && (res.message === 'timeout' || res.is_timeout)) {
+        // Protect active room/game/voice state from ANY transient network, timeout, HTTP 5xx, or unknown error.
+        // Only explicit server statuses ('in_room', 'no_room', 'auth_error') may mutate room lifecycle.
+        if (res.status !== 'in_room' && res.status !== 'no_room' && res.status !== 'auth_error') {
+            if (Boolean(window.currentRoomId || window.currentRoomCode)) {
+                if (window.RoomManager && typeof window.RoomManager.startPolling === 'function') {
+                    window.RoomManager.startPolling();
+                }
+                consecutiveRoomSyncErrors++;
+                if (consecutiveRoomSyncErrors >= 3 && !document.hidden && !roomSyncUnstableToastShown) {
+                    roomSyncUnstableToastShown = true;
+                    if (typeof window.showToast === 'function') {
+                        window.showToast('Связь нестабильна, переподключаемся…', 'warning');
+                    }
+                }
+                scheduleRoomSyncRetry(consecutiveRoomSyncErrors);
+            }
             return res;
         }
 
         if (res.status === 'auth_error') {
+            resetRoomSyncErrorState();
             window.RoomRealtime?.stop();
             if (window.VoiceDock && typeof window.VoiceDock.disconnectLive === 'function') {
                 window.VoiceDock.disconnectLive('auth_error');
@@ -1119,11 +1176,13 @@ window.checkState = async function (options = {}) {
             return res;
         }
 
+        resetRoomSyncErrorState();
+
         if (res.players) window.currentGamePlayers = res.players;
         if (res.status === 'in_room' && res.room) {
             window.currentRoomState = res.room;
             window.currentRoomStatus = res.room.status || 'waiting';
-        } else if (res.status !== 'in_room') {
+        } else if (res.status === 'no_room') {
             window.currentRoomState = null;
         }
         if (window.VoiceDock && typeof window.VoiceDock.syncRoomLifecycle === 'function') {
@@ -1254,7 +1313,7 @@ window.checkState = async function (options = {}) {
             } else {
                 clearBotNextDueTimer();
             }
-        } else {
+        } else if (res.status === 'no_room') {
             clearBotNextDueTimer();
             if (window.RoomManager) window.RoomManager.stopPolling();
             stopGameBackgroundWorkExcept(null, 'left_room');
@@ -1283,7 +1342,7 @@ window.checkState = async function (options = {}) {
             const hash = window.location.hash.substring(1);
             const isGarbage = hash.includes('tgWebAppData=') || hash.includes('tgWebAppVersion=');
 
-            if (hash && !isGarbage && hash !== 'splash' && hash !== 'login' && hash !== 'room') {
+            if (hash && !isGarbage && hash !== 'splash' && hash !== 'login' && hash !== 'room' && hash !== 'game') {
                 if (window.handleRouting) window.handleRouting();
                 else showScreen(hash);
             } else {
@@ -1362,30 +1421,73 @@ async function loadGameScripts(files) {
 }
 
 let visibilitySyncPromise = null;
+let lastResumeSyncAt = 0;
+const RESUME_THROTTLED_REASONS = new Set(['pageshow', 'focus']);
+
+function triggerRoomResumeSync(reason = 'resume') {
+    if (document.hidden || document.visibilityState === 'hidden') return null;
+
+    const now = Date.now();
+    if (RESUME_THROTTLED_REASONS.has(reason) && (now - lastResumeSyncAt) < 1500) {
+        return visibilitySyncPromise;
+    }
+    lastResumeSyncAt = now;
+
+    if (window.RoomRealtime && typeof window.RoomRealtime.resetBackoff === 'function') {
+        window.RoomRealtime.resetBackoff();
+    }
+
+    const hasToken = !!(
+        (window.APIManager && typeof window.APIManager.getAuthToken === 'function' && window.APIManager.getAuthToken()) ||
+        localStorage.getItem('pg_token')
+    );
+    if (!hasToken) return null;
+
+    if ((window.currentRoomCode || window.currentRoomId) && window.RoomManager && typeof window.RoomManager.startPolling === 'function') {
+        window.RoomManager.startPolling();
+    }
+
+    if (!visibilitySyncPromise && typeof window.checkState === 'function') {
+        visibilitySyncPromise = Promise.resolve(window.checkState({ visibilityResume: true, force: true, resumeReason: reason }))
+            .finally(() => {
+                visibilitySyncPromise = null;
+            });
+    }
+    return visibilitySyncPromise;
+}
+
+window.triggerRoomResumeSync = triggerRoomResumeSync;
 
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
         abortActiveCheckState();
+        clearRoomSyncRetryTimer();
         if (window.RoomManager) window.RoomManager.stopPolling();
         stopGameBackgroundWorkExcept(null, 'document_hidden');
     } else {
-        const hasToken = !!(
-            (window.APIManager && typeof window.APIManager.getAuthToken === 'function' && window.APIManager.getAuthToken()) ||
-            localStorage.getItem('pg_token')
-        );
-
-        if (window.currentRoomCode && window.RoomManager) {
-            window.RoomManager.startPolling();
-        }
-
-        if (hasToken && !visibilitySyncPromise && typeof checkState === 'function') {
-            visibilitySyncPromise = Promise.resolve(checkState({ visibilityResume: true, force: true }))
-                .finally(() => {
-                    visibilitySyncPromise = null;
-                });
-        }
+        triggerRoomResumeSync('visibilitychange');
     }
 });
+
+window.addEventListener('online', () => {
+    triggerRoomResumeSync('online');
+});
+
+window.addEventListener('pageshow', () => {
+    triggerRoomResumeSync('pageshow');
+});
+
+window.addEventListener('focus', () => {
+    triggerRoomResumeSync('focus');
+});
+
+try {
+    if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.onEvent === 'function') {
+        window.Telegram.WebApp.onEvent('activated', () => {
+            triggerRoomResumeSync('tg_activated');
+        });
+    }
+} catch (e) {}
 
 document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => {

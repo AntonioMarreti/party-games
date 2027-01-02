@@ -15,8 +15,20 @@ let isQuickPlayPending = false;
 let publicRoomsLoadSeq = 0;
 window._dismissedInviteNotificationIds = window._dismissedInviteNotificationIds || new Set();
 
+let suspendPollingGuardTimer = null;
+
 function setPollingSuspended(value) {
+    if (suspendPollingGuardTimer) {
+        clearTimeout(suspendPollingGuardTimer);
+        suspendPollingGuardTimer = null;
+    }
     window.__pgSuspendPolling = !!value;
+    if (window.__pgSuspendPolling) {
+        suspendPollingGuardTimer = setTimeout(() => {
+            suspendPollingGuardTimer = null;
+            window.__pgSuspendPolling = false;
+        }, 15000);
+    }
 }
 
 function resetCreateRoomModalTitle() {

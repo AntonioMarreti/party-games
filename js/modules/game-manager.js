@@ -1362,10 +1362,13 @@ async function startGame(gameName) {
 
     isStartGamePending = true;
     window.__pgSuspendPolling = true;
-    if (typeof window.abortActiveCheckState === 'function') {
-        window.abortActiveCheckState();
-    }
+    const suspendPollingGuardTimer = setTimeout(() => {
+        window.__pgSuspendPolling = false;
+    }, 15000);
     try {
+        if (typeof window.abortActiveCheckState === 'function') {
+            window.abortActiveCheckState();
+        }
         const res = await window.apiRequest({ action: 'start_game', game_name: gameName });
         if (res.status === 'ok') {
             if (window.checkState) await window.checkState();
@@ -1378,6 +1381,7 @@ async function startGame(gameName) {
         }
         return res;
     } finally {
+        clearTimeout(suspendPollingGuardTimer);
         window.__pgSuspendPolling = false;
         isStartGamePending = false;
     }

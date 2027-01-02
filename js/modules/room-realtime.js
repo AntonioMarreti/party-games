@@ -1,17 +1,32 @@
 // Only invalidate the PHP projection. No private room data crosses the hub.
 window.RoomRealtime = (() => {
     let socket, identity, ticket, timer, handshake;
-    let ready = false, idle = false, pending = false, running = false;
+    let ready = false, idle = false, hasBots = false, mixedClients = false, roomStatus = '';
+    let pending = false, running = false;
     let failures = 0, retryAt = 0, lastSync = 0;
 
     function stop() {
         clearTimeout(timer);
         timer = null;
         clearTimeout(handshake);
+        handshake = null;
         const old = socket;
         socket = identity = ticket = null;
-        pending = ready = idle = false;
+        pending = ready = idle = hasBots = mixedClients = false;
+        roomStatus = '';
         old?.close();
+    }
+
+    function resetBackoff() {
+        failures = 0;
+        retryAt = 0;
+        if (socket && socket.readyState >= 2) {
+            stop();
+        }
+    }
+
+    function isHealthy() {
+        return Boolean(ready && socket && socket.readyState === 1);
     }
 
     function refresh() {
@@ -42,11 +57,15 @@ window.RoomRealtime = (() => {
     }
 
     function sync(res) {
-        if (!res.ws_ticket || document.hidden || !['https://dev.moodon.top', 'https://moodon.top'].includes(location.origin)
+        if (!res?.ws_ticket || document.hidden || !['https://dev.moodon.top', 'https://moodon.top'].includes(location.origin)
             || !window.WebSocket) return stop();
         const id = res.ws_ticket.split(':').slice(1,3).join(':');
         if (identity !== id) stop();
-        idle = !res.mixed_clients && res.room.status === 'waiting';
+        const players = Array.isArray(res.players) ? res.players : [];
+        hasBots = players.some(p => Number(p?.is_bot || 0) === 1) || Number(res.bot_next_due_ms || 0) > 0;
+        mixedClients = Boolean(res.mixed_clients);
+        roomStatus = res.room?.status || '';
+        idle = !mixedClients && roomStatus === 'waiting';
         lastSync = Date.now();
         ticket = res.ws_ticket;
         if (socket) {
@@ -66,6 +85,7 @@ window.RoomRealtime = (() => {
                     clearTimeout(handshake);
                     ready = true;
                     failures = retryAt = 0;
+                    lastSync = Date.now();
                     refresh(); // Close the gap between snapshot and subscription.
                 } else if (ready && data === 'changed') refresh();
             };
@@ -73,5 +93,15 @@ window.RoomRealtime = (() => {
     }
 
     // In-game polling also advances bots and deadlines.
-    return { sync, stop, skipPoll: () => ready && idle && Date.now() - lastSync < 8000 };
+    function skipPoll() {
+        if (!isHealthy()) return false;
+        const elapsed = Date.now() - lastSync;
+        if (idle) return elapsed < 8000;
+        if (roomStatus === 'playing' && !mixedClients && !hasBots) {
+            return elapsed < 6000;
+        }
+        return false;
+    }
+
+    return { sync, stop, resetBackoff, wake: resetBackoff, isHealthy, skipPoll };
 })();
